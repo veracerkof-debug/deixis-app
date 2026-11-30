@@ -80,7 +80,21 @@ object Discovery {
      * Адрес в локальной сети: Wi-Fi или проводная сеть, не петля. Порядок выбора — [pickLocalAddress].
      * Флаги интерфейсов на дешёвых прошивках бывают странными, поэтому VPN и точка-точка не отбрасываются, а уходят в конец.
      */
-    fun localAddress(): InetAddress? = runCatching {
+    fun localAddress(): InetAddress? = routeAddress() ?: scanAddress()
+
+    /**
+     * Адрес интерфейса, которым система реально ходит наружу (маршрут по умолчанию). Пакеты не отправляются:
+     * UDP `connect` только выбирает маршрут. На Windows имена интерфейсов в Java (eth0, eth1…) ничего не значат,
+     * и перебор по именам мог взять виртуальный адаптер (VPN, Hyper-V, VirtualBox) вместо Wi-Fi.
+     */
+    private fun routeAddress(): InetAddress? = runCatching {
+        java.net.DatagramSocket().use { s ->
+            s.connect(InetAddress.getByAddress(byteArrayOf(1, 1, 1, 1)), 9)
+            (s.localAddress as? Inet4Address)?.takeIf { usable(it) }
+        }
+    }.getOrNull()
+
+    private fun scanAddress(): InetAddress? = runCatching {
         NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
             .filter { runCatching { it.isUp }.getOrDefault(false) }
             .flatMap { nif ->
