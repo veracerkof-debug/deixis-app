@@ -140,6 +140,10 @@ object V {
 object T {
     val gutter = 16.dp
     val gap = 10.dp
+    /** Настройки: ширина меню слева на компьютере, толщина и ширина подчёркивания вкладки. */
+    val settingsNav = 200.dp
+    val tabLine = 2.dp
+    val tabLineW = 28.dp
     val gapS = 6.dp
     val gapXs = 2.dp
     val rowPadV = 11.dp

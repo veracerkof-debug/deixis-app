@@ -36,7 +36,7 @@ fun Header(title: String, actions: @Composable RowScope.() -> Unit) {
 }
 
 @Composable
-private fun Gear(c: Controller, ui: Ui) = IconBtn("gear", L.settings) { ui.sheet(L.settings) { SettingsSheet(c) } }
+private fun Gear(c: Controller, ui: Ui) = IconBtn("gear", L.settings) { ui.sheet(L.settings, big = c.platform.features.desktop) { SettingsSheet(c) } }
 
 private val wide = Modifier.widthIn(max = 900.dp)
 

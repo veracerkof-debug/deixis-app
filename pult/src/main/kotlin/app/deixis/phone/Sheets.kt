@@ -1,6 +1,19 @@
 package app.deixis.phone
 
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.semantics.Role
 import app.deixis.core.LogoStyle
 import app.deixis.core.Mode
 
@@ -143,37 +156,87 @@ private fun ManualSheet(c: Controller, ui: Ui) {
 
 // ——— Настройки ———
 
-/** Настройки: страницы по смыслу (показ, оформление, помощник, профиль, данные, помощь). Режим волонтёра прячет лишнее. */
+/** Разделы настроек. Телефон: вкладки вверху. Компьютер: меню слева, страница справа. «Управление» — только на компьютере. */
+private enum class SetTab { SHOW, LOOK, CTL, DATA, ABOUT;
+    val title: String get() = when (this) { SHOW -> L.setShow; LOOK -> L.setTabLook; CTL -> L.ctlPage; DATA -> L.setTabData; ABOUT -> L.setTabAbout }
+}
+
+/** Настройки: «Показ», «Вид», «Управление» (компьютер), «Данные и ИИ», «О программе». Режим волонтёра прячет «Данные и ИИ». */
 @Composable
 fun SettingsSheet(c: Controller) {
     val st by c.settings.collectAsState()
-    val ui = LocalUi.current
-    val book by c.profiles.collectAsState()
-    fun page(title: String, body: @Composable () -> Unit) = ui.push(title) { body() }
-    GHead(L.setShow)
-    Group {
-        Cell(L.setShowPage, L.setShowPageSub, kind = "show", onClick = { page(L.setShowPage) { SettingsShowPage(c) } })
-        Sep(T.gutter)
-        Cell(L.setLookPage, L.setLookPageSub, kind = "brush", onClick = { page(L.setLookPage) { SettingsLookPage(c) } })
-    }
-    if (c.platform.features.desktop) Group(Modifier.padding(top = T.gap)) {
-        Cell(L.ctlPage, L.ctlPageSub, kind = "devs", onClick = { page(L.ctlPage) { SettingsControlsPage(c) } })
-    }
-    if (!st.volunteer) {
-        GHead(L.assistant)
-        Group { Cell(L.assistant, L.setAssistantSub, kind = "media", onClick = { page(L.assistant) { SettingsAssistantPage(c) } }) }
-    }
-    GHead(L.setApp)
-    Group {
-        Cell(L.profile, book.current.name, book.current.kind.icon, onClick = { page(L.profile) { SettingsProfilePage(c) } })
-        if (!st.volunteer) {
-            Sep(T.gutter)
-            Cell(L.setDataPage, L.setDataPageSub, kind = "lib", onClick = { page(L.setDataPage) { SettingsDataPage(c) } })
+    val desktop = c.platform.features.desktop
+    val tabs = SetTab.entries.filter { (it != SetTab.CTL || desktop) && (it != SetTab.DATA || !st.volunteer) }
+    var sel by remember { mutableStateOf(SetTab.SHOW) }
+    val cur = if (sel in tabs) sel else SetTab.SHOW
+    if (desktop) {
+        val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+        LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+        // ↑ и ↓ листают разделы, как в любом окне настроек на компьютере.
+        Row(
+            Modifier.focusRequester(focus).focusable().onPreviewKeyEvent { e ->
+                if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                val d = when (e.key) { Key.DirectionDown -> 1; Key.DirectionUp -> -1; else -> return@onPreviewKeyEvent false }
+                sel = tabs[(tabs.indexOf(cur) + d + tabs.size) % tabs.size]
+                true
+            },
+            horizontalArrangement = Arrangement.spacedBy(T.gutter),
+        ) {
+            Column(Modifier.width(T.settingsNav), verticalArrangement = Arrangement.spacedBy(T.gapXs)) {
+                tabs.forEach { t -> SettingsNavItem(t.title, t == cur) { sel = t } }
+            }
+            Column(Modifier.weight(1f)) { SettingsBody(c, cur) }
         }
-        Sep(T.gutter)
-        Cell(L.setHelpPage, L.setHelpPageSub, kind = "info", onClick = { page(L.setHelpPage) { SettingsHelpPage(c) } })
+    } else {
+        SettingsTabStrip(tabs.map { it.title }, tabs.indexOf(cur)) { sel = tabs[it] }
+        SettingsBody(c, cur)
     }
-    // Режим волонтёра: прячет данные, помощника и подключения, чтобы случайный человек за пультом не сбил настройки.
+}
+
+@Composable
+private fun SettingsBody(c: Controller, tab: SetTab) {
+    val st by c.settings.collectAsState()
+    when (tab) {
+        SetTab.SHOW -> SettingsShowPage(c)
+        SetTab.LOOK -> { SettingsLookPage(c); SettingsProfilePage(c); SettingsVolunteer(c) }
+        SetTab.CTL -> SettingsControlsPage(c)
+        SetTab.DATA -> { if (!st.volunteer) { GHead(L.assistant); SettingsAssistantPage(c) }; SettingsDataPage(c) }
+        SetTab.ABOUT -> SettingsHelpPage(c)
+    }
+}
+
+/** Вкладки вверху: только слова, выбранная подчёркнута. Не помещаются — прокручиваются. */
+@Composable
+private fun SettingsTabStrip(titles: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    val p = P.current
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(T.gutter)) {
+        titles.forEachIndexed { i, t ->
+            Column(Modifier.selectable(selected = i == selected, role = Role.Tab) { onSelect(i) }.heightIn(min = T.segMin).padding(top = T.gapS), horizontalAlignment = Alignment.CenterHorizontally) {
+                Txt(t, T.fSub, if (i == selected) p.ink else p.l2, FontWeight.Medium, lines = 1)
+                Box(Modifier.padding(top = T.gapS).height(T.tabLine).width(T.tabLineW).background(if (i == selected) p.tint else Color.Transparent))
+            }
+        }
+    }
+    Sep(0.dp)
+}
+
+/** Пункт меню настроек на компьютере. */
+@Composable
+private fun SettingsNavItem(title: String, selected: Boolean, onClick: () -> Unit) {
+    val p = P.current
+    Box(
+        Modifier.fillMaxWidth().heightIn(min = T.segMin).clip(RoundedCornerShape(T.rSegIn))
+            .background(if (selected) p.fill2 else Color.Transparent)
+            .selectable(selected = selected, role = Role.Tab, onClick = onClick).padding(horizontal = T.gap),
+        contentAlignment = Alignment.CenterStart,
+    ) { Txt(title, T.fSub, p.ink, FontWeight.Medium, lines = 1) }
+}
+
+/** Режим волонтёра: прячет данные, помощника и подключения, чтобы случайный человек за пультом не сбил настройки. */
+@Composable
+private fun SettingsVolunteer(c: Controller) {
+    val st by c.settings.collectAsState()
+    val ui = LocalUi.current
     GHead(L.setVolunteer)
     Group {
         if (!st.volunteer) SwitchRow(L.setVolunteer, false, L.setVolunteerSub) { v -> if (v) c.setSettings { it.copy(volunteer = true) } }

@@ -175,7 +175,7 @@ private fun TopBar(c: Controller, ui: Ui) {
         // Красная точка: есть новая версия, она скачивается или ждёт установки.
         val upd by LocalHost.current.updates.state.collectAsState()
         androidx.compose.foundation.layout.Box {
-            IconBtn("gear", L.settings) { ui.sheet(L.settings) { SettingsSheet(c) } }
+            IconBtn("gear", L.settings) { ui.sheet(L.settings, big = c.platform.features.desktop) { SettingsSheet(c) } }
             if (updatePending(upd)) androidx.compose.foundation.layout.Box(
                 Modifier.align(Alignment.TopEnd).padding(top = T.gapS, end = T.gapS).size(T.gap).clip(RoundedCornerShape(T.rPill)).background(P.current.red),
             )

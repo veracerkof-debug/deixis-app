@@ -93,7 +93,7 @@ enum class AppTab(val icon: String) {
 }
 
 /** Шторка: заголовок и содержимое. */
-class SheetSpec(val title: String, val content: @Composable ColumnScope.() -> Unit)
+class SheetSpec(val title: String, val big: Boolean = false, val content: @Composable ColumnScope.() -> Unit)
 
 /** Куда шторка принимает закреплённую панель действий ([SheetFooter]); null — шторки нет. */
 internal val LocalSheetFooter = androidx.compose.runtime.compositionLocalOf<androidx.compose.runtime.MutableState<(@Composable () -> Unit)?>?> { null }
@@ -143,9 +143,10 @@ class Ui {
     /** Тема, которую тащат из панели тем на песню или слайд. */
     val themeDrag = ThemeDrag()
 
-    fun sheet(title: String, content: @Composable ColumnScope.() -> Unit) { stack.clear(); stack += SheetSpec(title, content) }
+    /** [big] — широкое окно на компьютере (настройки: меню слева, страница справа); на телефоне не меняет ничего. */
+    fun sheet(title: String, big: Boolean = false, content: @Composable ColumnScope.() -> Unit) { stack.clear(); stack += SheetSpec(title, big, content) }
     /** Шторка поверх шторки (например PIN из «Подключить»): закрытие возвращает к прежней. */
-    fun push(title: String, content: @Composable ColumnScope.() -> Unit) { stack += SheetSpec(title, content) }
+    fun push(title: String, content: @Composable ColumnScope.() -> Unit) { stack += SheetSpec(title, stack.lastOrNull()?.big ?: false, content) }
     fun close() { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) }
     fun closeAll() = stack.clear()
 
@@ -341,7 +342,7 @@ private fun SheetHost(ui: Ui) {
             Box(Modifier.fillMaxSize(), contentAlignment = if (wide) Alignment.Center else Alignment.BottomCenter) {
             val shape = if (wide) RoundedCornerShape(T.rBtn) else RoundedCornerShape(topStart = T.rBtn, topEnd = T.rBtn)
             Column(
-                Modifier.then(if (wide) Modifier.widthIn(max = 720.dp).padding(24.dp) else Modifier.fillMaxWidth())
+                Modifier.then(if (wide) Modifier.widthIn(max = if (s.big) 1040.dp else 720.dp).padding(24.dp) else Modifier.fillMaxWidth())
                     .offset { IntOffset(0, if (wide) 0 else pull.value.roundToInt()) }
                     .heightIn(max = maxH).clip(shape).background(p.bg)
                     .clickable(remember { MutableInteractionSource() }, null) {}
