@@ -43,6 +43,10 @@ data class SetTimer(val timer: CountdownContent?) : Msg
 @Serializable @SerialName("overlays")
 data class SetOverlays(val overlays: Overlays) : Msg
 
+/** Область показа экрана зала: картинка помещается в четырёхугольник; null — на весь экран. */
+@Serializable @SerialName("setArea")
+data class SetArea(val area: ProjectionArea?) : Msg
+
 /**
  * [logo] — вид заставки «Логотип»; null — оставить, какой был (старый пульт его не шлёт).
  * [logoImage] — своя картинка вместо знака на «Логотипе»; меняется вместе с [logo]: пришёл [logo] без
@@ -306,6 +310,8 @@ data class ReceiverState(
      * с QR и PIN поверх показа, пока её не убрали или не показали новый слайд.
      */
     val connectCard: Boolean = false,
+    /** Область показа этого экрана (дверной проём, участок стены); null — весь экран. */
+    val area: ProjectionArea? = null,
 )
 
 /** Состояние файла на приёмнике: сколько байт уже есть и проверен ли он целиком. */

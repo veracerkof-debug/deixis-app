@@ -334,6 +334,7 @@ class OutputWindow(
                 frame.isVisible = false
             } else place()
         }
+        if (layout == OutputLayout.HALL) slide.area = s.area
         if (layout == OutputLayout.HALL) {
             val vk = s.content to s.mode
             if (vk != videoKey) { videoKey = vk; applyVideo(s) }
@@ -588,6 +589,11 @@ class OutputWindow(
         var frame: BufferedImage? = null
             set(value) { field = value; repaint() }
         var backdrop: Backdrop? = null
+        /** Область показа: весь кадр зала переносится в четырёхугольник; null — на весь экран. */
+        var area: app.deixis.core.ProjectionArea? = null
+            set(v) { if (field != v) { field = v; repaint() } }
+        private var areaBuf: BufferedImage? = null
+        private var areaOut: BufferedImage? = null
         /** Слой поверх показа: рисуется поверх кадра при каждой перерисовке, кадр слайда не пересчитывается. */
         var overlay: ((Graphics2D, Int, Int) -> Unit)? = null
             set(v) { field = v; repaint() }
@@ -606,7 +612,46 @@ class OutputWindow(
 
         override fun paintComponent(g: Graphics) {
             super.paintComponent(g)
-            val g2 = g as Graphics2D
+            val a = area
+            if (a != null && width > 0 && height > 0 && paintArea(g as Graphics2D, a)) return
+            paintAll(g as Graphics2D)
+        }
+
+        /** Картинка зала рисуется в буфер, потом переносится в область; false — область негодна, рисуем как обычно. */
+        private fun paintArea(g: Graphics2D, a: app.deixis.core.ProjectionArea): Boolean = try {
+            val w = width; val h = height
+            val buf = areaBuf?.takeIf { it.width == w && it.height == h } ?: BufferedImage(w, h, BufferedImage.TYPE_INT_RGB).also { areaBuf = it }
+            val out = areaOut?.takeIf { it.width == w && it.height == h } ?: BufferedImage(w, h, BufferedImage.TYPE_INT_RGB).also { areaOut = it }
+            val bg = buf.createGraphics()
+            try { bg.color = Color.BLACK; bg.fillRect(0, 0, w, h); paintAll(bg) } finally { bg.dispose() }
+            val src = (buf.raster.dataBuffer as java.awt.image.DataBufferInt).data
+            val dst = (out.raster.dataBuffer as java.awt.image.DataBufferInt).data
+            val done = app.deixis.core.QuadWarp.warp(src, w, h, dst, w, h, a)
+            if (done) g.drawImage(out, 0, 0, null)
+            if (done && a.grid) drawGrid(g, a)
+            done
+        } catch (e: Throwable) { false }
+
+        /** Сетка настройки поверх области: по ней подгоняют углы к предмету. */
+        private fun drawGrid(g: Graphics2D, a: app.deixis.core.ProjectionArea) {
+            val w = width.toDouble(); val h = height.toDouble()
+            fun pt(u: Double, v: Double): Pair<Double, Double> {
+                val tx = a.x(0) + (a.x(1) - a.x(0)) * u; val ty = a.y(0) + (a.y(1) - a.y(0)) * u
+                val bx = a.x(3) + (a.x(2) - a.x(3)) * u; val by = a.y(3) + (a.y(2) - a.y(3)) * u
+                return (tx + (bx - tx) * v) * w to (ty + (by - ty) * v) * h
+            }
+            g.color = Color(255, 255, 255, 200)
+            g.stroke = java.awt.BasicStroke(2f)
+            for (i in 0..GRID_N) {
+                val t = i.toDouble() / GRID_N
+                val a1 = pt(t, 0.0); val a2 = pt(t, 1.0)
+                g.drawLine(a1.first.toInt(), a1.second.toInt(), a2.first.toInt(), a2.second.toInt())
+                val b1 = pt(0.0, t); val b2 = pt(1.0, t)
+                g.drawLine(b1.first.toInt(), b1.second.toInt(), b2.first.toInt(), b2.second.toInt())
+            }
+        }
+
+        private fun paintAll(g2: Graphics2D) {
             g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR)
             backdrop?.frame?.let { cover(g2, it) }
             fadeFrom?.let { f ->
@@ -615,7 +660,7 @@ class OutputWindow(
                 cover(g2, f)
                 g2.composite = java.awt.AlphaComposite.SrcOver
             }
-            frame?.let { g.drawImage(it, 0, 0, width, height, null) }
+            frame?.let { g2.drawImage(it, 0, 0, width, height, null) }
             overlay?.invoke(g2, width, height)
         }
 
@@ -629,6 +674,7 @@ class OutputWindow(
         private companion object {
             const val FADE_MS = 500L
             const val FADE_TICK_MS = 30
+            const val GRID_N = 8
         }
     }
 

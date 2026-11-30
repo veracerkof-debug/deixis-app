@@ -509,8 +509,8 @@ class ReceiverApp(private val opts: ReceiverOptions) : OutputHost {
             pairingUri = address?.let { PairingCode(it.hostAddress, port, pin, core.info.id, core.info.name, core.tls?.port ?: 0, core.tls?.fingerprint.orEmpty()).toUri() },
         )
         // «QR и код на экран»: заставка подключения вместо слайда, пока оператор её не убрал.
-        if (st.connectCard) return FrameState(null, app.deixis.core.Mode.NORMAL, st.next, null, core.showStartedAt, System.currentTimeMillis(), idle, st.timer, st.overlays, st.logo, st.logoImage)
-        return FrameState(st.content, st.mode, st.next, st.video, core.showStartedAt, System.currentTimeMillis(), idle.takeIf { idleInHall() }, st.timer, st.overlays, st.logo, st.logoImage)
+        if (st.connectCard) return FrameState(null, app.deixis.core.Mode.NORMAL, st.next, null, core.showStartedAt, System.currentTimeMillis(), idle, st.timer, st.overlays, st.logo, st.logoImage, st.area)
+        return FrameState(st.content, st.mode, st.next, st.video, core.showStartedAt, System.currentTimeMillis(), idle.takeIf { idleInHall() }, st.timer, st.overlays, st.logo, st.logoImage, st.area)
     }
 
     /**

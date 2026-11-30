@@ -706,6 +706,7 @@ class Controller(val platform: Platform) {
                             if (!same) deliverTo(o, cue)
                         }
                         sendOverlays(o, overlays.value)
+                        settings.value.areas[o.target.id]?.let { a -> o.client.area(a.copy(grid = false)) }
                     }
                     was = now
                 }
@@ -911,6 +912,14 @@ class Controller(val platform: Platform) {
      * «Чёрный», «Логотип», «Очистить», «Уйти с экранов»; повторное нажатие возвращает показ.
      * «Уйти» прячет Deixis на всех экранах: на них снова то, что было до Deixis.
      */
+    /** Область показа экрана [t]: сохраняется и сразу уходит на экран; null — на весь экран. [grid] — показать сетку настройки. */
+    fun setArea(t: Target, area: app.deixis.core.ProjectionArea?, save: Boolean = true) {
+        if (save) setSettings { s -> s.copy(areas = if (area == null) s.areas - t.id else s.areas + (t.id to area.copy(grid = false))) }
+        outs.value.firstOrNull { it.target.id == t.id }?.client?.area(area)
+    }
+
+    fun areaOf(t: Target): app.deixis.core.ProjectionArea? = settings.value.areas[t.id]
+
     fun mode(m: Mode) {
         val next = if (mode.value == m) Mode.NORMAL else m
         localMode.value = next

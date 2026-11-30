@@ -117,6 +117,8 @@ data class AppSettings(
     val clicker: Boolean = true,
     /** Клавиши компьютера: действие → сочетания через запятую (переназначения; см. [Hotkeys]). */
     val keys: Map<String, String> = emptyMap(),
+    /** Область показа каждого экрана зала (по id цели): картинка помещается в дверной проём, участок стены. */
+    val areas: Map<String, app.deixis.core.ProjectionArea> = emptyMap(),
     /** Мышь на компьютере: двойной щелчок («live» — в зал, «preview» — в предпросмотр) и средняя кнопка («black», «next», «none»). */
     val mouseDouble: String = "live",
     val mouseMiddle: String = "black",

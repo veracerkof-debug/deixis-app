@@ -311,6 +311,7 @@ class SenderClient(
 
     fun show(content: Content, next: Content? = null) = send(Show(content, next))
     fun mode(mode: Mode, logo: LogoStyle? = null, logoImage: FileRef? = null) = send(SetMode(mode, logo, logoImage))
+    fun area(area: ProjectionArea?) = send(SetArea(area))
     fun video(command: VideoCommand) = send(command)
 
     /**

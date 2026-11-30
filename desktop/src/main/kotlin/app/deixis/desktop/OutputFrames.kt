@@ -84,6 +84,8 @@ data class FrameState(
     val logo: app.deixis.core.LogoStyle = app.deixis.core.LogoStyle.WORDMARK,
     /** Своя картинка на «Логотипе» вместо знака. */
     val logoImage: app.deixis.core.FileRef? = null,
+    /** Область показа: картинка зала помещается в четырёхугольник (дверной проём, участок стены). */
+    val area: app.deixis.core.ProjectionArea? = null,
 ) {
     /** Что сейчас написано на отсчётах (в зале и в «Сцене»): кадр перерисовывается, только когда это меняется. */
     val countdownText: String?

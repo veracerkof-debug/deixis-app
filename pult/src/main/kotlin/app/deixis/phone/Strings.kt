@@ -707,6 +707,11 @@ object L {
         KeyAction.NEXT -> kaNext; KeyAction.PREV -> kaPrev; KeyAction.LIVE -> kaLive; KeyAction.BLACK -> kaBlack; KeyAction.LOGO -> kaLogo
         KeyAction.CLEAR -> kaClear; KeyAction.TUNE -> kaTune; KeyAction.ASSISTANT -> kaAssistant; KeyAction.NEXT_ITEM -> kaNextItem; KeyAction.PREV_ITEM -> kaPrevItem
     }
+    val areaShort: String get() = t("Область", "Hudud", "Area")
+    val areaTitle: String get() = t("Область показа", "Ko‘rsatuv hududi", "Display area")
+    val areaNote: String get() = t("Потяните углы, чтобы картинка легла в дверной проём, окно или участок стены. На экране зала видна сетка настройки", "Rasm eshik, deraza yoki devor qismiga tushishi uchun burchaklarni torting. Zal ekranida sozlash to‘ri ko‘rinadi", "Drag the corners so the picture fits a doorway, window or wall area. The hall screen shows an alignment grid")
+    val areaGrid: String get() = t("Сетка на экране", "Ekranda to‘r", "Grid on screen")
+    val areaReset: String get() = t("Весь экран", "Butun ekran", "Full screen")
     val back: String get() = t("Назад", "Orqaga", "Back")
     val studioSample: String get() = t("Слава в вышних Богу", "Xudoga ulug‘lik", "Glory to God in the highest")
     val studio: String get() = t("Студия фона", "Fon studiyasi", "Background studio")

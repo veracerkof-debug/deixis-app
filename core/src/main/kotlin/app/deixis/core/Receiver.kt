@@ -191,6 +191,11 @@ class ReceiverCore(
             }
             null
         }
+        is SetArea -> {
+            val a = msg.area
+            if (a != null && !a.valid()) ErrorMsg("bad_area", "Область показа задана неверно")
+            else { _state.update { it.copy(area = a) }; null }
+        }
         is SetOverlays -> {
             val missing = msg.overlays.files.firstOrNull { files.file(it.sha256) == null }
             if (missing != null) ErrorMsg("missing_file", "На приёмнике нет файла «${missing.name}»")

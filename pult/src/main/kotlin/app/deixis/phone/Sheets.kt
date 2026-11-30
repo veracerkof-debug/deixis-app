@@ -95,7 +95,12 @@ fun OutputCell(c: Controller, o: OutputView) {
         when (o.state) {
             OutState.OFFLINE -> Pill(L.retry) { c.retry(o.target) }
             OutState.PIN -> Pill("PIN", tint = true) { c.needPin.value = o.target }
-            else -> if (o.target.kind != Target.Kind.CABLE && o.target.kind != Target.Kind.MIRACAST && o.target.kind != Target.Kind.LOCAL) Pill(L.disconnect) { c.disconnect(o.target) }
+            else -> Row(horizontalArrangement = Arrangement.spacedBy(T.gapXs)) {
+                if (o.state == OutState.ONLINE && o.target.kind != Target.Kind.CABLE && o.target.kind != Target.Kind.MIRACAST) {
+                    Pill(L.areaShort, tint = c.areaOf(o.target) != null, label = L.areaTitle) { ui.push(L.areaTitle) { AreaEditor(c, ui, o.target) } }
+                }
+                if (o.target.kind != Target.Kind.CABLE && o.target.kind != Target.Kind.MIRACAST && o.target.kind != Target.Kind.LOCAL) Pill(L.disconnect) { c.disconnect(o.target) }
+            }
         }
     }
 }
