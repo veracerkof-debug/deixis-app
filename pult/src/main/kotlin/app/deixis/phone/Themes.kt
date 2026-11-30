@@ -1,6 +1,10 @@
 package app.deixis.phone
 
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.background
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -52,12 +56,31 @@ private val backgrounds: List<Pair<Long, String>> get() = listOf(0xFF000000 to L
 private val inks: List<Pair<Long, String>> get() = listOf(0xFFFFFFFF to L.cWhite, 0xFFF4EFE6 to L.cCream, 0xFFFFD43B to L.cGold, 0xFF2B2620 to L.cDark)
 private val SAMPLE: String get() = L.sample
 
+/**
+ * Колесо мыши листает ряд вбок: на компьютере у горизонтального ряда иначе нет ничего, чем его прокрутить
+ * (колесо даёт движение по вертикали). Shift + колесо и боковое колесо работают так же.
+ */
+fun Modifier.wheelScroll(state: ScrollState, scope: kotlinx.coroutines.CoroutineScope): Modifier = pointerInput(state) {
+    awaitPointerEventScope {
+        while (true) {
+            val e = awaitPointerEvent()
+            if (e.type != PointerEventType.Scroll) continue
+            val d = e.changes.firstOrNull()?.scrollDelta ?: continue
+            val dx = if (d.x != 0f) d.x else d.y
+            scope.launch { state.scrollBy(dx * T.wheelStep) }
+            e.changes.forEach { it.consume() }
+        }
+    }
+}
+
 /** Ряд тем в «Оформлении»: касание — тема в предпросмотр, удержание — изменить. */
 @Composable
 fun ThemesRow(c: Controller, ui: Ui, current: TextStyle, onPick: (Theme) -> Unit) {
     val themes by c.themes.collectAsState()
+    val scroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
     Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = T.gutter),
+        Modifier.fillMaxWidth().wheelScroll(scroll, scope).horizontalScroll(scroll).padding(bottom = T.gutter),
         horizontalArrangement = Arrangement.spacedBy(T.gap),
     ) {
         themes.forEach { t ->
