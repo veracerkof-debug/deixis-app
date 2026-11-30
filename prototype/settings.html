@@ -48,12 +48,26 @@ kbd{font:12px/1 ui-monospace,Consolas,monospace;background:var(--fill);border-ra
 
 /* ——— телефон ——— */
 .phone-stage{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start}
-.phone{width:360px;max-width:100%;background:var(--bg);border:1px solid var(--sep);border-radius:22px;padding:14px;min-height:640px}
+.phone{width:360px;max-width:100%;background:var(--bg);border:1px solid var(--sep);border-radius:22px;padding:14px;min-height:560px}
 .phone .top{display:flex;align-items:center;gap:8px;min-height:36px;margin-bottom:4px}
 .phone .top h2{margin:0;font-size:17px;font-weight:600;flex:1}
 .phone .top button{border:0;background:none;color:var(--tint-text);font:inherit;cursor:pointer;padding:6px}
 .search{width:100%;border:0;border-radius:var(--r-btn);background:var(--fill);color:var(--ink);font:inherit;padding:9px 12px;margin:6px 0 4px}
 
+.phone{background:var(--cell);padding:10px 0 6px}
+.phone .group{background:none;border-radius:0}
+.phone .row{border-top:0;padding:10px 18px;min-height:52px}
+.phone .row .t small{font-size:12px}
+.tabs{display:flex;gap:14px;font-size:13.5px;padding:2px 16px 6px;border-bottom:1px solid var(--sep);margin-bottom:6px;overflow-x:auto;scrollbar-width:none}
+.tabs button{border:0;background:none;color:var(--mut);font:inherit;padding:8px 0;cursor:pointer;white-space:nowrap;border-bottom:2px solid transparent;margin-bottom:-7px}
+.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--tint)}
+.phone .seg{background:none;padding:0;gap:2px}
+.phone .seg button{padding:5px 9px;color:var(--mut)}
+.phone .seg button[aria-pressed=true]{background:var(--fill);box-shadow:none;color:var(--ink)}
+.phone .row .go{display:none}
+.phone .row:has(.seg){flex-wrap:wrap}
+.phone .row:has(.seg) .t{flex-basis:100%}
+.phone .row:has(.seg) .seg{width:100%;justify-content:space-between;overflow-x:auto}
 /* ——— компьютер ——— */
 .desk{display:grid;grid-template-columns:240px minmax(0,1fr);background:var(--bg);border:1px solid var(--sep);border-radius:12px;min-height:600px;overflow:hidden}
 .side{border-right:1px solid var(--sep);padding:12px;display:flex;flex-direction:column;gap:2px;background:var(--cell)}
@@ -75,7 +89,7 @@ kbd{font:12px/1 ui-monospace,Consolas,monospace;background:var(--fill);border-ra
 <body>
 <div class="wrap">
   <h1>Настройки — макет (телефон и компьютер)</h1>
-  <p class="lead">Один набор настроек, две раскладки. На телефоне — список групп и вложенные страницы. На компьютере — меню слева, настройки справа, поиск, клавиши. Значения здесь пробные, ничего не сохраняется.</p>
+  <p class="lead">Один набор настроек, две раскладки. На телефоне — четыре вкладки вверху. На компьютере — меню слева, настройки справа, поиск, клавиши. Значения здесь пробные, ничего не сохраняется.</p>
   <div class="modes" role="group" aria-label="Раскладка">
     <button data-m="both" aria-pressed="true">Обе</button>
     <button data-m="phone" aria-pressed="false">Телефон</button>
@@ -89,7 +103,7 @@ kbd{font:12px/1 ui-monospace,Consolas,monospace;background:var(--fill);border-ra
 <script>
 // Один источник: группы → строки. Тип строки: sw (переключатель), seg (выбор), go (страница/действие), key (клавиша), info.
 const G = [
-  {id:'show', ico:'▶', name:'Показ', sub:'Окна, кликер, заставка', rows:[
+  {id:'show', ico:'▶', name:'Показ', sub:'Окна, заставка, экраны зала', rows:[
     ['sw','Всегда показывать предпросмотр','Слайд сначала в предпросмотре, в зал — отдельным действием',false],
     ['sw','Тёмный пульт во время показа','Тема не меняется сама, пока не включено',false],
     ['sw','Кликер','Листать слайды кнопками пульта и гарнитуры',true],
@@ -97,21 +111,22 @@ const G = [
     ['sw','ЗАГЛАВНЫЕ буквы','Весь текст слайдов заглавными',false],
     ['seg','Заставка «Логотип»','',['ΔΕΙΞΙΣ','Δ','δεῖξις','Deixis'],0],
     ['go','Своя картинка вместо знака','Логотип церкви, школы, афиша'],
-  ]},
-  {id:'look', ico:'◐', name:'Оформление', sub:'Цвет пульта, язык, стили', rows:[
-    ['seg','Тема пульта','',['Светлая','Тёмная','Бумага','OLED'],0],
-    ['seg','Язык','',['Как в системе','Русский','Oʻzbek','English'],0],
-    ['seg','Стиль по умолчанию','Для новых слайдов; у каждого слайда свой',['Крест','Сердце','Звезда'],0],
-    ['go','Живой фон по умолчанию','Сцены, реакция на звук, «тише»'],
-    ['seg','Панель тем на главном','',['Значок','Полоса','Широкая'],1],
-  ]},
-  {id:'screens', ico:'▭', name:'Экраны и сеть', sub:'Зал, область, подключение', rows:[
     ['go','Область показа','Углы картинки для двери, окна, стены — по каждому экрану'],
     ['go','Имя этого устройства','DESKTOP-8MVSP75'],
     ['seg','Режим работы','',['Deixis','Holyrics'],0],
     ['sw','Звук приложений при трансляции','Android 10 и новее',true,'phone'],
     ['go','Сеть и подключение','Адаптер, адрес, брандмауэр, проверка связи','desk'],
     ['go','Виртуальный монитор','Показ с одного экрана, если проектора нет','desk'],
+  ]},
+  {id:'look', ico:'◐', name:'Вид', sub:'Цвет, язык, стили, разделы', rows:[
+    ['seg','Тема пульта','',['Светлая','Тёмная','Бумага','OLED'],0],
+    ['seg','Язык','',['Как в системе','Русский','Oʻzbek','English'],0],
+    ['seg','Стиль по умолчанию','Для новых слайдов; у каждого слайда свой',['Крест','Сердце','Звезда'],0],
+    ['go','Живой фон по умолчанию','Сцены, реакция на звук, «тише»'],
+    ['seg','Панель тем на главном','',['Значок','Полоса','Широкая'],1],
+    ['go','Профиль','Александр · профилей: 1'],
+    ['sw','Церковные функции','Библия, песни, сетлисты — раздел «Ещё»',true],
+    ['sw','Режим волонтёра','Прячет данные и подключения, чтобы случайный человек не сбил настройки',false],
   ]},
   {id:'ctl', ico:'⌨', name:'Управление', sub:'Клавиши и мышь', desk:true, rows:[
     ['key','Следующий слайд','→  ·  Пробел  ·  PgDn'],
@@ -123,21 +138,14 @@ const G = [
     ['go','Размер плиток в сетке','Ctrl + колесо мыши'],
     ['go','Сбросить клавиши','Вернуть сочетания по умолчанию'],
   ]},
-  {id:'ai', ico:'✦', name:'Помощник', sub:'ИИ: подбор песен и текстов', rows:[
+  {id:'ai', ico:'✦', name:'Данные и ИИ', sub:'ИИ, импорт, копия', rows:[
     ['sw','Включить помощника','Сеть — только по вашему действию',false],
     ['go','Источник ответов','Облако или на устройстве'],
     ['go','Что отправляется','Показать пример запроса'],
-  ]},
-  {id:'data', ico:'▤', name:'Данные', sub:'Импорт, копия, демо', rows:[
     ['go','Импорт песен','Файлы, Holyrics, другие программы'],
     ['go','Резервная копия','Сохранить и восстановить всё'],
     ['go','Демо-набор','Вернуть, обновить или убрать'],
     ['go','Папка данных','На компьютере — открыть в проводнике','desk'],
-  ]},
-  {id:'me', ico:'☺', name:'Профиль и разделы', sub:'Кто за пультом', rows:[
-    ['go','Профиль','Александр · профилей: 1'],
-    ['sw','Церковные функции','Библия, песни, сетлисты — раздел «Ещё»',true],
-    ['sw','Режим волонтёра','Прячет данные и подключения, чтобы случайный человек не сбил настройки',false],
   ]},
   {id:'about', ico:'ⓘ', name:'О программе', sub:'Обновления, диагностика', rows:[
     ['seg','Обновления','',['Вручную','Автоматически'],1],
@@ -175,21 +183,13 @@ function groupHtml(g, gi, platform){
   return `<div class="group">${rows.map(([r,ri])=>rowHtml(r,gi,ri,platform)).join('')}</div>`;
 }
 
-// ——— телефон: корень → страница ———
-let phonePage = null;
+// ——— телефон: вкладки сверху, страница под ними ———
+let phonePage = 0;
 function renderPhone(){
-  const box = $('#phoneBox');
   const gs = G.map((g,gi)=>[g,gi]).filter(([g])=>!g.desk);
-  let body;
-  if (phonePage===null){
-    body = `<div class="top"><h2>Настройки</h2></div>
-      <input class="search" type="search" placeholder="Найти настройку" aria-label="Поиск по настройкам">
-      <div class="group" style="margin-top:8px">${gs.map(([g,gi])=>`<div class="row" data-open="${gi}" style="cursor:pointer"><span class="ico">${g.ico}</span><div class="t"><b>${esc(g.name)}</b><small>${esc(g.sub)}</small></div><span class="go">›</span></div>`).join('')}</div>`;
-  } else {
-    const g = G[phonePage];
-    body = `<div class="top"><button data-back>‹ Настройки</button><h2>${esc(g.name)}</h2></div>${groupHtml(g,phonePage,'phone')}`;
-  }
-  box.innerHTML = `<div class="phone" aria-label="Телефон">${body}</div>`;
+  const tabs = gs.map(([g,gi])=>`<button role="tab" aria-selected="${gi===phonePage}" data-open="${gi}">${esc(g.name)}</button>`).join('');
+  const g = G[phonePage];
+  $('#phoneBox').innerHTML = `<div class="phone" aria-label="Телефон"><div class="tabs" role="tablist">${tabs}</div>${groupHtml(g,phonePage,'phone')}</div>`;
 }
 
 // ——— компьютер: меню слева ———
@@ -218,7 +218,6 @@ document.addEventListener('click', e=>{
   const sg = e.target.closest('[data-s]');
   if (sg){ segState[sg.dataset.s] = +sg.dataset.i; render(); return; }
   const op = e.target.closest('[data-open]'); if (op){ phonePage=+op.dataset.open; renderPhone(); return; }
-  if (e.target.closest('[data-back]')){ phonePage=null; renderPhone(); return; }
   const nv = e.target.closest('[data-n]'); if (nv){ deskGroup=+nv.dataset.n; query=''; renderDesk(); return; }
   const m = e.target.closest('[data-m]'); if (m){
     document.querySelectorAll('[data-m]').forEach(b=>b.setAttribute('aria-pressed',b===m));
@@ -240,10 +239,9 @@ function render(){ renderPhone(); renderDesk(); }
 render();
 
 $('#notes').innerHTML = `<b>Что изменилось</b><br>
-• Группы по задачам оператора: <b>Показ · Оформление · Экраны и сеть · Управление · Помощник · Данные · Профиль и разделы · О программе</b>.<br>
-• «Область показа» и имя устройства переехали из «Устройств» в «Экраны и сеть» — всё про зал в одном месте.<br>
-• Три стиля по умолчанию — крест, сердце, звезда — выбираются в «Оформление».<br>
-• Телефон: список групп, внутри страница; сверху поиск. Лишнее для телефона (клавиши, виртуальный монитор) не показывается, и наоборот (кнопки громкости, звук трансляции — только на Android).<br>
+• Телефон: <b>4 вкладки вверху — Показ · Вид · Данные и ИИ · О программе</b>; без иконок, поиска и рамок, одна страница под вкладками. Компьютер: те же четыре + «Управление» (клавиши и мышь).<br>
+• «Область показа» и имя устройства переехали из «Устройств» в «Показ» — всё про зал в одном месте.<br>
+• Три стиля по умолчанию — крест, сердце, звезда — выбираются во «Виде».<br>
 • Компьютер: окно с меню слева (не растянутый лист телефона), поиск Ctrl+F, ↑↓ переключают разделы, Esc закрывает; применяется сразу.<br>
 • «Управление» — клавиши и мышь — есть только на компьютере; клавиша «Изменить» ловит следующее нажатие.<br>
 • Режим волонтёра по-прежнему прячет «Данные», «Помощник» и подключения.`;
