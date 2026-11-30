@@ -8,6 +8,7 @@ import io.ktor.server.cio.CIO
 import io.ktor.server.engine.EmbeddedServer
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.engine.connector
+import io.ktor.server.application.call
 import io.ktor.server.request.header
 import io.ktor.server.request.receiveChannel
 import io.ktor.server.request.receiveText
@@ -292,6 +293,16 @@ class ReceiverServer(
         }) {
             install(io.ktor.server.plugins.partialcontent.PartialContent)
             install(io.ktor.server.plugins.autohead.AutoHeadResponse)
+            // Журнал входящих: первый запрос с каждого адреса и каждое подключение пульта/потока — видно, доходит ли телефон.
+            val seenRemotes = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+            intercept(io.ktor.server.application.ApplicationCallPipeline.Monitoring) {
+                val r = call.request.local
+                val path = call.request.local.uri.substringBefore("?")
+                val first = seenRemotes.add(r.remoteAddress)
+                if (first || path == "/ws" || path == "/stream" || path == "/audio" || path.startsWith("/pair")) {
+                    app.deixis.diag.Log.i("net", "вход: ${r.remoteAddress} → ${r.localAddress}:${r.localPort} ${call.request.local.method.value} $path")
+                }
+            }
             install(WebSockets) {
                 pingPeriodMillis = 1_000
                 timeoutMillis = 5_000
@@ -410,6 +421,7 @@ class ReceiverServer(
             }
         }
         val connectors = s.engine.resolvedConnectors()
+        app.deixis.diag.Log.i("net", "сервер слушает: ${connectors.joinToString { "${it.host}:${it.port}" }}")
         tls?.let { id -> startTls(id, connectors.getOrNull(1)?.port ?: 0) }
         return connectors.first().port
     }

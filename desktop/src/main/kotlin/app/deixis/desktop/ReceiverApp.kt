@@ -204,6 +204,7 @@ class ReceiverApp(private val opts: ReceiverOptions) : OutputHost {
         // Токен «Этот компьютер» — сразу: по нему повторный запуск просит работающую программу открыть пульт,
         // даже если пульт в этот раз ещё не открывали (роль «Экран»).
         runCatching { operatorToken() }
+        Discovery.logNetwork(address)
         core.pairingUri = { address?.let { PairingCode(it.hostAddress, port, core.pairing.pin, core.info.id, core.info.name, core.tls?.port ?: 0, core.tls?.fingerprint.orEmpty()).toUri() } }
         core.onActivate = {
             core.returnToScreens()
@@ -218,7 +219,7 @@ class ReceiverApp(private val opts: ReceiverOptions) : OutputHost {
         // а зал и пульт открываются сразу и без него.
         scope.launch(Dispatchers.IO) {
             val ad = runCatching { Discovery.advertise(core.publicInfo(), port, address) }
-                .onFailure { System.err.println("Поиск в сети недоступен: ${it.message}") }
+                .onFailure { System.err.println("Поиск в сети недоступен: ${it.message}"); app.deixis.diag.Log.w("net", "объявление в сети не удалось", it) }
                 .getOrNull()
             if (exiting) runCatching { ad?.close() } else advertisement = ad
         }

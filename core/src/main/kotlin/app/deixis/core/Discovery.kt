@@ -31,6 +31,7 @@ object Discovery {
         val props = mapOf("id" to info.id, "v" to PROTOCOL_VERSION.toString(), "platform" to info.platform) +
             (if (info.tlsPort > 0) mapOf("tp" to info.tlsPort.toString(), "fp" to info.fingerprint) else emptyMap())
         jmdns.registerService(ServiceInfo.create(SERVICE_TYPE, info.name, port, 0, 0, props))
+        app.deixis.diag.Log.i("net", "объявлен в сети (mDNS): «${info.name}», порт $port, адрес ${address?.hostAddress ?: "любой"}")
         return AutoCloseable {
             jmdns.unregisterAllServices()
             jmdns.close()
@@ -87,6 +88,25 @@ object Discovery {
      * UDP `connect` только выбирает маршрут. На Windows имена интерфейсов в Java (eth0, eth1…) ничего не значат,
      * и перебор по именам мог взять виртуальный адаптер (VPN, Hyper-V, VirtualBox) вместо Wi-Fi.
      */
+    /** Подробный снимок сети в журнал: каждый адаптер, его адреса и флаги, что выбрано и почему. Зовётся при запуске. */
+    fun logNetwork(chosen: InetAddress?) {
+        runCatching {
+            val all = NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
+            app.deixis.diag.Log.i("net", "адаптеров: ${all.size}; выбран адрес: ${chosen?.hostAddress ?: "нет"}; по маршруту: ${routeAddress()?.hostAddress ?: "нет"}")
+            for (n in all) {
+                val flags = listOf(
+                    "up=" + runCatching { n.isUp }.getOrDefault(false),
+                    "loop=" + runCatching { n.isLoopback }.getOrDefault(false),
+                    "virt=" + runCatching { n.isVirtual }.getOrDefault(false),
+                    "p2p=" + runCatching { n.isPointToPoint }.getOrDefault(false),
+                    "mcast=" + runCatching { n.supportsMulticast() }.getOrDefault(false),
+                )
+                val addrs = n.inetAddresses.toList().joinToString(", ") { it.hostAddress.orEmpty() }
+                app.deixis.diag.Log.i("net", "${n.name} («${n.displayName}»): ${flags.joinToString(" ")}; адреса: $addrs")
+            }
+        }.onFailure { app.deixis.diag.Log.w("net", "снимок сети не получен", it) }
+    }
+
     private fun routeAddress(): InetAddress? = runCatching {
         java.net.DatagramSocket().use { s ->
             s.connect(InetAddress.getByAddress(byteArrayOf(1, 1, 1, 1)), 9)
