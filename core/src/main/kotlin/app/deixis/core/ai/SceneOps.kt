@@ -193,7 +193,7 @@ object SceneOps {
             }
             "look.apply" -> {
                 val look = str(a, "look")
-                require(look in SceneLooks.IDS) { "нет готовой сцены «$look»" }
+                require(look in SceneLooks.ALL) { "нет готовой сцены «$look»" }
                 OpResult.Done(toTree(SceneLooks.load(look)), "вся сцена заменена готовой «$look»", dangerous = true)
             }
             else -> OpResult.Failed("неизвестная операция «${op.op}»; есть: ${NAMES.joinToString()}")

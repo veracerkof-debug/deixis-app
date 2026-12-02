@@ -6,8 +6,14 @@ package app.deixis.core.effects
  * образцом вкуса: тёмная подложка, гармоничные палитры, один главный образ, движение без мигания, текст читается.
  */
 object SceneLooks {
-    /** Порядок показа в интерфейсе: от универсальной к тематическим. */
-    val IDS: List<String> = listOf("evening", "dawn", "deep", "joy", "glass", "bethlehem", "easter", "fire", "water", "word", "plain")
+    /** Что видно в интерфейсе: три главных живых фона (крест, сердце, звезда) и чистый (2026-12-02, слово автора: меньше, спокойнее). */
+    val IDS: List<String> = listOf("cross", "heart", "star", "plain")
+
+    /** Прежние готовые сцены: из интерфейса убраны, но темы и песни, где они выбраны, продолжают играть. */
+    val LEGACY: List<String> = listOf("evening", "dawn", "deep", "joy", "glass", "bethlehem", "easter", "fire", "water", "word")
+
+    /** Все известные готовые сцены — для разбора сохранённого и для ИИ. */
+    val ALL: List<String> = IDS + LEGACY
 
     private val cache = HashMap<String, Scene>()
 
@@ -21,5 +27,5 @@ object SceneLooks {
         report.scene ?: error("Готовая сцена «$id» не прошла проверку: ${report.errors.joinToString { "${it.path}: ${it.message}" }}")
     }
 
-    fun all(): List<Scene> = IDS.map(::load)
+    fun all(): List<Scene> = ALL.map(::load)
 }

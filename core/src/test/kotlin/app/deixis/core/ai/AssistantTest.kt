@@ -278,7 +278,7 @@ class SongTargetTest {
 class SceneEditorFxTest {
     @Test
     fun effectsToggleRemoveAndUnbindFromTheEditor() {
-        val look = SceneLooks.IDS.first { id -> SceneLooks.load(id).layers.any { it.fx.isNotEmpty() } && SceneLooks.load(id).layers.any { it.bind.isNotEmpty() } }
+        val look = SceneLooks.ALL.first { id -> SceneLooks.load(id).layers.any { it.fx.isNotEmpty() } && SceneLooks.load(id).layers.any { it.bind.isNotEmpty() } }
         val bg = app.deixis.core.SceneBackground(look)
         val scene = SceneEditor.sceneOf(bg)!!
         val withFx = scene.layers.first { it.fx.isNotEmpty() }

@@ -1546,10 +1546,10 @@ class Controller(val platform: Platform) {
         )
         // Живые фоны — часть демо-набора: песни с частями (куплет, припев, бридж) на интерактивных темах; «Вернуть демо» ставит их заново.
         val liveDemo = listOf(
-            Triple("Господь — мой Пастырь", "evening", listOf("Куплет 1" to "Господь — мой Пастырь,\nя ни в чём не буду нуждаться", "Припев" to "Слава Ему вовеки,\nОн — наш Бог и Спаситель", "Бридж" to "Аллилуйя,\nАллилуйя")),
-            Triple("Слава в вышних", "dawn", listOf("Куплет 1" to "Слава в вышних Богу,\nи на земли мир", "Припев" to "В человецех благоволение,\nславим Имя Твоё")),
-            Triple("Огонь Твой", "fire", listOf("Куплет 1" to "Огонь Твой сошёл на нас,\nмы горим для Тебя", "Припев" to "Свят, свят, свят,\nГосподь Саваоф")),
-            Triple("Тихая ночь", "bethlehem", listOf("Куплет 1" to "Тихая ночь, святая ночь,\nвсё спит, лишь звезда горит")),
+            Triple("Господь — мой Пастырь", "cross", listOf("Куплет 1" to "Господь — мой Пастырь,\nя ни в чём не буду нуждаться", "Припев" to "Слава Ему вовеки,\nОн — наш Бог и Спаситель", "Бридж" to "Аллилуйя,\nАллилуйя")),
+            Triple("Слава в вышних", "heart", listOf("Куплет 1" to "Слава в вышних Богу,\nи на земли мир", "Припев" to "В человецех благоволение,\nславим Имя Твоё")),
+            Triple("Огонь Твой", "cross", listOf("Куплет 1" to "Огонь Твой сошёл на нас,\nмы горим для Тебя", "Припев" to "Свят, свят, свят,\nГосподь Саваоф")),
+            Triple("Тихая ночь", "star", listOf("Куплет 1" to "Тихая ночь, святая ночь,\nвсё спит, лишь звезда горит")),
         )
         val liveSongs = liveDemo.map { (title, _, parts) -> LibItem(Store.newId(), Kind.SONG, title, slides = parts.map { it.second }, labels = parts.map { it.first }).copy(demo = true) }
         val liveThemes = liveDemo.map { (_, look, _) -> theme(L.sceneName(look), TextStyle(color = 0xFFFFFFFF, shadow = true, backgroundScene = app.deixis.core.SceneBackground(look))) }

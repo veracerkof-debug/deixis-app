@@ -622,7 +622,10 @@ class ReceiverApp(private val opts: ReceiverOptions) : OutputHost {
     /** Окно пульта закрыли: связь пульта со своим экраном уходит (запросы на подключение — в окно на мониторе). */
     private fun pultClosed() {
         pultController?.let { it.setCable(null, null); it.stopDiscovery() }
-        if (role != Role.SCREEN && !exiting) quit() else updateApproval()
+        // Роль «Экран»: зал остаётся, пока к нему подключён пульт или идёт показ. Если ждёт только заставка с QR
+        // (никто не подключён) и пульт этого компьютера закрыли — программа закрывается целиком, а не оставляет QR в зале.
+        val standbyOnly = role == Role.SCREEN && idleInHall() && core.state.value.content == null
+        if ((role != Role.SCREEN || standbyOnly) && !exiting) quit() else updateApproval()
     }
 
     /**
@@ -752,29 +755,45 @@ class ReceiverApp(private val opts: ReceiverOptions) : OutputHost {
                     "Windows спросит права администратора: драйвер виртуального монитора Deixis ставится один раз, монитор остаётся до «Убрать»."
                 else -> null
             }
-            return app.deixis.core.CaptureState(list, activeId, error, note)
+            return app.deixis.core.CaptureState(list, activeId, error, busy ?: note)
         }
 
-        @Synchronized
+        /** Идёт создание или удаление виртуального экрана: оно ждёт окно прав Windows до 3 минут. */
+        @Volatile private var busy: String? = null
+
+        /**
+         * Создание и удаление виртуального экрана долгие (окно прав Windows), поэтому идут **без** блокировки:
+         * иначе `state()` пульта висел бы до трёх минут и блок «Входы» не отвечал. Остальное — под блокировкой.
+         */
         override fun select(id: String?) {
+            if (busy != null) return
+            val create = id == app.deixis.core.CaptureSource.ID_NEW_VIRTUAL || id == VIRTUAL_ID
+            val remove = id == app.deixis.core.CaptureSource.ID_REMOVE_VIRTUAL
+            if (!create && !remove) { synchronized(this) { selectNow(id) }; return }
+            synchronized(this) { stopNow(); error = null }
+            busy = if (create) "Создаю виртуальный экран: Windows может спросить права администратора." else "Убираю виртуальный экран."
+            if (remove) {
+                try { VirtualScreen.remove() } finally { busy = null }
+                return
+            }
+            val made = try { VirtualScreen.create() } finally { busy = null }
+            synchronized(this) {
+                val area = made.getOrElse { error = "Виртуальный экран не создан: ${it.message}"; return }
+                // Если Java увидит новый монитор, Deixis не должен ставить на него свой зал.
+                scope.launch(Dispatchers.Swing) {
+                    kotlinx.coroutines.delay(1_500)
+                    refreshScreens()
+                    screens.firstOrNull { VirtualScreen.isVirtual(it.id, it.x) }?.let { sc -> monitors().firstOrNull { it.id == sc.id && it.enabled }?.let { setMonitor(MonitorRequest(it.id, false, it.layout)) } }
+                }
+                start(VIRTUAL_ID, area)
+            }
+        }
+
+        private fun selectNow(id: String?) {
             stopNow()
             error = null
             when {
                 id == null -> return
-                id == app.deixis.core.CaptureSource.ID_REMOVE_VIRTUAL -> {
-                    VirtualScreen.remove(); return
-                }
-                id == app.deixis.core.CaptureSource.ID_NEW_VIRTUAL || id == VIRTUAL_ID -> {
-                    val area = VirtualScreen.create().getOrElse { error = "Виртуальный экран не создан: ${it.message}"; return }
-                    // Если Java увидит новый монитор, Deixis не должен ставить на него свой зал.
-                    scope.launch(Dispatchers.Swing) {
-                        kotlinx.coroutines.delay(1_500)
-                        refreshScreens()
-                        screens.firstOrNull { VirtualScreen.isVirtual(it.id, it.x) }?.let { sc -> monitors().firstOrNull { it.id == sc.id && it.enabled }?.let { setMonitor(MonitorRequest(it.id, false, it.layout)) } }
-                    }
-                    start(VIRTUAL_ID, area)
-                    return
-                }
                 id.startsWith("win:") -> {
                     val wid = id.removePrefix("win:").toLongOrNull() ?: return
                     val w = AppWindows.list().firstOrNull { it.id == wid } ?: run { error = "Окно уже закрыто"; return }

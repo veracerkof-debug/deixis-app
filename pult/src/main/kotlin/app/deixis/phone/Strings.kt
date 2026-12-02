@@ -848,6 +848,9 @@ object L {
     val layerAvoid: String get() = t("Уступать тексту", "Matnga yo'l berish", "Yield to text")
     fun liveBgNamed(look: String): String = t("Живой фон: ${sceneName(look)}", "Jonli fon: ${sceneName(look)}", "Live background: ${sceneName(look)}")
     fun sceneName(look: String): String = when (look) {
+        "cross" -> t("Крест", "Xoch", "Cross")
+        "heart" -> t("Сердце", "Yurak", "Heart")
+        "star" -> t("Звезда", "Yulduz", "Star")
         "evening" -> t("Тихий вечер", "Sokin oqshom", "Quiet evening")
         "dawn" -> t("Рассвет", "Tong", "Dawn")
         "deep" -> t("Глубина", "Chuqurlik", "Depth")

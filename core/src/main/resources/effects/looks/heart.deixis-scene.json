@@ -1,0 +1,103 @@
+{
+ "format": "deixis-scene",
+ "version": 1,
+ "id": "heart",
+ "title": "Сердце",
+ "about": "Тёплая: тёмный сливовый фон, мягкое сердце цвета увядшей розы справа.",
+ "seed": 12,
+ "bpm": 66,
+ "speed": 0.5,
+ "quiet": 0.35,
+ "palette": [
+  "#C98A92",
+  "#B27A86",
+  "#9A6A78",
+  "#D4A0A4",
+  "#8C7BA6"
+ ],
+ "mods": [
+  {
+   "id": "lfo1",
+   "type": "lfo",
+   "rate": 0.05,
+   "shape": "sine",
+   "phase": 0
+  }
+ ],
+ "layers": [
+  {
+   "id": "bg",
+   "type": "gradient",
+   "name": "Подложка",
+   "prio": 5,
+   "p": {
+    "kind": "radial",
+    "c1": "#1d1220",
+    "c2": "#0a060c",
+    "angle": 90
+   },
+   "blend": "source-over"
+  },
+  {
+   "id": "mark",
+   "type": "shape",
+   "name": "Образ",
+   "prio": 5,
+   "p": {
+    "kind": "heart",
+    "x": 0.74,
+    "y": 0.48,
+    "size": 0.42,
+    "c": 0,
+    "glow": 18,
+    "alpha": 0.72,
+    "avoid": 0.5
+   },
+   "bind": {
+    "y": {
+     "src": "lfo1",
+     "amt": 0.02
+    }
+   }
+  },
+  {
+   "id": "wave",
+   "type": "contour",
+   "name": "Круги от образа",
+   "prio": 3,
+   "p": {
+    "src": "mark",
+    "rings": 10,
+    "irid": 0.05,
+    "strength": 0.22,
+    "speed": 0.35,
+    "reach": 1.6
+   }
+  },
+  {
+   "id": "dust",
+   "type": "emitter",
+   "name": "Огоньки",
+   "prio": 1,
+   "p": {
+    "count": 8,
+    "size": 0.012,
+    "speed": 0.4,
+    "alpha": 0.3
+   }
+  },
+  {
+   "id": "lyr",
+   "type": "text",
+   "name": "Текст",
+   "prio": 5,
+   "p": {
+    "text": "Бог есть любовь,\nи пребывающий в любви\nпребывает в Боге",
+    "x": 0.34,
+    "y": 0.45,
+    "size": 3.9
+   },
+   "blend": "source-over"
+  }
+ ]
+}

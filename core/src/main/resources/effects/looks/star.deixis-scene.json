@@ -1,0 +1,103 @@
+{
+ "format": "deixis-scene",
+ "version": 1,
+ "id": "star",
+ "title": "Звезда",
+ "about": "Тихая: ночная синева, светлая золотистая звезда справа, лёгкие искры.",
+ "seed": 13,
+ "bpm": 66,
+ "speed": 0.5,
+ "quiet": 0.35,
+ "palette": [
+  "#D9C48A",
+  "#B8AE86",
+  "#9FA3B8",
+  "#C9B97A",
+  "#7E8FB8"
+ ],
+ "mods": [
+  {
+   "id": "lfo1",
+   "type": "lfo",
+   "rate": 0.05,
+   "shape": "sine",
+   "phase": 0
+  }
+ ],
+ "layers": [
+  {
+   "id": "bg",
+   "type": "gradient",
+   "name": "Подложка",
+   "prio": 5,
+   "p": {
+    "kind": "radial",
+    "c1": "#0f1626",
+    "c2": "#05070d",
+    "angle": 90
+   },
+   "blend": "source-over"
+  },
+  {
+   "id": "mark",
+   "type": "shape",
+   "name": "Образ",
+   "prio": 5,
+   "p": {
+    "kind": "star",
+    "x": 0.74,
+    "y": 0.48,
+    "size": 0.42,
+    "c": 0,
+    "glow": 18,
+    "alpha": 0.72,
+    "avoid": 0.5
+   },
+   "bind": {
+    "y": {
+     "src": "lfo1",
+     "amt": 0.02
+    }
+   }
+  },
+  {
+   "id": "wave",
+   "type": "contour",
+   "name": "Круги от образа",
+   "prio": 3,
+   "p": {
+    "src": "mark",
+    "rings": 10,
+    "irid": 0.05,
+    "strength": 0.22,
+    "speed": 0.35,
+    "reach": 1.6
+   }
+  },
+  {
+   "id": "dust",
+   "type": "emitter",
+   "name": "Огоньки",
+   "prio": 1,
+   "p": {
+    "count": 8,
+    "size": 0.012,
+    "speed": 0.4,
+    "alpha": 0.3
+   }
+  },
+  {
+   "id": "lyr",
+   "type": "text",
+   "name": "Текст",
+   "prio": 5,
+   "p": {
+    "text": "Звезда взошла\nи привела\nк месту, где был Младенец",
+    "x": 0.34,
+    "y": 0.45,
+    "size": 3.9
+   },
+   "blend": "source-over"
+  }
+ ]
+}

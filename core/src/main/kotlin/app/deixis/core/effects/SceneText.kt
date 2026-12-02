@@ -41,7 +41,7 @@ object SceneText {
 
     /** Сцена для живого фона слайда с поправками из [bg] (тише); null — такой сцены нет. */
     fun sceneFor(bg: SceneBackground): Scene? =
-        if (bg.scene != null) custom(bg.scene) else if (bg.look in SceneLooks.IDS) SceneLooks.load(bg.look) else null
+        if (bg.scene != null) custom(bg.scene) else if (bg.look in SceneLooks.ALL) SceneLooks.load(bg.look) else null
 
     private val customCache = object : LinkedHashMap<String, Scene?>(8, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Scene?>?) = size > 8
