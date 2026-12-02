@@ -12,7 +12,7 @@ data class QualityTier(
 
 object QualityTiers {
     val ALL: List<QualityTier> = listOf(
-        QualityTier("Минимум", 96, fx = false, contour = false, particles = 0.3, crispAdj = -15),
+        QualityTier("Минимум", 96, fx = true, contour = false, particles = 0.5, crispAdj = -15),
         QualityTier("Лёгкий", 128, fx = true, contour = false, particles = 0.6, crispAdj = -10),
         QualityTier("Обычный", 192, fx = true, contour = true, particles = 1.0, crispAdj = 0),
         QualityTier("Хороший", 320, fx = true, contour = true, particles = 1.0, crispAdj = 7),
@@ -31,6 +31,8 @@ object QualityTiers {
 class QualityGovernor(
     startIndex: Int = QualityTiers.DEFAULT_INDEX,
     private val tiers: List<QualityTier> = QualityTiers.ALL,
+    /** Отсчётов разогрева, когда спад только при тяжёлой перегрузке (платформы ставят [WARM_TICKS]; 0 — без разогрева). */
+    private val warmTicks: Int = 0,
 ) {
     var index: Int = startIndex.coerceIn(0, tiers.size - 1)
         private set
@@ -59,7 +61,10 @@ class QualityGovernor(
         val load = frameMs / budget
         ticks++
         if (cool > 0) cool--
-        val bad = load > 0.6 || fps < 0.8 * targetFps
+        // Первые ~3 с — разогрев (JIT на Android, прогрев окна и кэшей): медленные кадры тут не причина падать на «Минимум»,
+        // иначе фон через секунду после запуска уходит в пассивный вид без образа и движения (жалоба автора 2026-12-02).
+        val warm = ticks <= warmTicks
+        val bad = if (warm) load > 1.2 else (load > 0.6 || fps < 0.8 * targetFps)
         when {
             bad -> { hi++; lo = 0 }
             load < 0.2 -> { lo++; hi = 0 }
@@ -87,6 +92,8 @@ class QualityGovernor(
     }
 
     companion object {
+        /** Отсчётов (по 0,5 с) разогрева после старта: в это время спад только при тяжёлой перегрузке. */
+        const val WARM_TICKS = 6
         /** Сколько после спада нельзя подниматься на оставленный уровень. */
         const val BAN_MS = 60_000L
         /** Доля бюджета кадра, в которую должен укладываться прогноз для подъёма (прототип показал: прогноз оптимистичен на треть). */

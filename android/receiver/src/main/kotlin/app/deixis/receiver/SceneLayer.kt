@@ -63,7 +63,7 @@ fun SceneLayer(bg: SceneBackground) {
     }
     LaunchedEffect(bg.key, bg.energy, bg.quiet, bg.energyTo, bg.rampSec, bg.mic) {
         val scene = SceneText.sceneFor(bg) ?: return@LaunchedEffect
-        val governor = QualityGovernor()
+        val governor = QualityGovernor(warmTicks = QualityGovernor.WARM_TICKS)
         var renderer: SceneRenderer? = null
         var pixels = IntArray(0)
         var calibration = 1.0
@@ -74,8 +74,10 @@ fun SceneLayer(bg: SceneBackground) {
         var last = statNs
         var fps = 0.0
         var built = false
+        var pendingBmp: Bitmap? = null
         val rampStart = System.nanoTime()
-        try {
+        var crashes = 0
+        while (true) try {
             withContext(Dispatchers.Default) {
                 while (isActive) {
                     val t0 = System.nanoTime()
@@ -91,17 +93,20 @@ fun SceneLayer(bg: SceneBackground) {
                         r.particleScale = tier.particles
                         r.dropped = SceneCost.plan(scene, BUDGET_MS, calibration, tier.width).dropped.toSet()
                         renderer = r; pixels = IntArray(w * h); built = true; ema = 0.0
-                        holder[0] = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                        pendingBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
                     }
                     val r = renderer ?: break
                     r.quiet = bg.quiet?.toDouble() ?: scene.quiet
                     r.advance((t0 - last) / 1e9, bg.energyWithMic((t0 - rampStart) / 1e9, if (bg.mic > 0f) micLevel[0] else 0.0), energyTauSec = if (bg.mic > 0f) 0.25 else 1.2)
                     last = t0
                     r.render(pixels, null)
-                    val bmp = holder[0]
+                    // Новый кадр после смены качества сначала рисуется в новый битмап, и только потом он заменяет прежний:
+                    // иначе на кадр-другой показывался бы пустой (фон «мигал» и исчезал).
+                    val bmp = pendingBmp ?: holder[0]
                     if (bmp != null && bmp.width * bmp.height == pixels.size) {
                         for (i in pixels.indices) pixels[i] = pixels[i] or (0xFF shl 24)
                         bmp.setPixels(pixels, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+                        if (pendingBmp != null) { holder[0] = pendingBmp; pendingBmp = null }
                         tick++
                     }
                     val ms = (System.nanoTime() - t0) / 1e6
@@ -115,14 +120,25 @@ fun SceneLayer(bg: SceneBackground) {
                         if (now - perfNs >= 30_000_000_000L) { perfNs = now; app.deixis.diag.Log.i("perf", "живой фон: ${"%.1f".format(fps)} к/с, кадр ${"%.1f".format(ema)} мс, уровень ${governor.tier.name}") }
                         val pred = SceneCost.plan(scene, 0.0, 1.0, r.softW).keptMs
                         if (pred > 0.5) calibration = (calibration * 0.7 + (ema / pred) * 0.3).coerceIn(0.25, 6.0)
-                        if (governor.tick(ema, fps, 30, now / 1_000_000) != null) built = false
+                        val d = governor.tick(ema, fps, TARGET_FPS, now / 1_000_000)
+                        if (d != null) {
+                            built = false
+                            app.deixis.diag.Log.i("scene", "качество живого фона: ${governor.tier.name} (${d.reason}); кадр ${"%.1f".format(ema)} мс")
+                        }
                     }
                     delay((FRAME_MS - ms.toLong()).coerceAtLeast(2))
                 }
             }
+            break
         } catch (e: Throwable) {
             if (e is kotlinx.coroutines.CancellationException) throw e
-            holder[0] = null // фон гаснет, слайд остаётся
+            // Сбой расчёта кадра раньше молча гасил фон до следующего слайда: через секунду он «уходил в пассив».
+            // Теперь причина идёт в журнал (его пульт забирает сам), а расчёт перезапускается — слайд не остаётся без фона.
+            crashes++
+            app.deixis.diag.Log.w("scene", "живой фон упал (раз $crashes): ${e.javaClass.simpleName}: ${e.message}", e)
+            if (crashes > 5) { holder[0] = null; break } // слайд остаётся без фона
+            delay(1_500)
+            built = false; renderer = null
         }
     }
     val paint = remember { Paint(Paint.FILTER_BITMAP_FLAG) }
@@ -134,6 +150,8 @@ fun SceneLayer(bg: SceneBackground) {
 }
 
 private const val FRAME_MS = 33L
+/** Цель частоты для сторожа качества: фон фоновый, 24 к/с достаточно; выше цель — зря роняет качество на слабых. */
+private const val TARGET_FPS = 24
 private const val BUDGET_MS = 20.0
 private const val CRISP = 2
 private const val MIN_W = 320

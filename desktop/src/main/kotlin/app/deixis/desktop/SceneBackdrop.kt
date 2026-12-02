@@ -40,7 +40,7 @@ class SceneBackdrop(private val onFrame: () -> Unit) : Backdrop {
     private var buffers = arrayOfNulls<BufferedImage>(3)
     private var next = 0
     private var pixels = IntArray(0)
-    private val governor = QualityGovernor()
+    private val governor = QualityGovernor(warmTicks = QualityGovernor.WARM_TICKS)
     private var lastNs = 0L
     private var ema = 0.0
     private var frames = 0
@@ -172,7 +172,7 @@ class SceneBackdrop(private val onFrame: () -> Unit) : Backdrop {
 
     private companion object {
         const val FRAME_MS = 33L
-        const val TARGET_FPS = 30
+        const val TARGET_FPS = 24
         const val STAT_NS = 500_000_000L
         /** Бюджет расчёта кадра: 60 % интервала, остальное — окну и системе. */
         const val BUDGET_MS = 20.0
