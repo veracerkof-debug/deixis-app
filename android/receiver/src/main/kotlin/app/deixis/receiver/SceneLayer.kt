@@ -33,6 +33,9 @@ fun SceneLayer(bg: SceneBackground) {
     val metrics = LocalContext.current.resources.displayMetrics
     var tick by remember { mutableLongStateOf(0L) }
     val holder = remember { arrayOfNulls<Bitmap>(1) }
+    val prev = remember { arrayOfNulls<Bitmap>(1) }
+    val fadeAt = remember { longArrayOf(0L) }
+    val fadeMs = remember { longArrayOf(0L) }
     // Реакция на звук: микрофон нужен только пока она включена; считается лишь громкость, запись не ведётся.
     val ctx = LocalContext.current
     val micLevel = remember { doubleArrayOf(0.0) }
@@ -61,7 +64,10 @@ fun SceneLayer(bg: SceneBackground) {
             finally { runCatching { rec.stop(); rec.release() }; micLevel[0] = 0.0 }
         }
     }
-    LaunchedEffect(bg.key, bg.energy, bg.quiet, bg.energyTo, bg.rampSec, bg.mic) {
+    // Меняется часть песни (энергия, «тише», кривая) — расчёт идёт дальше с того же места, без перезапуска анимации:
+    // перезапускается только при смене самой сцены. Раньше любой слайд с другой энергией начинал фон заново.
+    val live = androidx.compose.runtime.rememberUpdatedState(bg)
+    LaunchedEffect(bg.key) {
         val scene = SceneText.sceneFor(bg) ?: return@LaunchedEffect
         val governor = QualityGovernor(warmTicks = QualityGovernor.WARM_TICKS)
         var renderer: SceneRenderer? = null
@@ -75,19 +81,24 @@ fun SceneLayer(bg: SceneBackground) {
         var fps = 0.0
         var built = false
         var pendingBmp: Bitmap? = null
-        val rampStart = System.nanoTime()
+        var rampStart = System.nanoTime()
+        var seenEnergy = bg.energy; var seenTo = bg.energyTo; var seenRamp = bg.rampSec
         var crashes = 0
         while (true) try {
             withContext(Dispatchers.Default) {
                 while (isActive) {
                     val t0 = System.nanoTime()
+                    val bgNow = live.value
+                    if (bgNow.energy != seenEnergy || bgNow.energyTo != seenTo || bgNow.rampSec != seenRamp) {
+                        seenEnergy = bgNow.energy; seenTo = bgNow.energyTo; seenRamp = bgNow.rampSec; rampStart = t0
+                    }
                     if (!built) {
                         val tier = governor.tier
                         val w = (tier.width * CRISP).coerceIn(MIN_W, MAX_W)
                         val h = (w.toLong() * metrics.heightPixels / metrics.widthPixels.coerceAtLeast(1)).toInt().coerceAtLeast(MIN_W * 9 / 16)
                         val old = renderer
                         val r = SceneRenderer(scene, w, h, tier.width)
-                        if (old != null) r.restore(old.time, old.energy) else r.jumpEnergy(bg.energy.toDouble().coerceIn(0.0, 1.0))
+                        if (old != null) r.restore(old.time, old.energy) else r.jumpEnergy(bgNow.energy.toDouble().coerceIn(0.0, 1.0))
                         r.contourEnabled = tier.contour
                         r.decorEnabled = tier.fx
                         r.particleScale = tier.particles
@@ -96,8 +107,8 @@ fun SceneLayer(bg: SceneBackground) {
                         pendingBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
                     }
                     val r = renderer ?: break
-                    r.quiet = bg.quiet?.toDouble() ?: scene.quiet
-                    r.advance((t0 - last) / 1e9, bg.energyWithMic((t0 - rampStart) / 1e9, if (bg.mic > 0f) micLevel[0] else 0.0), energyTauSec = if (bg.mic > 0f) 0.25 else 1.2)
+                    r.quiet = bgNow.quiet?.toDouble() ?: scene.quiet
+                    r.advance((t0 - last) / 1e9, bgNow.energyWithMic((t0 - rampStart) / 1e9, if (bgNow.mic > 0f) micLevel[0] else 0.0), energyTauSec = if (bgNow.mic > 0f) 0.25 else 1.2)
                     last = t0
                     r.render(pixels, null)
                     // Новый кадр после смены качества сначала рисуется в новый битмап, и только потом он заменяет прежний:
@@ -106,7 +117,11 @@ fun SceneLayer(bg: SceneBackground) {
                     if (bmp != null && bmp.width * bmp.height == pixels.size) {
                         for (i in pixels.indices) pixels[i] = pixels[i] or (0xFF shl 24)
                         bmp.setPixels(pixels, 0, bmp.width, 0, 0, bmp.width, bmp.height)
-                        if (pendingBmp != null) { holder[0] = pendingBmp; pendingBmp = null }
+                        if (pendingBmp != null) {
+                            // Новый битмап (первый кадр сцены или смена качества) проявляется поверх прежнего, а не подменяет резко.
+                            prev[0] = holder[0]; holder[0] = pendingBmp; pendingBmp = null
+                            fadeAt[0] = System.nanoTime(); fadeMs[0] = if (prev[0] == null) FADE_IN_MS else FADE_SWITCH_MS
+                        }
                         tick++
                     }
                     val ms = (System.nanoTime() - t0) / 1e6
@@ -142,14 +157,28 @@ fun SceneLayer(bg: SceneBackground) {
         }
     }
     val paint = remember { Paint(Paint.FILTER_BITMAP_FLAG) }
+    val paintPrev = remember { Paint(Paint.FILTER_BITMAP_FLAG) }
     Canvas(Modifier.fillMaxSize()) {
         tick.let { }
         val bmp = holder[0] ?: return@Canvas
-        drawIntoCanvas { it.nativeCanvas.drawBitmap(bmp, null, android.graphics.Rect(0, 0, size.width.toInt(), size.height.toInt()), paint) }
+        val dst = android.graphics.Rect(0, 0, size.width.toInt(), size.height.toInt())
+        val f = if (fadeMs[0] > 0) ((System.nanoTime() - fadeAt[0]) / 1e6 / fadeMs[0]).coerceIn(0.0, 1.0).toFloat() else 1f
+        val pv = prev[0]
+        if (f >= 1f) prev[0] = null
+        // Нет прежней картинки — новая проявляется; есть — новая под ней, прежняя гаснет.
+        paint.alpha = if (pv == null) (255 * f).toInt() else 255
+        drawIntoCanvas { it.nativeCanvas.drawBitmap(bmp, null, dst, paint) }
+        if (pv != null && f < 1f) {
+            paintPrev.alpha = (255 * (1f - f)).toInt()
+            drawIntoCanvas { it.nativeCanvas.drawBitmap(pv, null, dst, paintPrev) }
+        }
     }
 }
 
 private const val FRAME_MS = 33L
+/** Плавность: первое появление фона и смена качества (мс). */
+private const val FADE_IN_MS = 900L
+private const val FADE_SWITCH_MS = 450L
 /** Цель частоты для сторожа качества: фон фоновый, 24 к/с достаточно; выше цель — зря роняет качество на слабых. */
 private const val TARGET_FPS = 24
 private const val BUDGET_MS = 20.0

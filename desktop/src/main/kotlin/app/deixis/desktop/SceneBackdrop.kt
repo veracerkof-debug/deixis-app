@@ -46,6 +46,8 @@ class SceneBackdrop(private val onFrame: () -> Unit) : Backdrop {
     private var frames = 0
     private var statNs = 0L
     private var perfNs = 0L
+    private var fadeFrom: IntArray? = null
+    private var fadeStartNs = 0L
     private var calibration = 1.0
     private var failedOnce = false
     private val mic = DesktopMic()
@@ -105,6 +107,11 @@ class SceneBackdrop(private val onFrame: () -> Unit) : Backdrop {
             val target = if (micOn) c.bg.energyWithMic((t0 - rampStart) / 1e9, mic.level) else c.bg.energyAt((t0 - rampStart) / 1e9).coerceIn(0.0, 1.0)
             r.advance(dt, target, energyTauSec = if (micOn) 0.25 else 1.2)
             r.render(pixels, c.text)
+            fadeFrom?.let { from ->
+                val a = ((t0 - fadeStartNs) / 1e9 / FADE_SEC).coerceIn(0.0, 1.0).toFloat()
+                if (a >= 1f || from.size != pixels.size) fadeFrom = null
+                else for (k in pixels.indices) pixels[k] = mixPx(from[k], pixels[k], a)
+            }
             val img = buffers[next] ?: return
             System.arraycopy(pixels, 0, (img.raster.dataBuffer as DataBufferInt).data, 0, pixels.size)
             image = img
@@ -127,6 +134,8 @@ class SceneBackdrop(private val onFrame: () -> Unit) : Backdrop {
         val w = (tier.width * CRISP_FACTOR).coerceIn(MIN_W, MAX_W).coerceAtMost(c.w.coerceAtLeast(MIN_W))
         val h = (w.toLong() * c.h / c.w).toInt().coerceAtLeast(MIN_W * 9 / 16)
         val old = renderer
+        // Другая сцена того же размера: прежний кадр плавно растворяется в новом, а не подменяется резко.
+        if (old != null && old.scene !== sc && old.width == w && old.height == h && pixels.size == w * h) { fadeFrom = pixels.copyOf(); fadeStartNs = System.nanoTime() }
         val r = SceneRenderer(sc, w, h, tier.width)
         if (old != null && old.scene === sc) r.restore(old.time, old.energy) else r.jumpEnergy(c.energy)
         applyTier(r, sc)
@@ -170,7 +179,14 @@ class SceneBackdrop(private val onFrame: () -> Unit) : Backdrop {
         }
     }
 
+    private fun mixPx(a: Int, b: Int, t: Float): Int {
+        fun ch(shift: Int): Int { val x = (a shr shift) and 255; val y = (b shr shift) and 255; return (x + (y - x) * t).toInt().coerceIn(0, 255) shl shift }
+        return (0xFF shl 24) or ch(16) or ch(8) or ch(0)
+    }
+
     private companion object {
+        /** Смена сцены: сколько секунд прежний кадр растворяется в новом. */
+        const val FADE_SEC = 0.9
         const val FRAME_MS = 33L
         const val TARGET_FPS = 24
         const val STAT_NS = 500_000_000L

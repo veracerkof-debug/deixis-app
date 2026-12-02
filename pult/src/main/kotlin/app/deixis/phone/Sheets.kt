@@ -297,7 +297,7 @@ private fun SettingsShowPage(c: Controller) {
         Group {
             areaOuts.forEachIndexed { i, o ->
                 if (i > 0) Sep(T.gutter)
-                Cell(c.nameOf(o.target, o.info), if (c.areaOf(o.target) != null) L.areaTitle else null, kind = "show", onClick = { ui.push(L.areaTitle) { AreaEditor(c, ui, o.target) } })
+                Cell(c.nameOf(o.target, o.info), if (c.areaOf(o.target) != null) L.areaTitle else null, kind = c.iconOf(o.target), onClick = { ui.push(L.areaTitle) { AreaEditor(c, ui, o.target) } })
             }
         }
     }
