@@ -21,6 +21,8 @@ interface Platform {
     val deviceName: String
     /** Телефон или компьютер: какие разделы и кнопки пульта есть. */
     val features: Features
+    /** Переключатель приёма AirPlay; null — на этом устройстве его нет (телефон). */
+    val airPlay: AirPlayControl? get() = null
 
     /** Маленькое хранилище настроек ключ–значение ([name] — его имя). */
     fun prefs(name: String): Prefs
@@ -121,6 +123,14 @@ data class Features(
     /** Трансляция экрана со звуком приложений (Android 10+). */
     val shareSound: Boolean = false,
 )
+
+/** Приём AirPlay (iPhone, iPad, Mac) на этом устройстве. Есть только у компьютера; по умолчанию выключен. */
+interface AirPlayControl {
+    fun enabled(): Boolean
+    fun set(on: Boolean)
+    /** Имя, под которым устройство видно в «Повторе экрана» на iPhone. */
+    val name: String
+}
 
 /** Хранилище ключ–значение: на телефоне SharedPreferences, на компьютере файл. */
 interface Prefs {

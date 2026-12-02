@@ -265,6 +265,13 @@ private fun SettingsShowPage(c: Controller) {
         Sep(T.gutter)
         SwitchRow(L.caps, st.caps, L.capsSub) { v -> c.setSettings { it.copy(caps = v) } }
     }
+    // Приём AirPlay — только на компьютере; раньше включался лишь в меню значка, и найти его было нечем.
+    c.platform.airPlay?.let { ap ->
+        var on by remember { mutableStateOf(ap.enabled()) }
+        GHead(L.airPlayTitle)
+        Group { SwitchRow(L.airPlayTitle, on, L.airPlaySub(ap.name)) { v -> ap.set(v); on = v } }
+        Note(L.airPlayLocalNote)
+    }
     // Область показа: картинка зала в дверной проём, окно или участок стены — по каждому подключённому экрану.
     val outs by c.outputs.collectAsState()
     val areaOuts = outs.filter { it.state == OutState.ONLINE && it.target.kind != Target.Kind.CABLE && it.target.kind != Target.Kind.MIRACAST }

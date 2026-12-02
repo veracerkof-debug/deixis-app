@@ -601,7 +601,12 @@ class ReceiverApp(private val opts: ReceiverOptions) : OutputHost {
     /** Пульт этого компьютера; первый раз читает библиотеку — поэтому зовётся заранее, не из потока окон. */
     @Synchronized
     private fun pultController(): app.deixis.phone.Controller = pultController ?: run {
-        val platform = app.deixis.phone.DesktopPlatform(opts.dataDir, pdfConverter, { address?.hostAddress }, { pult?.showing == true }, APP_VERSION, ::desktopChecks)
+        val platform = app.deixis.phone.DesktopPlatform(opts.dataDir, pdfConverter, { address?.hostAddress }, { pult?.showing == true }, APP_VERSION, ::desktopChecks,
+            object : app.deixis.phone.AirPlayControl {
+                override fun enabled() = airPlay.enabled
+                override fun set(on: Boolean) = setAirPlay(on)
+                override val name get() = core.info.name
+            })
         app.deixis.phone.Controller(platform).also { pultController = it }
     }
 

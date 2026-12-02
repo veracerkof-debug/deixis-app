@@ -68,11 +68,13 @@ class AirPlayServer(
             }
         }
         if (advertise) runCatching {
+            app.deixis.diag.Log.i("airplay", "слушает порт ${s.localPort}; mDNS на адресе ${address?.hostAddress ?: "любом"}; имя «$name»; deviceid ${identity.deviceId}")
             val j = JmDNS.create(address, "deixis-airplay")
             mdns = j
             j.registerService(ServiceInfo.create("_airplay._tcp.local.", name, s.localPort, 0, 0, airplayTxt()))
             j.registerService(ServiceInfo.create("_raop._tcp.local.", "${identity.deviceId.replace(":", "")}@$name", s.localPort, 0, 0, raopTxt()))
-        }
+            app.deixis.diag.Log.i("airplay", "объявлен в сети: _airplay._tcp и _raop._tcp")
+        }.onFailure { app.deixis.diag.Log.w("airplay", "объявление в сети не удалось — iPhone приёмник не увидит", it) }
     }
 
     override fun close() {
@@ -127,6 +129,8 @@ class AirPlayServer(
         private var mirror: ServerSocket? = null
 
         fun run() {
+            val peer = socket.inetAddress?.hostAddress
+            app.deixis.diag.Log.i("airplay", "подключение от $peer")
             try {
                 socket.soTimeout = IDLE_MS
                 val input = BufferedInputStream(socket.getInputStream())
@@ -135,11 +139,13 @@ class AirPlayServer(
                     val req = readRequest(input) ?: break
                     val res = Response()
                     handle(req, res)
+                    app.deixis.diag.Log.i("airplay", "$peer ${req.method} ${req.url} → ${res.code}")
                     write(output, req, res)
                     if (res.close) break
                 }
-            } catch (_: Exception) {
-                // Оборванное соединение — обычный конец трансляции.
+            } catch (e: Exception) {
+                // Оборванное соединение — обычный конец трансляции; причина всё равно попадает в журнал.
+                app.deixis.diag.Log.i("airplay", "соединение с $peer закрыто: ${e.javaClass.simpleName}: ${e.message}")
             } finally {
                 close()
             }
