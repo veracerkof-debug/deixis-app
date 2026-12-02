@@ -169,7 +169,7 @@ class SceneBackdrop(private val onFrame: () -> Unit) : Backdrop {
         val r = renderer ?: return
         val sc = scene ?: return
         val pred = SceneCost.plan(sc, 0.0, 1.0, r.softW).keptMs
-        if (pred > 0.5) calibration = (calibration * 0.7 + (ema / pred) * 0.3).coerceIn(0.25, 6.0)
+        if (pred > 0.5) calibration = (calibration * 0.7 + (ema / pred) * 0.3).coerceIn(0.25, 2.5)
         val decision = governor.tick(ema, fps, TARGET_FPS, now / 1_000_000)
         if (decision != null) {
             app.deixis.diag.Log.i("scene", "качество живого фона: ${governor.tier.name} (${decision.reason})")
@@ -188,10 +188,10 @@ class SceneBackdrop(private val onFrame: () -> Unit) : Backdrop {
         /** Смена сцены: сколько секунд прежний кадр растворяется в новом. */
         const val FADE_SEC = 0.9
         const val FRAME_MS = 33L
-        const val TARGET_FPS = 24
+        const val TARGET_FPS = 15
         const val STAT_NS = 500_000_000L
         /** Бюджет расчёта кадра: 60 % интервала, остальное — окну и системе. */
-        const val BUDGET_MS = 20.0
+        const val BUDGET_MS = 32.0
         /** Кадр в 4 раза шире мягких слоёв: образы резкие, а «мыло» дёшево. */
         const val CRISP_FACTOR = 4
         const val MIN_W = 384

@@ -134,7 +134,7 @@ fun SceneLayer(bg: SceneBackground) {
                         // Раз в 30 с — строка в журнал экрана: пульт забирает журнал сам, и по нему видно, как тянул слабый экран.
                         if (now - perfNs >= 30_000_000_000L) { perfNs = now; app.deixis.diag.Log.i("perf", "живой фон: ${"%.1f".format(fps)} к/с, кадр ${"%.1f".format(ema)} мс, уровень ${governor.tier.name}") }
                         val pred = SceneCost.plan(scene, 0.0, 1.0, r.softW).keptMs
-                        if (pred > 0.5) calibration = (calibration * 0.7 + (ema / pred) * 0.3).coerceIn(0.25, 6.0)
+                        if (pred > 0.5) calibration = (calibration * 0.7 + (ema / pred) * 0.3).coerceIn(0.25, 2.0)
                         val d = governor.tick(ema, fps, TARGET_FPS, now / 1_000_000)
                         if (d != null) {
                             built = false
@@ -175,13 +175,15 @@ fun SceneLayer(bg: SceneBackground) {
     }
 }
 
-private const val FRAME_MS = 33L
+/** Интервал между кадрами расчёта: 20 к/с. Фон медленный, а ядру телефона среднего класса нужно ~40 мс на кадр — 30 к/с он не тянул и сторож сбрасывал фон до голого вида. */
+private const val FRAME_MS = 50L
 /** Плавность: первое появление фона и смена качества (мс). */
 private const val FADE_IN_MS = 900L
 private const val FADE_SWITCH_MS = 450L
 /** Цель частоты для сторожа качества: фон фоновый, 24 к/с достаточно; выше цель — зря роняет качество на слабых. */
-private const val TARGET_FPS = 24
-private const val BUDGET_MS = 20.0
+private const val TARGET_FPS = 12
+/** Бюджет расчёта кадра: слои отключаются, только если кадр не укладывается в него (раньше 20 мс — слои уходили на любом среднем телефоне). */
+private const val BUDGET_MS = 45.0
 private const val CRISP = 2
 private const val MIN_W = 320
 private const val MAX_W = 960
