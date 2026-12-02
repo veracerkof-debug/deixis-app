@@ -120,6 +120,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
       - name: Сборка APK
         run: ./gradlew :android:phone:testDebugUnitTest :android:phone:assembleDebug :android:tv:assembleDebug --continue
+      - name: Сборка для Google Play — AirPlay (GPL-части UxPlay и playfair) не должен попасть в APK
+        run: |
+          ./gradlew :android:phone:assembleRelease :android:tv:assembleRelease -Pdeixis.store=play
+          for apk in android/phone/build/outputs/apk/release/*.apk android/tv/build/outputs/apk/release/*.apk; do
+            n=$(unzip -p "$apk" 'classes*.dex' | grep -c -a -E "FairPlayTables|AirPlayServer|MirrorStream" || true)
+            echo "$apk: упоминаний AirPlay в коде: $n"
+            [ "$n" = "0" ] || { echo "::error::В сборке для Google Play остался код AirPlay"; exit 1; }
+          done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: deixis-android

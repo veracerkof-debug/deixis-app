@@ -265,6 +265,18 @@ private fun SettingsShowPage(c: Controller) {
         Sep(T.gutter)
         SwitchRow(L.caps, st.caps, L.capsSub) { v -> c.setSettings { it.copy(caps = v) } }
     }
+    // Область показа: картинка зала в дверной проём, окно или участок стены — по каждому подключённому экрану.
+    val outs by c.outputs.collectAsState()
+    val areaOuts = outs.filter { it.state == OutState.ONLINE && it.target.kind != Target.Kind.CABLE && it.target.kind != Target.Kind.MIRACAST }
+    if (areaOuts.isNotEmpty()) {
+        GHead(L.areaTitle)
+        Group {
+            areaOuts.forEachIndexed { i, o ->
+                if (i > 0) Sep(T.gutter)
+                Cell(o.info?.name ?: o.target.name, if (c.areaOf(o.target) != null) L.areaTitle else null, kind = "show", onClick = { ui.push(L.areaTitle) { AreaEditor(c, ui, o.target) } })
+            }
+        }
+    }
     GHead(L.logoScreen)
     Seg(listOf("ΔΕΙΞΙΣ", "Δ", "δεῖξις", "Deixis"), LogoStyle.entries.indexOf(st.logo), Modifier.fillMaxWidth()) { i ->
         c.setSettings { it.copy(logo = LogoStyle.entries[i]) }

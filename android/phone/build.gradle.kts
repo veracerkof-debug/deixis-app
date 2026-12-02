@@ -39,6 +39,8 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), rootProject.file("android/proguard-deixis.pro"))
+            // AirPlay не входит в сборку для Google Play (CLAUDE.md, лицензии): без этого файла R8 его вырежет.
+            if (providers.gradleProperty("deixis.store").orNull != "play") proguardFiles(rootProject.file("android/proguard-airplay.pro"))
             // Без ключа (проверка на эмуляторе) релиз подписывается отладочным ключом; выпуск без ключа не проходит проверку в release.yml.
             signingConfig = signingConfigs.getByName(if (keystore != null) "release" else "debug")
         }

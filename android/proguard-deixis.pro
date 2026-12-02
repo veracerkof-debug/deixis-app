@@ -5,7 +5,9 @@
 -dontobfuscate
 
 # Свой код — целиком (протокол на kotlinx.serialization, AirPlay, приёмник).
--keep class app.deixis.** { *; }
+# AirPlay (core/.../airplay/, GPL-части UxPlay/playfair) здесь не держится: его оставляет отдельный файл proguard-airplay.pro,
+# и только в сборках не для Google Play. Для Play R8 вырезает пакет, потому что BuildConfig.AIRPLAY = false.
+-keep class !app.deixis.core.airplay.**, app.deixis.** { *; }
 
 # Сеть: сервер и клиент Ktor (движки и плагины находятся по имени), mDNS, шифрование.
 -keep class io.ktor.** { *; }
