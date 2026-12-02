@@ -693,6 +693,7 @@ object L {
     val screenLogsTitle: String get() = t("Журналы экранов", "Ekran jurnallari", "Screen logs")
     val screenLogPrev: String get() = t("прошлый запуск", "oldingi ishga tushirish", "previous run")
     val screenLogsNote: String get() = t("Пульт забирает журнал каждого подключённого экрана сам, раз в минуту: нагрузка, ошибки, лаги. Касание — отправить или скопировать.", "Pult ulangan har bir ekranning jurnalini o‘zi, har daqiqada oladi: yuklama, xatolar, sekinlashuv. Bosing — yuborish yoki nusxalash.", "The remote collects each connected screen's log by itself, once a minute: load, errors, lag. Tap to send or copy.")
+    val kbShort: String get() = t("КБ", "KB", "KB")
     val setTabLook: String get() = t("Вид", "Ko‘rinish", "Look")
     val setTabData: String get() = t("Данные и ИИ", "Ma’lumot va AI", "Data & AI")
     val setTabAbout: String get() = t("О программе", "Dastur haqida", "About")

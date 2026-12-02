@@ -62,7 +62,7 @@ fun DiagnosticsSheet(c: Controller, ui: Ui) {
         Group {
             saved.forEachIndexed { i, f ->
                 if (i > 0) Sep(T.gutter)
-                Cell(f.nameWithoutExtension.replace(".prev", " · " + L.screenLogPrev), "${f.length() / 1024} КБ · " + java.text.SimpleDateFormat("dd.MM HH:mm").format(java.util.Date(f.lastModified())), kind = "info", onClick = {
+                Cell(f.nameWithoutExtension.replace(".prev", " · " + L.screenLogPrev), "${f.length() / 1024} ${L.kbShort} · " + java.text.SimpleDateFormat("dd.MM HH:mm").format(java.util.Date(f.lastModified())), kind = "info", onClick = {
                     scope.launch { host.platform.shareFile(f.nameWithoutExtension, f.name, withContext(Dispatchers.IO) { runCatching { f.readText() }.getOrDefault("") }) }
                 })
             }
