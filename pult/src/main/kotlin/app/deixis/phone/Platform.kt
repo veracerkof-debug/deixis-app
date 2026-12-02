@@ -23,6 +23,8 @@ interface Platform {
     val features: Features
     /** Переключатель приёма AirPlay; null — на этом устройстве его нет (телефон). */
     val airPlay: AirPlayControl? get() = null
+    /** Брандмауэр Windows; null — не Windows. */
+    val firewall: FirewallControl? get() = null
 
     /** Маленькое хранилище настроек ключ–значение ([name] — его имя). */
     fun prefs(name: String): Prefs
@@ -130,6 +132,13 @@ interface AirPlayControl {
     fun set(on: Boolean)
     /** Имя, под которым устройство видно в «Повторе экрана» на iPhone. */
     val name: String
+}
+
+/** Доступ программы в сеть через брандмауэр Windows (только компьютер на Windows). */
+interface FirewallControl {
+    fun allowed(): Boolean
+    /** Просит права администратора и добавляет правило; истина — доступ открыт. Долгая: не звать из потока интерфейса. */
+    fun allow(): Boolean
 }
 
 /** Хранилище ключ–значение: на телефоне SharedPreferences, на компьютере файл. */

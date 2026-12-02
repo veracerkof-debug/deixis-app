@@ -265,6 +265,23 @@ private fun SettingsShowPage(c: Controller) {
         Sep(T.gutter)
         SwitchRow(L.caps, st.caps, L.capsSub) { v -> c.setSettings { it.copy(caps = v) } }
     }
+    // Брандмауэр Windows: окно «Разрешить доступ» часто закрывают, а общедоступная сеть по умолчанию закрыта — телефон не подключается.
+    c.platform.firewall?.let { fw ->
+        var ok by remember { mutableStateOf<Boolean?>(null) }
+        val scopeFw = androidx.compose.runtime.rememberCoroutineScope()
+        LaunchedEffect(Unit) { ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { fw.allowed() } }
+        GHead(L.fwTitle)
+        Group {
+            Cell(L.fwTitle, when (ok) { true -> L.fwOk; false -> L.fwNo; null -> "…" }, kind = "devs", chevron = null) {
+                if (ok == false) Pill(L.fwAllow, tint = true) {
+                    scopeFw.launch {
+                        val done = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { fw.allow() }
+                        ok = done; ui.toast(if (done) L.fwDone else L.fwFail)
+                    }
+                }
+            }
+        }
+    }
     // Приём AirPlay — только на компьютере; раньше включался лишь в меню значка, и найти его было нечем.
     c.platform.airPlay?.let { ap ->
         var on by remember { mutableStateOf(ap.enabled()) }

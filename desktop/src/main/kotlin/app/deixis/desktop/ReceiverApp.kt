@@ -205,6 +205,7 @@ class ReceiverApp(private val opts: ReceiverOptions) : OutputHost {
         // даже если пульт в этот раз ещё не открывали (роль «Экран»).
         runCatching { operatorToken() }
         Discovery.logNetwork(address)
+        scope.launch(Dispatchers.IO) { WindowsFirewall.logState() }
         core.pairingUri = { address?.let { PairingCode(it.hostAddress, port, core.pairing.pin, core.info.id, core.info.name, core.tls?.port ?: 0, core.tls?.fingerprint.orEmpty()).toUri() } }
         core.onActivate = {
             core.returnToScreens()
@@ -606,7 +607,11 @@ class ReceiverApp(private val opts: ReceiverOptions) : OutputHost {
                 override fun enabled() = airPlay.enabled
                 override fun set(on: Boolean) = setAirPlay(on)
                 override val name get() = core.info.name
-            })
+            },
+            if (WindowsFirewall.isWindows) object : app.deixis.phone.FirewallControl {
+                override fun allowed() = WindowsFirewall.allowed()
+                override fun allow() = WindowsFirewall.allow()
+            } else null)
         app.deixis.phone.Controller(platform).also { pultController = it }
     }
 
