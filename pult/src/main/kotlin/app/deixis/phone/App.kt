@@ -207,9 +207,10 @@ private fun Root(c: Controller, h: HolyricsSource, ui: Ui) {
             if (rail) Row(Modifier.fillMaxSize()) {
                 Tabs(ui, tabs, pager, vertical = true)
                 Box(Modifier.width(T.hair).fillMaxHeight().background(p.sep))
-                Box(Modifier.weight(1f)) { Pages(c, h, ui, tabs, pager); HallBlack(c, h, ui, holyricsMode) }
+                Box(Modifier.weight(1f)) { Pages(c, h, ui, tabs, pager); HallBlack(c, h, ui, holyricsMode); TransferBar(c, Modifier.align(Alignment.BottomCenter)) }
             } else Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f)) { Pages(c, h, ui, tabs, pager); HallBlack(c, h, ui, holyricsMode) }
+                TransferBar(c)
                 Tabs(ui, tabs, pager, vertical = false)
             }
         }
@@ -221,6 +222,46 @@ private fun Root(c: Controller, h: HolyricsSource, ui: Ui) {
     if (ui.holyrics) HolyricsDialog(h) { ui.holyrics = false }
     BackHandlerOn(enabled = ui.sheet != null || ui.full != null) {
         if (ui.sheet != null) ui.close() else ui.full = null
+    }
+}
+
+/**
+ * Полоса загрузки внизу пульта: что передаётся на экран, сколько процентов, скорость и сколько ждать. Только на пульте,
+ * в зал она не выходит (DESIGN.md: на выводе никогда нет интерфейса). Оператор включил другой элемент — полоса уходит,
+ * а передача продолжается в фоне; новая передача снова показывает полосу.
+ */
+@Composable
+fun TransferBar(c: Controller, modifier: Modifier = Modifier) {
+    val p = P.current
+    val transfers by c.transfers.collectAsState()
+    val live by c.live.collectAsState()
+    val cur = transfers.values.firstOrNull { !it.queued && !it.preparing } ?: transfers.values.firstOrNull { !it.queued }
+    val key = cur?.let { it.outputId + "/" + it.itemId }
+    var hidden by remember { mutableStateOf(emptySet<String>()) }
+    val liveId = live?.source?.itemId
+    var seenLive by remember { mutableStateOf(liveId) }
+    // Включили другой элемент: полоса этих передач убирается (загрузка идёт дальше), чтобы не отвлекать от показа.
+    LaunchedEffect(liveId) {
+        if (liveId != seenLive) {
+            seenLive = liveId
+            hidden = hidden + transfers.filterValues { !it.queued }.keys
+        }
+    }
+    LaunchedEffect(transfers.isEmpty()) { if (transfers.isEmpty()) hidden = emptySet() }
+    // Последнее показанное держится, пока полоса уезжает.
+    var shown by remember { mutableStateOf<Controller.Transfer?>(null) }
+    if (cur != null) shown = cur
+    AnimatedVisibility(cur != null && key !in hidden, modifier, enter = fadeIn(tween(T.mid, easing = T.eOut)), exit = fadeOut(tween(T.mid, easing = T.eIn))) {
+        val t = shown ?: return@AnimatedVisibility
+        val frac by animateFloatAsState(t.percent / 100f, tween(T.mid, easing = T.eOut), label = "transfer")
+        val eta = t.etaSec?.let { sec -> L.etaLeft(if (sec >= 60) "%d:%02d".format(sec / 60, sec % 60) else "$sec ${L.secShort}") }
+        val speed = t.speed.takeIf { it > 0 && !t.preparing }?.let { L.perSec(mb(it)) }
+        Column(Modifier.fillMaxWidth().background(p.bg).padding(horizontal = T.gutter, vertical = T.gapS)) {
+            Txt(L.transferBar(t.title, t.percent, speed, eta), T.fLabel, p.l2, lines = 1)
+            Box(Modifier.padding(top = T.gapS).fillMaxWidth().height(T.progressLine).clip(RoundedCornerShape(T.rPill)).background(p.fill)) {
+                Box(Modifier.fillMaxWidth(frac).height(T.progressLine).clip(RoundedCornerShape(T.rPill)).background(p.tint))
+            }
+        }
     }
 }
 

@@ -1399,7 +1399,18 @@ class Controller(val platform: Platform) {
             if (!preparing) shown = tenths
             val before = transfers.value[key]
             if (before != null && !preparing && !before.preparing && bytes < before.sent) return
-            transfers.update { it + (key to Transfer(item.id, o.target.id, o.target.name, item.title, bytes, total, preparing)) }
+            // Скорость: раз в полсекунды, сглаживание — полоса не прыгает.
+            var speed = before?.speed ?: 0L
+            if (!preparing) {
+                val now = System.currentTimeMillis()
+                val mark = speedMarks.getOrPut(key) { longArrayOf(now, bytes) }
+                if (now - mark[0] >= 500) {
+                    val inst = (bytes - mark[1]).coerceAtLeast(0) * 1000 / (now - mark[0])
+                    speed = if (speed == 0L) inst else (speed * 7 + inst * 3) / 10
+                    mark[0] = now; mark[1] = bytes
+                }
+            }
+            transfers.update { it + (key to Transfer(item.id, o.target.id, o.target.name, item.title, bytes, total, preparing, speed = speed)) }
         }
         o.syncing.value++
         try {
@@ -1418,6 +1429,7 @@ class Controller(val platform: Platform) {
             return ref
         } finally {
             o.syncing.value--
+            speedMarks.remove(key)
             transfers.update { it - key }
         }
     }
@@ -1432,7 +1444,12 @@ class Controller(val platform: Platform) {
         val preparing: Boolean = false,
         /** Отправлен заранее и ждёт своей очереди. */
         val queued: Boolean = false,
+        /** Скорость передачи, байт в секунду (сглаженная); 0 — ещё не измерена. */
+        val speed: Long = 0,
     ) {
+        /** Сколько осталось, секунд; null — скорость ещё неизвестна. */
+        val etaSec: Long? get() = if (preparing || speed <= 0 || total <= sent) null else (total - sent) / speed
+
         val percent: Int get() = if (total <= 0) 100 else (sent * 100 / total).toInt().coerceIn(0, 100)
 
         /** ««Maus.pdf» → ADT-3: 37 % · 120 из 320 МБ». */
@@ -1444,6 +1461,7 @@ class Controller(val platform: Platform) {
     }
 
     val transfers = MutableStateFlow<Map<String, Transfer>>(emptyMap())
+    private val speedMarks = java.util.concurrent.ConcurrentHashMap<String, LongArray>()
 
     /** Ход для окна «Сейчас»: перевод, Holyrics или передача файла, которого ждёт зал. Фоновые — не здесь. */
     val busy: StateFlow<String?> by lazy {
