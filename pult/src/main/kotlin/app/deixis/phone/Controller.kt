@@ -68,6 +68,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.delay
 import java.io.File
 import java.io.InputStream
 import java.time.LocalDate
@@ -404,6 +405,11 @@ class Controller(val platform: Platform) {
     private var dlnaSearch: Job? = null
 
     init {
+        // Журналы экранов забираются сами: с проектора или ТВ-бокса их не достать, а разбирать лаги и сбои надо по ним.
+        scope.launch(Dispatchers.IO) { delay(10_000); while (true) { runCatching { collectScreenLogs() }; delay(SCREEN_LOG_EVERY_MS) } }
+    }
+
+    init {
         // Язык пульта — до первых сообщений; дальше следует за настройками (восстановление копии, другой профиль).
         I18n.apply(store.data.settings.lang)
         scope.launch { settings.collect { I18n.apply(it.lang) } }
@@ -542,6 +548,26 @@ class Controller(val platform: Platform) {
     }
 
     private fun Output.info() = (client.connection.value as? Connection.Connected)?.receiver
+
+    private val screenLogDir: File get() = File(platform.filesDir, "screen-logs").apply { mkdirs() }
+
+    /** Забрать журналы всех подключённых экранов и сохранить у пульта; экран перезапустили — прежний журнал остаётся рядом. */
+    private suspend fun collectScreenLogs() {
+        for (o in outs.value.filter { it.client.connection.value is Connection.Connected && it.target.kind != Target.Kind.LOCAL }) {
+            val text = runCatching { o.client.screenLog() }.getOrNull()?.takeLast(MAX_SCREEN_LOG)?.takeIf { it.isNotBlank() } ?: continue
+            val safe = (o.info()?.name ?: o.target.name).filter { it.isLetterOrDigit() || it in " -_" }.trim().ifEmpty { "screen" }
+            val f = File(screenLogDir, "$safe.txt")
+            if (f.isFile) {
+                val old = runCatching { f.readText() }.getOrDefault("")
+                // Другая первая строка — экран запускали заново: прежний журнал не затираем.
+                if (old.isNotBlank() && old.lineSequence().firstOrNull() != text.lineSequence().firstOrNull()) runCatching { f.copyTo(File(screenLogDir, "$safe.prev.txt"), overwrite = true) }
+            }
+            runCatching { f.writeText(text) }
+        }
+    }
+
+    /** Сохранённые журналы экранов: самый свежий первым. */
+    fun savedScreenLogs(): List<File> = screenLogDir.listFiles { f -> f.isFile && f.name.endsWith(".txt") }?.sortedByDescending { it.lastModified() }.orEmpty()
 
     /** Мониторы подключённого компьютера: без [set] — список, с ним — включить или сменить раскладку. null — не компьютер. */
     suspend fun screenOutputs(t: Target, set: app.deixis.core.MonitorRequest? = null): app.deixis.core.OutputsState? =
@@ -1082,7 +1108,8 @@ class Controller(val platform: Platform) {
     }
 
     /** Фон темы — картинка телефона: передаётся на экран один раз; если не вышло, слайд показывается без неё. */
-    private suspend fun withBackground(o: Output, style: TextStyle): TextStyle {
+    private suspend fun withBackground(o: Output, style0: TextStyle): TextStyle {
+        val style = weakVideo(o, style0)
         // Видеофон передаётся так же, как картинка фона; не передался — слайд идёт без него, а не ждёт.
         val st = style.backgroundVideo?.let { v -> if (deliverLocal(o, v)) style else style.copy(backgroundVideo = null) } ?: style
         val ref = st.backgroundImage ?: return st
@@ -1112,6 +1139,36 @@ class Controller(val platform: Platform) {
             st.copy(backgroundImage = null)
         }
     }
+
+    /** Ролики живых фонов, уже внесённые в localFiles: путь → ссылка (хэш считается один раз). */
+    private val sceneRefs = HashMap<String, FileRef>()
+
+    /**
+     * Слабый экран: живой фон идёт на него готовым видео (его считает этот компьютер), а не рисуется на месте.
+     * Ролика ещё нет — расчёт ставится в очередь, слайд идёт без фона и получит его при следующем показе.
+     */
+    private suspend fun weakVideo(o: Output, style: TextStyle): TextStyle {
+        val bg = style.backgroundScene ?: return style
+        if (o.target.id !in settings.value.weakScreens) return style
+        val maker = platform.sceneVideo ?: return style
+        val file = maker.ready(bg) ?: run { maker.prepare(bg); return style.copy(backgroundScene = null) }
+        val ref = withContext(Dispatchers.IO) {
+            synchronized(sceneRefs) { sceneRefs[file.path] }?.takeIf { it.size == file.length() } ?: run {
+                val sha = file.inputStream().use { hashWithProgress(it, file.length()) {} }
+                FileRef(sha, file.name, file.length(), "video/mp4").also { r -> synchronized(sceneRefs) { sceneRefs[file.path] = r } }
+            }
+        }
+        if (data.value.localFiles[ref.sha256] == null) withContext(Dispatchers.Main) { edit { d -> d.copy(localFiles = d.localFiles + (ref.sha256 to platform.fileUri(file))) } }
+        return style.copy(backgroundScene = null, backgroundVideo = ref)
+    }
+
+    /** Включить или выключить «слабый экран». Включили — ролики готовых фонов считаются заранее, пока оператор готовится. */
+    fun setWeak(t: Target, on: Boolean) {
+        setSettings { it.copy(weakScreens = if (on) it.weakScreens + t.id else it.weakScreens - t.id) }
+        if (on) platform.sceneVideo?.let { m -> app.deixis.core.effects.SceneLooks.IDS.forEach { id -> m.prepare(app.deixis.core.SceneBackground(id)) } }
+    }
+
+    fun isWeak(t: Target): Boolean = t.id in settings.value.weakScreens
 
     /** Файл телефона (фон темы, видеофон) на экран; true — он там есть. */
     private suspend fun deliverLocal(o: Output, ref: FileRef): Boolean {
@@ -1978,6 +2035,7 @@ class Controller(val platform: Platform) {
 
 /** Журнал экрана в отчёте — последние полмегабайта: начало дня обычно не нужно. */
 private const val MAX_SCREEN_LOG = 512 * 1024
+private const val SCREEN_LOG_EVERY_MS = 45_000L
 /** Сколько последних плашек и строк помнит пульт. */
 private const val OVERLAY_DRAFTS = 8
 

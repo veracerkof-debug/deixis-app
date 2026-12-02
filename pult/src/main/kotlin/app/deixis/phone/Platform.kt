@@ -25,6 +25,8 @@ interface Platform {
     val airPlay: AirPlayControl? get() = null
     /** Брандмауэр Windows; null — не Windows. */
     val firewall: FirewallControl? get() = null
+    /** Ролики из живых фонов для слабых экранов; null — это устройство их не считает (телефон). */
+    val sceneVideo: SceneVideoMaker? get() = null
 
     /** Маленькое хранилище настроек ключ–значение ([name] — его имя). */
     fun prefs(name: String): Prefs
@@ -139,6 +141,17 @@ interface FirewallControl {
     fun allowed(): Boolean
     /** Просит права администратора и добавляет правило; истина — доступ открыт. Долгая: не звать из потока интерфейса. */
     fun allow(): Boolean
+}
+
+/**
+ * Живые фоны в видео для слабых экранов (проектор, дешёвый бокс, панель): сильное устройство считает ролик,
+ * экран играет его как обычный видеофон. Есть только у компьютера.
+ */
+interface SceneVideoMaker {
+    /** Готовый ролик для фона или null, если его ещё нет. */
+    fun ready(bg: app.deixis.core.SceneBackground): java.io.File?
+    /** Поставить расчёт ролика в очередь (в фоне, один раз); устаревшие ролики этой сцены удаляются. */
+    fun prepare(bg: app.deixis.core.SceneBackground)
 }
 
 /** Хранилище ключ–значение: на телефоне SharedPreferences, на компьютере файл. */

@@ -220,6 +220,13 @@ fun ScreenInputs(c: Controller, t: Target) {
         Group { SwitchRow(L.airPlayReceive, on) { v -> airPlay = v; scope.launch { airPlay = c.screenAirPlay(t, v) ?: on } } }
         Note(L.airPlayNote)
     }
+    // Слабый экран (проектор, дешёвый бокс): фоны идут готовым видео. Считает компьютер, поэтому переключатель только у него.
+    if (c.platform.sceneVideo != null) {
+        var weak by remember(t.id) { mutableStateOf(c.isWeak(t)) }
+        GHead(L.weakTitle)
+        Group { SwitchRow(L.weakScreen, weak, L.weakScreenSub) { v -> weak = v; c.setWeak(t, v) } }
+        Note(L.weakNote)
+    }
 }
 
 /** Выходы компьютера: на каких мониторах зал и в какой раскладке («Зал», «Сцена», «Титры», «Хромакей»). */

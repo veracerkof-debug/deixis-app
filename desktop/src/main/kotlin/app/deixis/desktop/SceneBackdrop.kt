@@ -45,6 +45,7 @@ class SceneBackdrop(private val onFrame: () -> Unit) : Backdrop {
     private var ema = 0.0
     private var frames = 0
     private var statNs = 0L
+    private var perfNs = 0L
     private var calibration = 1.0
     private var failedOnce = false
     private val mic = DesktopMic()
@@ -154,6 +155,8 @@ class SceneBackdrop(private val onFrame: () -> Unit) : Backdrop {
         val sec = (now - statNs) / 1e9
         fps = frames / sec
         frames = 0; statNs = now
+        // Раз в 30 с — строка в журнал: по нему видно, как тянул этот компьютер или слабый экран.
+        if (now - perfNs >= 30_000_000_000L) { perfNs = now; app.deixis.diag.Log.i("perf", "живой фон: ${"%.1f".format(fps)} к/с, кадр ${"%.1f".format(ema)} мс, уровень ${governor.tier.name}") }
         val r = renderer ?: return
         val sc = scene ?: return
         val pred = SceneCost.plan(sc, 0.0, 1.0, r.softW).keptMs

@@ -70,6 +70,7 @@ fun SceneLayer(bg: SceneBackground) {
         var ema = 0.0
         var frames = 0
         var statNs = System.nanoTime()
+        var perfNs = statNs
         var last = statNs
         var fps = 0.0
         var built = false
@@ -110,6 +111,8 @@ fun SceneLayer(bg: SceneBackground) {
                     if (now - statNs >= 500_000_000L) {
                         fps = frames / ((now - statNs) / 1e9)
                         frames = 0; statNs = now
+                        // Раз в 30 с — строка в журнал экрана: пульт забирает журнал сам, и по нему видно, как тянул слабый экран.
+                        if (now - perfNs >= 30_000_000_000L) { perfNs = now; app.deixis.diag.Log.i("perf", "живой фон: ${"%.1f".format(fps)} к/с, кадр ${"%.1f".format(ema)} мс, уровень ${governor.tier.name}") }
                         val pred = SceneCost.plan(scene, 0.0, 1.0, r.softW).keptMs
                         if (pred > 0.5) calibration = (calibration * 0.7 + (ema / pred) * 0.3).coerceIn(0.25, 6.0)
                         if (governor.tick(ema, fps, 30, now / 1_000_000) != null) built = false

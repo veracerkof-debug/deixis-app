@@ -35,6 +35,8 @@ class DesktopPlatform(
     override val deviceName: String = runCatching { java.net.InetAddress.getLocalHost().hostName }.getOrNull()?.takeIf { it.isNotBlank() } ?: "Deixis"
     override val features = Features(desktop = true, screenShare = false, becomeScreen = false, cable = false)
 
+    override val sceneVideo: SceneVideoMaker? = if (app.deixis.desktop.SceneVideo.available) app.deixis.desktop.SceneVideoCache(File(cacheDir, "scene-video")) else null
+
     private val prefsCache = HashMap<String, FilePrefs>()
 
     @Synchronized

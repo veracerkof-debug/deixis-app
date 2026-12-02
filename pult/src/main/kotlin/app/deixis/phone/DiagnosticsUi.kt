@@ -55,6 +55,20 @@ fun DiagnosticsSheet(c: Controller, ui: Ui) {
             }
         }
     }
+    // Журналы экранов, которые пульт забрал сам (раз в минуту, пока экран подключён): проектор или бокс остаются в зале, а журнал — здесь.
+    val saved = remember(run) { c.savedScreenLogs() }
+    if (saved.isNotEmpty()) {
+        GHead(L.screenLogsTitle)
+        Group {
+            saved.forEachIndexed { i, f ->
+                if (i > 0) Sep(T.gutter)
+                Cell(f.nameWithoutExtension.replace(".prev", " · " + L.screenLogPrev), "${f.length() / 1024} КБ · " + java.text.SimpleDateFormat("dd.MM HH:mm").format(java.util.Date(f.lastModified())), kind = "info", onClick = {
+                    scope.launch { host.platform.shareFile(f.nameWithoutExtension, f.name, withContext(Dispatchers.IO) { runCatching { f.readText() }.getOrDefault("") }) }
+                })
+            }
+        }
+        Note(L.screenLogsNote)
+    }
     Spacer(Modifier.height(T.gap))
     Btn(L.diagAgain, Modifier.fillMaxWidth(), icon = "refresh", enabled = !busy) { run++ }
     Spacer(Modifier.height(T.gapS))
