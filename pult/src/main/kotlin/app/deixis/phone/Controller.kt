@@ -732,7 +732,6 @@ class Controller(val platform: Platform) {
                             if (!same) deliverTo(o, cue)
                         }
                         sendOverlays(o, overlays.value)
-                        settings.value.areas[o.target.id]?.let { a -> o.client.area(a.copy(grid = false)) }
                     }
                     was = now
                 }
@@ -944,7 +943,14 @@ class Controller(val platform: Platform) {
         outs.value.firstOrNull { it.target.id == t.id }?.client?.area(area)
     }
 
-    fun areaOf(t: Target): app.deixis.core.ProjectionArea? = settings.value.areas[t.id]
+    /**
+     * Область показа экрана: источник правды — сам экран (он её помнит и отдаёт любому пульту), а не этот телефон.
+     * Экран не отвечает или старой версии — последнее, что этот пульт знал.
+     */
+    fun areaOf(t: Target): app.deixis.core.ProjectionArea? {
+        val st = outs.value.firstOrNull { it.target.id == t.id }?.client?.state?.value
+        return if (st != null) st.area?.copy(grid = false) else settings.value.areas[t.id]
+    }
 
     fun mode(m: Mode) {
         val next = if (mode.value == m) Mode.NORMAL else m
@@ -1166,6 +1172,20 @@ class Controller(val platform: Platform) {
     fun setWeak(t: Target, on: Boolean) {
         setSettings { it.copy(weakScreens = if (on) it.weakScreens + t.id else it.weakScreens - t.id) }
         if (on) platform.sceneVideo?.let { m -> app.deixis.core.effects.SceneLooks.IDS.forEach { id -> m.prepare(app.deixis.core.SceneBackground(id)) } }
+    }
+
+    /** Имя устройства: своё, если оператор переименовал, иначе то, что сообщил сам экран. */
+    fun nameOf(t: Target, info: ReceiverInfo? = null): String = settings.value.deviceNames[t.id]?.takeIf { it.isNotBlank() } ?: info?.name ?: t.name
+
+    /** Значок устройства: свой, если оператор выбрал, иначе по виду устройства. */
+    fun iconOf(t: Target): String = settings.value.deviceIcons[t.id] ?: t.icon
+
+    /** Переименовать и сменить значок; пустое имя и null — как было у устройства. */
+    fun setDevice(t: Target, name: String?, icon: String?) = setSettings { s ->
+        s.copy(
+            deviceNames = if (name.isNullOrBlank()) s.deviceNames - t.id else s.deviceNames + (t.id to name.trim()),
+            deviceIcons = if (icon == null) s.deviceIcons - t.id else s.deviceIcons + (t.id to icon),
+        )
     }
 
     fun isWeak(t: Target): Boolean = t.id in settings.value.weakScreens

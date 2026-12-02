@@ -123,6 +123,7 @@ fun ScreenUpdateSheet(c: Controller, t: Target) {
         }
     }
     fun send(req: UpdateRequest) { scope.launch { c.screenUpdate(t, req)?.let { s = it } } }
+    ScreenIdentity(c, t)
     ScreenLibrary(c, t)
     ScreenInputs(c, t)
     val st = s
@@ -227,6 +228,20 @@ fun ScreenInputs(c: Controller, t: Target) {
         Group { SwitchRow(L.weakScreen, weak, L.weakScreenSub) { v -> weak = v; c.setWeak(t, v) } }
         Note(L.weakNote)
     }
+}
+
+/** Имя и значок устройства: проектор, телевизор, компьютер, телефон. Хранится у этого пульта. */
+@Composable
+fun ScreenIdentity(c: Controller, t: Target) {
+    val st by c.settings.collectAsState()
+    var name by remember(t.id) { mutableStateOf(st.deviceNames[t.id].orEmpty()) }
+    val icons = listOf(null to L.iconAuto, "proj" to L.iconProjector, "tv" to L.iconTv, "laptop" to L.iconComputer, "phone" to L.iconPhone)
+    GHead(L.deviceNameIcon)
+    Field(name, c.nameOf(t, null)) { v -> name = v; c.setDevice(t, v, st.deviceIcons[t.id]) }
+    Seg(icons.map { it.second }, icons.indexOfFirst { it.first == st.deviceIcons[t.id] }.coerceAtLeast(0), Modifier.fillMaxWidth().padding(top = T.gapS), scroll = true) { i ->
+        c.setDevice(t, name, icons[i].first)
+    }
+    Note(L.deviceNameNote)
 }
 
 /** Выходы компьютера: на каких мониторах зал и в какой раскладке («Зал», «Сцена», «Титры», «Хромакей»). */

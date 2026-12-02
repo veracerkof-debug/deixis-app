@@ -43,7 +43,9 @@ fun AreaEditor(c: Controller, ui: Ui, t: Target) {
     var size by remember { mutableStateOf(IntSize.Zero) }
     // Пока окно открыто, на экране зала — сетка настройки; закрыли — только сама область.
     fun push(a: ProjectionArea, save: Boolean) { area = a; c.setArea(t, a.copy(grid = grid), save) }
-    DisposableEffect(Unit) { onDispose { c.setArea(t, c.areaOf(t)?.takeIf { it != ProjectionArea.FULL }, save = false) } }
+    // Закрыли окно: на экране остаётся то, что оператор настроил (сетка уходит). Раньше здесь слалось то, что помнил
+    // этот пульт, — и второй телефон, где области не было, стирал настройку первого.
+    DisposableEffect(Unit) { onDispose { c.setArea(t, area.copy(grid = false).takeIf { it.corners != ProjectionArea.FULL.corners }, save = true) } }
     Note(L.areaNote, Modifier.padding(bottom = T.gap))
     Box(
         Modifier.fillMaxWidth().aspectRatio(T.wide).clip(RoundedCornerShape(T.rSlide)).background(p.fill).onSizeChanged { size = it },
@@ -67,7 +69,10 @@ fun AreaEditor(c: Controller, ui: Ui, t: Target) {
             val knob = T.iconBar
             val knobPx = with(density) { knob.toPx() }
             Box(
-                Modifier.size(T.barKey)
+                // Сначала сдвиг, потом размер и жесты: иначе область касания оставалась в левом верхнем углу окна,
+                // и тянулись только те углы, что случайно оказывались под пальцем (жалоба автора: двигались два угла из четырёх).
+                Modifier.offset { androidx.compose.ui.unit.IntOffset((area.x(i) * size.width - T.barKey.toPx() / 2).roundToInt(), (area.y(i) * size.height - T.barKey.toPx() / 2).roundToInt()) }
+                    .size(T.barKey)
                     .pointerInput(i) {
                         detectDragGestures { change, drag ->
                             change.consume()
@@ -78,8 +83,7 @@ fun AreaEditor(c: Controller, ui: Ui, t: Target) {
                             val next = area.copy(corners = cs)
                             if (next.valid()) push(next, save = true)
                         }
-                    }
-                    .offset { androidx.compose.ui.unit.IntOffset((area.x(i) * size.width - knobPx / 2 - (T.barKey.toPx() - knobPx) / 2).roundToInt(), (area.y(i) * size.height - T.barKey.toPx() / 2).roundToInt()) },
+                    },
                 contentAlignment = Alignment.Center,
             ) {
                 Box(Modifier.size(knob).clip(RoundedCornerShape(T.rPill)).background(p.tint))

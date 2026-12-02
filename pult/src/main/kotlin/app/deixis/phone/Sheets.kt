@@ -83,7 +83,7 @@ fun ConnectSheet(c: Controller, ui: Ui) {
         if (free.isEmpty()) Cell(L.searchingScreens, L.sameWifi, chevron = null)
         free.forEachIndexed { i, t ->
             if (i > 0) Sep()
-            Cell(t.name, t.via + if (t.host.isNotEmpty() && t.kind == Target.Kind.NETWORK) " · ${t.host}" else "", t.icon, chevron = null) {
+            Cell(c.nameOf(t), t.via + if (t.host.isNotEmpty() && t.kind == Target.Kind.NETWORK) " · ${t.host}" else "", c.iconOf(t), chevron = null) {
                 Pill(L.connect, tint = true) { c.connect(t) }
             }
         }
@@ -102,9 +102,9 @@ fun ConnectSheet(c: Controller, ui: Ui) {
 fun OutputCell(c: Controller, o: OutputView) {
     val ui = LocalUi.current
     // Экран Deixis в сети: касание открывает его обновления.
-    val open = if (o.state == OutState.ONLINE && (o.target.kind == Target.Kind.NETWORK || o.target.kind == Target.Kind.MANUAL || o.target.kind == Target.Kind.LOCAL)) ({ ui.push(L.screenNamed(o.info?.name ?: o.target.name)) { ScreenUpdateSheet(c, o.target) } }) else null
+    val open = if (o.state == OutState.ONLINE && (o.target.kind == Target.Kind.NETWORK || o.target.kind == Target.Kind.MANUAL || o.target.kind == Target.Kind.LOCAL)) ({ ui.push(L.screenNamed(c.nameOf(o.target, o.info))) { ScreenUpdateSheet(c, o.target) } }) else null
     // Имя — то, что сообщил сам экран, а не адрес, по которому его подключили.
-    Cell(o.info?.name ?: o.target.name, "${o.target.via} · ${o.state.text}" + (o.info?.appVersion?.let { " · $it" } ?: ""), o.target.icon, chevron = null, onClick = open) {
+    Cell(c.nameOf(o.target, o.info), "${o.target.via} · ${o.state.text}" + (o.info?.appVersion?.let { " · $it" } ?: ""), c.iconOf(o.target), chevron = null, onClick = open) {
         when (o.state) {
             OutState.OFFLINE -> Pill(L.retry) { c.retry(o.target) }
             OutState.PIN -> Pill("PIN", tint = true) { c.needPin.value = o.target }
@@ -297,7 +297,7 @@ private fun SettingsShowPage(c: Controller) {
         Group {
             areaOuts.forEachIndexed { i, o ->
                 if (i > 0) Sep(T.gutter)
-                Cell(o.info?.name ?: o.target.name, if (c.areaOf(o.target) != null) L.areaTitle else null, kind = "show", onClick = { ui.push(L.areaTitle) { AreaEditor(c, ui, o.target) } })
+                Cell(c.nameOf(o.target, o.info), if (c.areaOf(o.target) != null) L.areaTitle else null, kind = "show", onClick = { ui.push(L.areaTitle) { AreaEditor(c, ui, o.target) } })
             }
         }
     }

@@ -243,7 +243,7 @@ fun DevicesScreen(c: Controller, h: HolyricsSource, ui: Ui) {
                 Group {
                     free.forEachIndexed { i, t ->
                         if (i > 0) Sep()
-                        Cell(t.name, t.via + if (t.kind == Target.Kind.NETWORK) " · ${t.host}" else "", t.icon, chevron = null) {
+                        Cell(c.nameOf(t), t.via + if (t.kind == Target.Kind.NETWORK) " · ${t.host}" else "", c.iconOf(t), chevron = null) {
                             Pill(L.connect, tint = true) { c.connect(t) }
                         }
                     }

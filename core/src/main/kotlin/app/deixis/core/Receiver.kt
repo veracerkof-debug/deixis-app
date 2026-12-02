@@ -58,6 +58,15 @@ class ReceiverCore(
     private val _state = MutableStateFlow(ReceiverState())
     val state: StateFlow<ReceiverState> = _state.asStateFlow()
 
+    /** Область показа хранится на экране: её видит и меняет любой пульт, и перезапуск её не стирает. */
+    private val areaFile = File(files.root.parentFile ?: files.root, "area.json")
+    init {
+        runCatching {
+            if (areaFile.isFile) DeixisJson.decodeFromString(ProjectionArea.serializer(), areaFile.readText()).takeIf { it.valid() }
+                ?.let { a -> _state.update { it.copy(area = a.copy(grid = false)) } }
+        }
+    }
+
     private val _videoCommands = MutableSharedFlow<VideoCommand>(extraBufferCapacity = 16)
     val videoCommands: SharedFlow<VideoCommand> = _videoCommands.asSharedFlow()
 
@@ -195,7 +204,11 @@ class ReceiverCore(
         is SetArea -> {
             val a = msg.area
             if (a != null && !a.valid()) ErrorMsg("bad_area", "Область показа задана неверно")
-            else { _state.update { it.copy(area = a) }; null }
+            else {
+                _state.update { it.copy(area = a) }
+                runCatching { if (a == null || a.corners == ProjectionArea.FULL.corners) areaFile.delete() else areaFile.writeText(DeixisJson.encodeToString(ProjectionArea.serializer(), a.copy(grid = false))) }
+                null
+            }
         }
         is SetOverlays -> {
             val missing = msg.overlays.files.firstOrNull { files.file(it.sha256) == null }

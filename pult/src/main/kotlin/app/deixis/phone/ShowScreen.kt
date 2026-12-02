@@ -167,7 +167,7 @@ private fun TopBar(c: Controller, ui: Ui) {
             val live by c.live.collectAsState()
             val mode by c.mode.collectAsState()
             val onAir = live != null && mode == Mode.NORMAL
-            outputs.forEach { o -> Dev(o.target.icon, o.state, "${o.target.name}: ${o.state.text}" + if (onAir && o.state == OutState.ONLINE) L.showingSuffix else "", onAir = onAir) { ui.tab = AppTab.DEVICES } }
+            outputs.forEach { o -> Dev(c.iconOf(o.target), o.state, "${c.nameOf(o.target, o.info)}: ${o.state.text}" + if (onAir && o.state == OutState.ONLINE) L.showingSuffix else "", onAir = onAir) { ui.tab = AppTab.DEVICES } }
             if (viewUrl != null) Dev("people", OutState.ONLINE, L.viewersN(state?.viewers ?: 0), count = state?.viewers ?: 0) { ui.tab = AppTab.DEVICES }
         }
         // С меткой профиля места мало: «Подключить» — одним значком, иначе он вытесняет «Настройки» за край.

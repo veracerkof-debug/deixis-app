@@ -139,6 +139,9 @@ data class AppSettings(
     val workMode: WorkMode = WorkMode.DEIXIS,
     /** Трансляция экрана со звуком приложений телефона (Android 10+). */
     val shareSound: Boolean = true,
+    /** Свои имена и значки устройств (id цели): модели бывают похожими, а подключений много. */
+    val deviceNames: Map<String, String> = emptyMap(),
+    val deviceIcons: Map<String, String> = emptyMap(),
     /** Слабые экраны (id цели): живые фоны идут на них готовым видео, а не рисуются на месте. */
     val weakScreens: Set<String> = emptySet(),
     /** Язык пульта: «ru», «uz», «en»; null — как в системе. */
