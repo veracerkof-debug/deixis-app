@@ -333,9 +333,9 @@ class Updater(
     private val dir: File,
     private val scope: CoroutineScope,
     private val abis: List<String> = emptyList(),
+    private val source: ReleaseSource = GitHubReleases(),
     /** Версия программы: "" (Deixis), "edu" (Education), "dev" (Dev) — берутся только свои выпуски. */
     private val edition: String = "",
-    private val source: ReleaseSource = GitHubReleases(),
     /** Ставит проверенный файл. Ошибку бросает — она видна в настройках. */
     private val installer: suspend (File, Release) -> Unit,
 ) : UpdateHost {
