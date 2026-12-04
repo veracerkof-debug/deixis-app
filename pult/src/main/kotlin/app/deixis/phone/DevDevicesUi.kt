@@ -186,6 +186,7 @@ private fun trD(ru: String, uz: String, en: String): String = when (I18n.lang) {
 }
 
 private object DD {
+    // i18n:off
     val title get() = trD("Устройства (Dev)", "Qurilmalar (Dev)", "Devices (Dev)")
     fun entrySub(n: Int) = trD("Карточки, последний снимок и журналы устройств: $n", "Kartochkalar, oxirgi holat va qurilma jurnallari: $n", "Cards, last snapshot and logs per device: $n")
     val empty get() = trD("Устройств пока нет. Они появятся после первого подключения.", "Hozircha qurilma yo‘q. Birinchi ulanishdan keyin paydo bo‘ladi.", "No devices yet. They appear after the first connection.")
@@ -220,4 +221,5 @@ private object DD {
     val logNone get() = trD("Журнал этого устройства ещё не получен", "Bu qurilma jurnali hali olinmagan", "No log from this device yet")
     fun logLive(t: String) = trD("Устройство на связи. Журнал обновлён в $t, дальше раз в минуту.", "Qurilma aloqada. Jurnal $t da yangilandi, keyin har daqiqada.", "Device is online. Log updated at $t, then every minute.")
     fun logOffline(t: String) = trD("Не в сети: сохранённый журнал, снимок от $t.", "Tarmoqda emas: saqlangan jurnal, $t dagi holat.", "Offline: saved log, snapshot from $t.")
+    // i18n:on
 }

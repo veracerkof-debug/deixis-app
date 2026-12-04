@@ -25,6 +25,7 @@ private object LPower {
         Lang.EN -> en
     }
 
+    // i18n:off
     val title get() = t("Питание", "Quvvat", "Power")
     val screenOff get() = t("Погасить", "O‘chirib qo‘yish", "Screen off")
     val lock get() = t("Заблокировать", "Qulflash", "Lock")
@@ -45,6 +46,7 @@ private object LPower {
     )
     val androidNote get() = t(
         "На Android без прав администратора устройства возможен только сон: подсветка гаснет, дальше устройство засыпает само.",
+    // i18n:on
         "Android’da qurilma administratori huquqlarisiz faqat uyqu mumkin: yoritish o‘chadi, so‘ng qurilma o‘zi uxlaydi.",
         "On Android without device-admin rights only sleep is possible: the backlight goes off and the device then sleeps by itself.",
     )

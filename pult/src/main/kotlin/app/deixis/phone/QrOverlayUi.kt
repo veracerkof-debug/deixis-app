@@ -33,6 +33,7 @@ import kotlinx.coroutines.launch
 private object QL {
     private fun t(ru: String, uz: String, en: String): String = when (I18n.lang) { Lang.RU -> ru; Lang.UZ -> uz; Lang.EN -> en }
 
+    // i18n:off
     val head get() = t("QR на экране", "Ekranda QR", "QR on screen")
     val note get() = t(
         "Для тех, у кого нет приложения, например на iPhone: камера открывает веб-версию. До $QR_MAX кодов рядом; в зал уходят только открытые адреса.",
@@ -78,6 +79,7 @@ private object QL {
     val teacherFail get() = t("Экран не выдал код: нужны права администратора и свежая версия экрана", "Ekran kod bermadi: administrator huquqi va ekranning yangi versiyasi kerak", "The screen did not issue a code: administrator rights and a recent screen version are needed")
     val teacherExpired get() = t("Срок кода вышел. Обновить — и показать новый.", "Kod muddati tugadi. Yangilang — yangisini ko‘rsating.", "The code has expired. Refresh to get a new one.")
     fun teacherLeft(minutes: Int) = t("Ещё около $minutes мин; после входа код гаснет", "Yana taxminan $minutes daq; kirgandan keyin kod o‘chadi", "About $minutes min left; the code stops working after one sign-in")
+    // i18n:on
 }
 
 private val KINDS = listOf(QrKind.CLASS, QrKind.WATCH, QrKind.BOOK, QrKind.CUSTOM)

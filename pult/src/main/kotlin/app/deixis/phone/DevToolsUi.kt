@@ -162,6 +162,7 @@ private fun tr(ru: String, uz: String, en: String): String = when (I18n.lang) {
     Lang.EN -> en
 }
 
+// i18n:off
 val L.devTitle: String get() = tr("Устройство (Dev)", "Qurilma (Dev)", "Device (Dev)")
 val L.devEntrySub: String get() = tr("Характеристики, память и журнал программы на этом устройстве", "Bu qurilmadagi dastur xususiyatlari, xotirasi va jurnali", "Specs, memory and the program log of this device")
 val L.devNoRights: String get() = tr(
@@ -208,3 +209,4 @@ val L.devPrivacy: String get() = tr(
 )
 val L.devMb: String get() = tr("МБ", "MB", "MB")
 val L.devGb: String get() = tr("ГБ", "GB", "GB")
+// i18n:on

@@ -2293,7 +2293,9 @@ class Controller(val platform: Platform) {
             settings.map { it.deepSync && app.deixis.core.Ecosystem.valid(it.ecosystemKey) }.distinctUntilChanged().collectLatest { on ->
                 syncState.value = SyncState()
                 syncWaiting.value = emptyList()
+                // i18n:off
                 if (on) runCatching { runSync() }.onFailure { if (it !is kotlinx.coroutines.CancellationException) app.deixis.diag.Log.w("sync", "синхронизация остановлена", it) }
+                // i18n:on
             }
         }
     }
@@ -2317,7 +2319,9 @@ class Controller(val platform: Platform) {
                             syncPeers = list
                             if (list.any { it.id != uid && it.id !in known }) syncKick.trySend(Unit)
                         }
+                    // i18n:off
                     }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it else app.deixis.diag.Log.w("sync", "поиск своих устройств не удался", it) }
+                    // i18n:on
                     delay(SYNC_RETRY_MS)
                 }
             }

@@ -42,6 +42,7 @@ import kotlinx.coroutines.withContext
 private object CL {
     private fun t(ru: String, uz: String, en: String): String = when (I18n.lang) { Lang.RU -> ru; Lang.UZ -> uz; Lang.EN -> en }
 
+    // i18n:off
     val teacher get() = t("Класс", "Sinf", "Class")
     val open get() = t("Открыть класс", "Sinfni ochish", "Open class")
     val closeClass get() = t("Закрыть класс", "Sinfni yopish", "Close class")
@@ -132,6 +133,7 @@ private object CL {
     fun attemptsLeft(n: Int) = t("Осталось попыток: $n", "Qolgan urinishlar: $n", "Attempts left: $n")
     val rejoin get() = t("Пройти заново", "Qayta o‘tish", "Try again")
     val leave get() = t("Выйти", "Chiqish", "Leave")
+    // i18n:on
 }
 
 private val classCol = Modifier.widthIn(max = 900.dp)

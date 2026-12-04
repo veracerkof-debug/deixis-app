@@ -15,6 +15,7 @@ private object LSync {
         Lang.EN -> en
     }
 
+    // i18n:off
     val title get() = t("Глубокая синхронизация", "Chuqur sinxronlash", "Deep sync")
     val sub get() = t(
         "Устройства с одним ключом сами обмениваются данными в сети. Файлы до 100 МБ — сами, тяжелее — по согласию.",
@@ -39,6 +40,7 @@ private object LSync {
     val noSpace get() = t("на втором устройстве не хватает места", "ikkinchi qurilmada joy yetmaydi", "not enough space on the other device")
     val toThem get() = t("отдать", "yuborish", "send")
     val fromThem get() = t("взять", "olish", "receive")
+    // i18n:on
 }
 
 /**

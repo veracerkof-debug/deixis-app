@@ -175,7 +175,9 @@ class PultSyncStore(
     override fun apply(entry: SyncEntry, file: File?): Boolean = try {
         synchronized(lock) { applyLocked(entry, file) }
     } catch (e: Exception) {
+        // i18n:off
         app.deixis.diag.Log.w("sync", "не принято «${entry.id}»", e)
+        // i18n:on
         false
     }
 
