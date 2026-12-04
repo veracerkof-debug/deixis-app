@@ -440,6 +440,10 @@ private fun SettingsHelpPage(c: Controller) {
         Cell(L.reportProblem, L.reportProblemSub, onClick = { ui.sheet(L.reportProblem) { ReportSheet(c, ui, false) } })
         Sep(T.gutter)
         Cell(L.idea, L.ideaSub, onClick = { ui.sheet(L.idea) { ReportSheet(c, ui, true) } })
+        if (Links.TESTERS_CHAT.isNotEmpty()) {
+            Sep(T.gutter)
+            Cell(L.contactAuthor, L.contactAuthorSub, onClick = { host.platform.openUrl(Links.TESTERS_CHAT) })
+        }
     }
     Note(L.reportNote)
     val version = host.version

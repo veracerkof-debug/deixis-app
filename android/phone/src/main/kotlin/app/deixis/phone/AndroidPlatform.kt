@@ -33,6 +33,9 @@ import java.io.InputStream
 
 /** Пульт на телефоне: файлы через систему документов Android, перевод презентаций своим движком, DLNA. */
 class AndroidPlatform(private val app: Application) : Platform {
+    override fun openUrl(url: String) {
+        runCatching { app.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    }
     override val edition: Edition = Edition.of(BuildConfig.EDITION)
     val hotspotImpl by lazy { AndroidHotspot(app) }
     override val hotspot: HotspotControl get() = hotspotImpl

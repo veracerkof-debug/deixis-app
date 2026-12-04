@@ -31,6 +31,9 @@ class DesktopPlatform(
     override val firewall: FirewallControl? = null,
     override val access: AccessControl? = null,
 ) : Platform {
+    override fun openUrl(url: String) {
+        runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(url)) }
+    }
     override val edition: Edition = Edition.of(DesktopPlatform::class.java.getResourceAsStream("/deixis-edition.txt")?.use { it.readBytes().decodeToString().trim() })
     override val filesDir: File = File(dataDir, "pult").apply { mkdirs() }
     override val cacheDir: File = File(dataDir, "pult-cache").apply { mkdirs() }

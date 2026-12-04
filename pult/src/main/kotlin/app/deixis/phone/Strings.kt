@@ -1063,6 +1063,8 @@ object L {
     val assistantAttachHint: String get() = t("Вставьте текст", "Matnni qo‘ying", "Paste text")
     val assistantAttachRemove: String get() = t("Убрать вложение", "Ilovani olib tashlash", "Remove attachment")
     fun assistantWillSend(tokens: Int): String = t("В запрос уйдёт около $tokens токенов", "So‘rovga taxminan $tokens token ketadi", "The request will carry about $tokens tokens")
+    val contactAuthor: String get() = t("Связь", "Aloqa", "Contact")
+    val contactAuthorSub: String get() = t("Чат тестеров и связь с автором — откроется в браузере", "Testerlar chati va muallif bilan aloqa — brauzerda ochiladi", "Testers’ chat and contact with the author — opens in the browser")
     val assistantChat: String get() = t("Разговор", "Suhbat", "Conversation")
     val assistantClearChat: String get() = t("Очистить разговор", "Suhbatni tozalash", "Clear conversation")
     val assistantEraseAll: String get() = t("Стереть ключ и историю", "Kalit va tarixni o‘chirish", "Erase key and history")

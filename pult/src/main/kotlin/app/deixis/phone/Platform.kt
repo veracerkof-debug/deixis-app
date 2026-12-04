@@ -96,6 +96,8 @@ interface Platform {
     fun diagnostics(): List<app.deixis.diag.Check>
     /** «Deixis 0.10.28 · Android 14» — для отчёта. */
     val appLabel: String
+    /** Открыть ссылку в браузере — только по нажатию оператора. */
+    fun openUrl(url: String) {}
     /** Скопировать текст в буфер обмена. */
     fun copyText(text: String)
     /** Отправить текст файлом [name]: на телефоне — «Поделиться», на компьютере — сохранить, куда выберет оператор. */
