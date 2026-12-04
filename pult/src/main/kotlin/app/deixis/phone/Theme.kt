@@ -150,6 +150,18 @@ object T {
     val gap = 10.dp
     /** Настройки: ширина меню слева на компьютере, толщина и ширина подчёркивания вкладки. */
     val settingsNav = 200.dp
+    /** Главная страница настроек на телефоне: плитки в столбцы, высота плитки, круг значка. */
+    const val setCols = 2
+    val setTile = 96.dp
+    val setTileIcon = 44.dp
+    /** Образец темы в настройках: высота, полоски-«ячейки» внутри, точка акцента, доля линии подписи. */
+    val themeChipH = 56.dp
+    val miniBar = 14.dp
+    val miniDot = 8.dp
+    const val miniLine = 0.6f
+    /** Образец области показа у экрана: ширина и доля заливки четырёхугольника. */
+    val areaThumbW = 48.dp
+    const val areaFill = 0.35f
     /** Полоса загрузки внизу пульта: толщина линии. */
     val progressLine = 3.dp
     /** Колесо мыши: пикселей прокрутки на один щелчок в горизонтальных рядах (полка тем). */
@@ -340,6 +352,11 @@ private val paths: Map<String, List<Part>> = mapOf(
     "send" to listOf(Part(rect(3f, 4f, 18f, 12f, 1.5f)), Part("M8 20h8"), Part("M12 13V7M9 10l3-3 3 3")),
     // Темы: четыре плитки, одна выбрана.
     "themes" to listOf(Part(rect(4f, 4f, 7f, 7f, 1.5f)), Part(rect(13f, 4f, 7f, 7f, 1.5f)), Part(rect(4f, 13f, 7f, 7f, 1.5f)), Part(rect(13f, 13f, 7f, 7f, 1.5f), fill = true)),
+    "moon" to listOf(Part("M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z")),
+    "keys" to listOf(Part(rect(2f, 6f, 20f, 12f, 2f)), Part("M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10")),
+    "data" to listOf(Part("M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3z"), Part("M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6")),
+    "eye" to listOf(Part("M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"), Part(circle(12f, 12f, 3f))),
+    "lock" to listOf(Part(rect(5f, 11f, 14f, 10f, 2f)), Part("M8 11V8a4 4 0 0 1 8 0v3")),
     "onscreen" to listOf(Part(rect(3f, 4f, 18f, 12f, 1.5f)), Part("M8 20h8"), Part("M8.5 10l2.5 2.5 4.5-4.5")),
     // QR-код: три угловых квадрата и точки.
     "qr" to listOf(Part(rect(3f, 3f, 7f, 7f, 1f)), Part(rect(14f, 3f, 7f, 7f, 1f)), Part(rect(3f, 14f, 7f, 7f, 1f)), Part("M14 14h3v3M21 14v.01M14 21h.01M17.5 21H21v-3.5")),
@@ -580,8 +597,8 @@ fun Switch(on: Boolean, label: String, onChange: (Boolean) -> Unit) {
 }
 
 @Composable
-fun SwitchRow(title: String, on: Boolean, sub: String? = null, onChange: (Boolean) -> Unit) {
-    Cell(title, sub, chevron = null) { Switch(on, title, onChange) }
+fun SwitchRow(title: String, on: Boolean, sub: String? = null, kind: String? = null, onChange: (Boolean) -> Unit) {
+    Cell(title, sub, kind, chevron = null) { Switch(on, title, onChange) }
 }
 
 @Composable
