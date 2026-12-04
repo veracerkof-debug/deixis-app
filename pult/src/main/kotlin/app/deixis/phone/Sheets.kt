@@ -19,6 +19,8 @@ import app.deixis.core.Mode
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -156,17 +158,26 @@ private fun ManualSheet(c: Controller, ui: Ui) {
 
 // ——— Настройки ———
 
-/** Разделы настроек. Телефон: вкладки вверху. Компьютер: меню слева, страница справа. «Управление» — только на компьютере. */
-private enum class SetTab { SHOW, LOOK, CTL, DATA, ABOUT;
-    val title: String get() = when (this) { SHOW -> L.setShow; LOOK -> L.setTabLook; CTL -> L.ctlPage; DATA -> L.setTabData; ABOUT -> L.setTabAbout }
+/**
+ * Разделы настроек, «частое сверху». Телефон: плитки со значком, касание открывает страницу. Компьютер: меню слева, страница справа.
+ * «Клавиши» — только на компьютере; режим волонтёра прячет «Данные» и «Помощника».
+ */
+private enum class SetTab(val icon: String) {
+    SHOW("show"), LOOK("themes"), SCREENS("devs"), CTL("keys"), DATA("data"), ASSIST("spark"), UPDATE("refresh"), HELP("info");
+
+    val title: String get() = when (this) {
+        SHOW -> L.setShow; LOOK -> L.setTabLook; SCREENS -> L.setTabScreens; CTL -> L.ctlPage
+        DATA -> L.setTabData; ASSIST -> L.assistant; UPDATE -> L.setTabUpdate; HELP -> L.setTabAbout
+    }
 }
 
-/** Настройки: «Показ», «Вид», «Управление» (компьютер), «Данные и ИИ», «О программе». Режим волонтёра прячет «Данные и ИИ». */
+/** Настройки: плитки (телефон) или меню слева (компьютер). */
 @Composable
 fun SettingsSheet(c: Controller) {
     val st by c.settings.collectAsState()
     val desktop = c.platform.features.desktop
-    val tabs = SetTab.entries.filter { (it != SetTab.CTL || desktop) && (it != SetTab.DATA || !st.volunteer) }
+    val ui = LocalUi.current
+    val tabs = SetTab.entries.filter { (it != SetTab.CTL || desktop) && ((it != SetTab.DATA && it != SetTab.ASSIST) || !st.volunteer) }
     var sel by remember { mutableStateOf(SetTab.SHOW) }
     val cur = if (sel in tabs) sel else SetTab.SHOW
     if (desktop) {
@@ -183,127 +194,97 @@ fun SettingsSheet(c: Controller) {
             horizontalArrangement = Arrangement.spacedBy(T.gutter),
         ) {
             Column(Modifier.width(T.settingsNav), verticalArrangement = Arrangement.spacedBy(T.gapXs)) {
-                tabs.forEach { t -> SettingsNavItem(t.title, t == cur) { sel = t } }
+                tabs.forEach { t -> SettingsNavItem(t, t == cur) { sel = t } }
             }
             Column(Modifier.weight(1f)) { SettingsBody(c, cur) }
         }
     } else {
-        SettingsTabStrip(tabs.map { it.title }, tabs.indexOf(cur)) { sel = tabs[it] }
-        SettingsBody(c, cur)
+        SettingsTiles(tabs) { t -> ui.push(t.title) { SettingsBody(c, t) } }
     }
 }
 
 @Composable
 private fun SettingsBody(c: Controller, tab: SetTab) {
-    val st by c.settings.collectAsState()
     when (tab) {
         SetTab.SHOW -> SettingsShowPage(c)
         SetTab.LOOK -> { SettingsLookPage(c); SettingsProfilePage(c); SettingsVolunteer(c) }
+        SetTab.SCREENS -> SettingsScreensPage(c)
         SetTab.CTL -> SettingsControlsPage(c)
-        SetTab.DATA -> { if (!st.volunteer) { GHead(L.assistant); SettingsAssistantPage(c) }; SettingsDataPage(c) }
-        SetTab.ABOUT -> SettingsHelpPage(c)
+        SetTab.DATA -> SettingsDataPage(c)
+        SetTab.ASSIST -> SettingsAssistantPage(c)
+        SetTab.UPDATE -> UpdatesSection()
+        SetTab.HELP -> SettingsHelpPage(c)
     }
 }
 
-/** Вкладки вверху: только слова, выбранная подчёркнута. Не помещаются — прокручиваются. */
+/** Главная страница настроек на телефоне: сетка плиток, у каждой значок и одно-два слова. */
 @Composable
-private fun SettingsTabStrip(titles: List<String>, selected: Int, onSelect: (Int) -> Unit) {
-    val p = P.current
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(T.gutter)) {
-        titles.forEachIndexed { i, t ->
-            Column(Modifier.selectable(selected = i == selected, role = Role.Tab) { onSelect(i) }.heightIn(min = T.segMin).padding(top = T.gapS), horizontalAlignment = Alignment.CenterHorizontally) {
-                Txt(t, T.fSub, if (i == selected) p.ink else p.l2, FontWeight.Medium, lines = 1)
-                Box(Modifier.padding(top = T.gapS).height(T.tabLine).width(T.tabLineW).background(if (i == selected) p.tint else Color.Transparent))
+private fun SettingsTiles(tabs: List<SetTab>, onOpen: (SetTab) -> Unit) {
+    Column(Modifier.padding(bottom = T.gutter), verticalArrangement = Arrangement.spacedBy(T.gap)) {
+        tabs.chunked(T.setCols).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(T.gap)) {
+                row.forEach { t -> SettingsTile(t, Modifier.weight(1f)) { onOpen(t) } }
+                repeat(T.setCols - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }
-    Sep(0.dp)
 }
 
-/** Пункт меню настроек на компьютере. */
 @Composable
-private fun SettingsNavItem(title: String, selected: Boolean, onClick: () -> Unit) {
+private fun SettingsTile(t: SetTab, modifier: Modifier, onClick: () -> Unit) {
     val p = P.current
-    Box(
-        Modifier.fillMaxWidth().heightIn(min = T.segMin).clip(RoundedCornerShape(T.rSegIn))
+    Column(
+        modifier.press(label = t.title, onClick = onClick).heightIn(min = T.setTile).clip(RoundedCornerShape(T.rCard)).background(p.cell).padding(T.gap),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(T.gapS, Alignment.CenterVertically),
+    ) {
+        Box(Modifier.size(T.setTileIcon).clip(RoundedCornerShape(T.rPill)).background(p.fill), contentAlignment = Alignment.Center) { Icon(t.icon, p.tintText) }
+        Txt(t.title, T.fSub, p.ink, FontWeight.Medium, lines = 2, align = androidx.compose.ui.text.style.TextAlign.Center)
+    }
+}
+
+/** Пункт меню настроек на компьютере: значок и название. */
+@Composable
+private fun SettingsNavItem(t: SetTab, selected: Boolean, onClick: () -> Unit) {
+    val p = P.current
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = T.rowMin).clip(RoundedCornerShape(T.rSegIn))
             .background(if (selected) p.fill2 else Color.Transparent)
             .selectable(selected = selected, role = Role.Tab, onClick = onClick).padding(horizontal = T.gap),
-        contentAlignment = Alignment.CenterStart,
-    ) { Txt(title, T.fSub, p.ink, FontWeight.Medium, lines = 1) }
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(T.gap),
+    ) {
+        Icon(t.icon, if (selected) p.tintText else p.l2, T.iconS)
+        Txt(t.title, T.fSub, p.ink, FontWeight.Medium, lines = 1)
+    }
 }
 
-/** Режим волонтёра: прячет данные, помощника и подключения, чтобы случайный человек за пультом не сбил настройки. */
+/** Режим волонтёра: прячет данные и помощника, чтобы случайный человек за пультом не сбил настройки. */
 @Composable
 private fun SettingsVolunteer(c: Controller) {
     val st by c.settings.collectAsState()
     val ui = LocalUi.current
-    GHead(L.setVolunteer)
     Group {
-        if (!st.volunteer) SwitchRow(L.setVolunteer, false, L.setVolunteerSub) { v -> if (v) c.setSettings { it.copy(volunteer = true) } }
+        if (!st.volunteer) SwitchRow(L.setVolunteer, false, L.setVolunteerSub, "lock") { v -> if (v) c.setSettings { it.copy(volunteer = true) } }
         else Cell(L.setVolunteerOff, L.setVolunteerOffSub, kind = "away", onClick = {
             ui.push(L.setVolunteerOff) { Note(L.setVolunteerOffNote, Modifier.padding(bottom = T.gap)); Btn(L.setVolunteerOff, kind = BtnKind.TINT) { c.setSettings { it.copy(volunteer = false) }; ui.closeAll() } }
         })
     }
 }
 
-/** Показ: окна, кликер, заглавные, экран «Логотип». */
+/** Показ: как слайды идут в зал, управление с телефона, заставка «Логотип». */
 @Composable
 private fun SettingsShowPage(c: Controller) {
     val st by c.settings.collectAsState()
-    val host = LocalHost.current
     val ui = LocalUi.current
-    @Suppress("UNUSED_VARIABLE") val book by c.profiles.collectAsState()
-    GHead(L.tabShow)
     Group {
-        SwitchRow(L.alwaysPre, st.alwaysPreview, L.alwaysPreSub) { v -> c.setSettings { it.copy(alwaysPreview = v) } }
-        Sep(T.gutter)
-        SwitchRow(L.darkDuringShow, st.darkDuringShow, L.darkDuringShowSub) { v -> c.setSettings { it.copy(darkDuringShow = v) } }
-        Sep(T.gutter)
-        SwitchRow(L.clicker, st.clicker) { v -> c.setSettings { it.copy(clicker = v) } }
-        Sep(T.gutter)
-        SwitchRow(L.volumeKeys, st.volumeKeys) { v -> c.setSettings { it.copy(volumeKeys = v) } }
-        Sep(T.gutter)
-        SwitchRow(L.caps, st.caps, L.capsSub) { v -> c.setSettings { it.copy(caps = v) } }
-    }
-    // Брандмауэр Windows: окно «Разрешить доступ» часто закрывают, а общедоступная сеть по умолчанию закрыта — телефон не подключается.
-    c.platform.firewall?.let { fw ->
-        var ok by remember { mutableStateOf<Boolean?>(null) }
-        val scopeFw = androidx.compose.runtime.rememberCoroutineScope()
-        LaunchedEffect(Unit) { ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { fw.allowed() } }
-        GHead(L.fwTitle)
-        Group {
-            Cell(L.fwTitle, when (ok) { true -> L.fwOk; false -> L.fwNo; null -> "…" }, kind = "devs", chevron = null) {
-                if (ok == false) Pill(L.fwAllow, tint = true) {
-                    scopeFw.launch {
-                        val done = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { fw.allow() }
-                        ok = done; ui.toast(if (done) L.fwDone else L.fwFail)
-                    }
-                }
-            }
-        }
-    }
-    if (c.isTeacher) {
-        c.platform.access?.let { ac -> AccessBlock(ac, ui) }
-        EcosystemBlock(c, ui)
-    }
-    // Приём AirPlay — только на компьютере; раньше включался лишь в меню значка, и найти его было нечем.
-    c.platform.airPlay?.let { ap ->
-        var on by remember { mutableStateOf(ap.enabled()) }
-        GHead(L.airPlayTitle)
-        Group { SwitchRow(L.airPlayTitle, on, L.airPlaySub(ap.name)) { v -> ap.set(v); on = v } }
-        Note(L.airPlayLocalNote)
-    }
-    // Область показа: картинка зала в дверной проём, окно или участок стены — по каждому подключённому экрану.
-    val outs by c.outputs.collectAsState()
-    val areaOuts = outs.filter { it.state == OutState.ONLINE && it.target.kind != Target.Kind.CABLE && it.target.kind != Target.Kind.MIRACAST }
-    if (areaOuts.isNotEmpty()) {
-        GHead(L.areaTitle)
-        Group {
-            areaOuts.forEachIndexed { i, o ->
-                if (i > 0) Sep(T.gutter)
-                Cell(c.nameOf(o.target, o.info), if (c.areaOf(o.target) != null) L.areaTitle else null, kind = c.iconOf(o.target), onClick = { ui.push(L.areaTitle) { AreaEditor(c, ui, o.target) } })
-            }
-        }
+        SwitchRow(L.alwaysPre, st.alwaysPreview, kind = "eye") { v -> c.setSettings { it.copy(alwaysPreview = v) } }
+        Sep()
+        SwitchRow(L.darkDuringShow, st.darkDuringShow, kind = "moon") { v -> c.setSettings { it.copy(darkDuringShow = v) } }
+        Sep()
+        SwitchRow(L.caps, st.caps, kind = "text") { v -> c.setSettings { it.copy(caps = v) } }
+        Sep()
+        SwitchRow(L.clicker, st.clicker, kind = "next") { v -> c.setSettings { it.copy(clicker = v) } }
+        Sep()
+        SwitchRow(L.volumeKeys, st.volumeKeys, kind = "vol") { v -> c.setSettings { it.copy(volumeKeys = v) } }
     }
     GHead(L.logoScreen)
     Seg(listOf("ΔΕΙΞΙΣ", "Δ", "δεῖξις", "Deixis"), LogoStyle.entries.indexOf(st.logo), Modifier.fillMaxWidth()) { i ->
@@ -327,22 +308,82 @@ private fun SettingsShowPage(c: Controller) {
             if (st.logoImage != null) Pill(L.remove) { c.setSettings { it.copy(logoImage = null) } }
         }
     }
-    SlideView(null, null, c.styleFor(null), Modifier.padding(top = T.gapS), mode = Mode.LOGO, logo = st.logo)
-    Note(if (st.logoImage != null) L.logoNoteImage
-        else L.logoNote)
+    SlideView(null, null, c.styleFor(null), Modifier.padding(bottom = T.gutter), mode = Mode.LOGO, logo = st.logo)
 }
 
-/** Оформление: цвет пульта, язык, оформление по умолчанию (темы презентаций, живые фоны). */
+/** Экраны и доступ: область показа, кто может подключаться, свои устройства, приём AirPlay, брандмауэр. */
+@Composable
+private fun SettingsScreensPage(c: Controller) {
+    val ui = LocalUi.current
+    val outs by c.outputs.collectAsState()
+    @Suppress("UNUSED_VARIABLE") val book by c.profiles.collectAsState()
+    // Область показа: картинка зала в дверной проём, окно или участок стены — по каждому подключённому экрану.
+    val areaOuts = outs.filter { it.state == OutState.ONLINE && it.target.kind != Target.Kind.CABLE && it.target.kind != Target.Kind.MIRACAST }
+    GHead(L.areaTitle)
+    Group {
+        if (areaOuts.isEmpty()) Cell(L.noScreenYet, chevron = null)
+        areaOuts.forEachIndexed { i, o ->
+            if (i > 0) Sep(T.gutter)
+            Cell(c.nameOf(o.target, o.info), kind = c.iconOf(o.target), onClick = { ui.push(L.areaTitle) { AreaEditor(c, ui, o.target) } }) { AreaThumb(c.areaOf(o.target)) }
+        }
+    }
+    if (c.isTeacher) {
+        c.platform.access?.let { ac -> AccessBlock(ac, ui) }
+        EcosystemBlock(c, ui)
+    }
+    // Приём AirPlay — только на компьютере; раньше включался лишь в меню значка, и найти его было нечем.
+    c.platform.airPlay?.let { ap ->
+        var on by remember { mutableStateOf(ap.enabled()) }
+        GHead(L.airPlayTitle)
+        Group { SwitchRow(L.airPlayTitle, on, L.airPlaySub(ap.name), "cast") { v -> ap.set(v); on = v } }
+        Note(L.airPlayLocalNote)
+    }
+    // Брандмауэр Windows: окно «Разрешить доступ» часто закрывают, а общедоступная сеть по умолчанию закрыта — телефон не подключается.
+    c.platform.firewall?.let { fw ->
+        var ok by remember { mutableStateOf<Boolean?>(null) }
+        val scopeFw = androidx.compose.runtime.rememberCoroutineScope()
+        LaunchedEffect(Unit) { ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { fw.allowed() } }
+        GHead(L.fwTitle)
+        Group {
+            Cell(L.fwTitle, when (ok) { true -> L.fwOk; false -> L.fwNo; null -> "…" }, kind = "wifi", chevron = null) {
+                if (ok == false) Pill(L.fwAllow, tint = true) {
+                    scopeFw.launch {
+                        val done = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { fw.allow() }
+                        ok = done; ui.toast(if (done) L.fwDone else L.fwFail)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Образец области показа: рамка экрана и четырёхугольник, в который помещается картинка. */
+@Composable
+private fun AreaThumb(area: app.deixis.core.ProjectionArea?) {
+    val p = P.current
+    val pts = area?.corners?.takeIf { it.size == 8 } ?: listOf(0f, 0f, 1f, 0f, 1f, 1f, 0f, 1f)
+    Canvas(Modifier.width(T.areaThumbW).aspectRatio(T.wide).clip(RoundedCornerShape(T.gapS)).background(p.fill)) {
+        val path = androidx.compose.ui.graphics.Path()
+        for (k in 0 until 4) {
+            val x = pts[k * 2] * size.width
+            val y = pts[k * 2 + 1] * size.height
+            if (k == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        path.close()
+        drawPath(path, p.tint.copy(alpha = T.areaFill))
+        drawPath(path, p.tint, style = androidx.compose.ui.graphics.drawscope.Stroke(T.outline.toPx()))
+    }
+}
+
+/** Вид: тема образцами, язык, оформление по умолчанию. */
 @Composable
 private fun SettingsLookPage(c: Controller) {
     val st by c.settings.collectAsState()
-    val host = LocalHost.current
     val ui = LocalUi.current
-    @Suppress("UNUSED_VARIABLE") val book by c.profiles.collectAsState()
     val themes = listOf("light" to L.uiLight, "dark" to L.uiDark, "paper" to L.paper, "oled" to "OLED")
     GHead(L.theme)
-    Seg(themes.map { it.second }, themes.indexOfFirst { it.first == st.theme }.coerceAtLeast(0), Modifier.fillMaxWidth().padding(bottom = 18.dp)) { i ->
-        c.setSettings { it.copy(theme = themes[i].first) }
+    Row(Modifier.fillMaxWidth().padding(bottom = T.gutter), horizontalArrangement = Arrangement.spacedBy(T.gap)) {
+        themes.forEach { (key, label) -> ThemeChip(key, label, st.theme == key, Modifier.weight(1f)) { c.setSettings { it.copy(theme = key) } } }
     }
     // Язык пульта: названия языков — на своём языке; «Как в системе» — по языку телефона.
     GHead(L.language)
@@ -350,7 +391,6 @@ private fun SettingsLookPage(c: Controller) {
     Seg(langs.map { it.second }, langs.indexOfFirst { it.first == st.lang }.coerceAtLeast(0), Modifier.fillMaxWidth().padding(bottom = T.gutter), scroll = true) { i ->
         c.setSettings { it.copy(lang = langs[i].first) }
     }
-    GHead(L.style)
     Group {
         Cell(L.defaultStyle, L.defaultStyleSub, kind = "brush", onClick = {
             ui.push(L.defaultStyle) { DefaultStyleEditor(c, ui) }
@@ -358,25 +398,54 @@ private fun SettingsLookPage(c: Controller) {
     }
 }
 
-/** Профиль и разделы. */
+/** Образец темы: уменьшенный пульт её цветами (фон, две ячейки, акцент); выбранная обведена акцентом. */
+@Composable
+private fun ThemeChip(key: String, label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val p = P.current
+    val q = paletteOf(key).copy(tint = p.tint)
+    val shape = RoundedCornerShape(T.rCard)
+    Column(modifier.press(label = label, onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(T.gapS)) {
+        Box(
+            Modifier.fillMaxWidth().height(T.themeChipH).clip(shape).background(q.bg)
+                .border(if (selected) T.outline else T.hair, if (selected) p.tint else p.sep, shape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = T.gapS), verticalArrangement = Arrangement.spacedBy(T.gapXs)) {
+                MiniCell(q, accent = true)
+                MiniCell(q, accent = false)
+            }
+        }
+        Txt(label, T.fSub, if (selected) p.tintText else p.ink, if (selected) FontWeight.SemiBold else FontWeight.Normal, lines = 1)
+    }
+}
+
+@Composable
+private fun MiniCell(q: Palette, accent: Boolean) {
+    Row(
+        Modifier.fillMaxWidth().height(T.miniBar).clip(RoundedCornerShape(T.rSegIn)).background(q.cell).padding(horizontal = T.gapS),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(T.gapXs),
+    ) {
+        if (accent) Box(Modifier.size(T.miniDot).clip(RoundedCornerShape(T.rPill)).background(q.tint))
+        Box(Modifier.fillMaxWidth(T.miniLine).height(T.outline).clip(RoundedCornerShape(T.rPill)).background(if (accent) q.ink else q.l2))
+    }
+}
+
+/** Профиль, разделы, роль. */
 @Composable
 private fun SettingsProfilePage(c: Controller) {
     val st by c.settings.collectAsState()
-    val host = LocalHost.current
     val ui = LocalUi.current
-    @Suppress("UNUSED_VARIABLE") val book by c.profiles.collectAsState()
-    GHead(L.profile)
+    val book by c.profiles.collectAsState()
     Group {
         Cell(book.current.name, L.profilesSub(book.list.size), book.current.kind.icon, onClick = { ui.push(L.profiles) { ProfilesSheet(c, ui) } })
     }
     val ed = c.platform.edition
     // В Deixis нет учебника, в Education нет церковного раздела: лишнего переключателя нет вовсе.
     if (ed.church || (ed.textbook && ed != Edition.EDUCATION)) {
-        GHead(L.sections)
         Group {
-            if (ed.church) SwitchRow(L.church, st.church, L.churchSub) { v -> c.setSettings { it.copy(church = v) } }
-            if (ed.church && ed.textbook && ed != Edition.EDUCATION) Sep(T.gutter)
-            if (ed.textbook && ed != Edition.EDUCATION) SwitchRow(L.education, st.education, L.educationSub) { v -> c.setSettings { it.copy(education = v); } ; if (!v) { c.book.close() } }
+            if (ed.church) SwitchRow(L.church, st.church, L.churchSub, "bible") { v -> c.setSettings { it.copy(church = v) } }
+            if (ed.church && ed.textbook && ed != Edition.EDUCATION) Sep()
+            if (ed.textbook && ed != Edition.EDUCATION) SwitchRow(L.education, st.education, L.educationSub, "lib") { v -> c.setSettings { it.copy(education = v); } ; if (!v) { c.book.close() } }
         }
     }
     if (ed.roles) {
@@ -389,11 +458,9 @@ private fun SettingsProfilePage(c: Controller) {
     }
 }
 
-/** Данные: песни из файла, демо-набор, копии. */
+/** Данные и память: песни из файла, демо-набор, копии. */
 @Composable
 private fun SettingsDataPage(c: Controller) {
-    val st by c.settings.collectAsState()
-    val host = LocalHost.current
     val ui = LocalUi.current
     @Suppress("UNUSED_VARIABLE") val book by c.profiles.collectAsState()
     @Suppress("UNUSED_VARIABLE") val data by c.data.collectAsState()
@@ -405,7 +472,6 @@ private fun SettingsDataPage(c: Controller) {
         if (songs.isEmpty()) ui.toast(errors.firstOrNull() ?: L.showImportEmpty)
         else { songs.forEach { c.saveItem(LibItem(Store.newId(), Kind.SONG, it.title, slides = it.texts, labels = it.labels)) }; ui.toast(L.showImported(songs.size)) }
     }
-    GHead(L.showImport)
     Group { Cell(L.showImport, L.showImportSub, kind = "song", onClick = { showPick.launch(arrayOf("*/*")) }) }
     GHead(L.demo)
     Group {
@@ -425,16 +491,12 @@ private fun SettingsDataPage(c: Controller) {
     if (c.can(RoleFeature.BACKUPS)) BackupsSection(c, LocalUi.current)
 }
 
-/** Помощь: обновления, диагностика, отзыв, версия. */
+/** Помощь: диагностика, отзыв, версия. */
 @Composable
 private fun SettingsHelpPage(c: Controller) {
-    val st by c.settings.collectAsState()
     val host = LocalHost.current
     val ui = LocalUi.current
-    @Suppress("UNUSED_VARIABLE") val book by c.profiles.collectAsState()
-    UpdatesSection()
     if (c.can(RoleFeature.DIAGNOSTICS)) {
-        GHead(L.diagnostics)
         Group { Cell(L.diagnostics, L.diagnosticsSub, kind = "info", onClick = { ui.push(L.diagnostics) { DiagnosticsSheet(c, ui) } }) }
     }
     GHead(L.feedback)
