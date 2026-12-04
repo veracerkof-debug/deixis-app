@@ -60,7 +60,11 @@ walk_phone() {
   tap "Позже" || true
   for t in "Библиотека" "Сетлисты" "Устройства" "Показ" "Настройки"; do
     n=$((n + 1))
-    if ! tap "$t"; then status=1; continue; fi
+    if ! tap "$t"; then
+      # В версиях Education/Teacher/Student набор вкладок свой (уроки первыми): отсутствующая вкладка не сбой.
+      [ "${DEIXIS_EDITION:-standard}" = standard ] && status=1
+      continue
+    fi
     adb exec-out screencap -p > "smoke/phone-walk-$n.png"
     if ! alive $pkg; then echo "=== $pkg упал после «$t»"; status=1; return; fi
     echo "=== «$t» открыт"
