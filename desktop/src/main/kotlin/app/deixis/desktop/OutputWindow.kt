@@ -335,13 +335,14 @@ class OutputWindow(
             } else place()
         }
         if (layout == OutputLayout.HALL) slide.area = s.area
+        if (layout == OutputLayout.HALL) { slide.light = s.light; KeepAwake.hold(this, s.light?.on == true) }
         if (layout == OutputLayout.HALL) {
             val vk = s.content to s.mode
             if (vk != videoKey) { videoKey = vk; applyVideo(s) }
         }
         // Отсчёт перерисовывается, когда меняется его строка; остальное — когда меняется показ.
         val key: Any = when (layout) {
-            OutputLayout.HALL -> listOf(s.content, s.mode, s.idle, s.countdownText, s.logo, s.logoImage)
+            OutputLayout.HALL -> listOf(s.content, s.mode, s.idle, s.countdownText, s.logo, s.logoImage, s.light != null)
             OutputLayout.STAGE -> listOf(s.copy(now = s.now / 1000), s.countdownText)
             OutputLayout.OVERLAY -> listOf(s.content, s.mode, s.countdownText, dim)
             else -> s.content to s.mode
@@ -551,6 +552,8 @@ class OutputWindow(
 
     fun dispose() {
         screen.stop()
+        slide.light = null
+        KeepAwake.hold(this, false)
         screenAudio.stop()
         overlayTimer.stop()
         overlayWindow?.dispose()
@@ -589,6 +592,19 @@ class OutputWindow(
         var frame: BufferedImage? = null
             set(value) { field = value; repaint() }
         var backdrop: Backdrop? = null
+        /**
+         * Светильник: пока задан, окно — сплошной цвет по [LightEngine], поверх всего остального (кадра, слоя, видеофона).
+         * Живые режимы перерисовываются по таймеру, неподвижные — один раз.
+         */
+        var light: app.deixis.core.light.LightState? = null
+            set(v) {
+                if (field == v) return
+                field = v
+                if (v != null && v.on && v.mode.animated) { if (!lightTimer.isRunning) lightTimer.start() } else lightTimer.stop()
+                repaint()
+            }
+        private val lightClock = app.deixis.core.light.LightClock()
+        private val lightTimer = Timer(LIGHT_TICK_MS) { repaint() }
         /** Область показа: весь кадр зала переносится в четырёхугольник; null — на весь экран. */
         var area: app.deixis.core.ProjectionArea? = null
             set(v) { if (field != v) { field = v; repaint() } }
@@ -652,6 +668,11 @@ class OutputWindow(
         }
 
         private fun paintAll(g2: Graphics2D) {
+            light?.let { l ->
+                g2.color = Color(app.deixis.core.light.LightEngine.color(l, lightClock.time(l, System.currentTimeMillis())))
+                g2.fillRect(0, 0, width, height)
+                return
+            }
             g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR)
             backdrop?.frame?.let { cover(g2, it) }
             fadeFrom?.let { f ->
@@ -674,6 +695,8 @@ class OutputWindow(
         private companion object {
             const val FADE_MS = 500L
             const val FADE_TICK_MS = 30
+            /** Живой светильник перерисовывается 25 раз в секунду: хватает для плавности и не греет слабый компьютер. */
+            const val LIGHT_TICK_MS = 40
             const val GRID_N = 8
         }
     }

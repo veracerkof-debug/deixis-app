@@ -497,6 +497,15 @@ class SenderClient(
         DeixisJson.decodeFromString(AccessPolicy.serializer(), r.bodyAsText())
     }.getOrNull()
 
+    /** Светильник экрана (только Deixis Dev): без [put] — прочитать, с ним — записать. null — экран не умеет (404), нет прав или нет связи. */
+    suspend fun light(put: app.deixis.core.light.LightPut? = null): app.deixis.core.light.LightInfo? = runCatching {
+        val t = token ?: return null
+        val r = if (put == null) http.get("${base()}/api/light") { header("Authorization", "Bearer $t") }
+        else http.put("${base()}/api/light") { header("Authorization", "Bearer $t"); setBody(DeixisJson.encodeToString(app.deixis.core.light.LightPut.serializer(), put)) }
+        if (r.status != HttpStatusCode.OK) return null
+        DeixisJson.decodeFromString(app.deixis.core.light.LightInfo.serializer(), r.bodyAsText())
+    }.getOrNull()
+
     /** Диагностика экрана на языке [lang]; null — старая версия экрана. */
     suspend fun diagnostics(lang: String?): app.deixis.diag.DiagReport? {
         val t = token ?: return null

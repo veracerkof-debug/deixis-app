@@ -314,6 +314,11 @@ data class ReceiverState(
     val connectKind: String = "web",
     /** Область показа этого экрана (дверной проём, участок стены); null — весь экран. */
     val area: ProjectionArea? = null,
+    /**
+     * Экран светит как светильник (только Deixis Dev): на весь экран цвет по [app.deixis.core.light.LightEngine], без интерфейса.
+     * null — светильник выключен, показ идёт как обычно. Поле добавочное: старый экран его не знает.
+     */
+    val light: app.deixis.core.light.LightState? = null,
 )
 
 /** Состояние файла на приёмнике: сколько байт уже есть и проверен ли он целиком. */

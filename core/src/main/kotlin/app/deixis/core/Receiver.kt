@@ -1,5 +1,7 @@
 package app.deixis.core
 
+import app.deixis.core.light.LightInfo
+import app.deixis.core.light.LightPut
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
@@ -74,6 +76,53 @@ class ReceiverCore(
             if (areaFile.isFile) DeixisJson.decodeFromString(ProjectionArea.serializer(), areaFile.readText()).takeIf { it.valid() }
                 ?.let { a -> _state.update { it.copy(area = a.copy(grid = false)) } }
         }
+    }
+
+    // ——— Светильник (только Deixis Dev: платформа включает его через [enableLight]) ———
+
+    private val lightFile = File(files.root.parentFile ?: files.root, "light.json")
+    @Volatile private var lightStored = LightInfo()
+
+    /** Светильник включён в этой сборке (Deixis Dev); иначе маршруты `/api/light` отвечают «нет такого» и ничего не меняется. */
+    @Volatile var lightEnabled: Boolean = false
+        private set
+
+    /**
+     * Включает светильник: читает сохранённое состояние. Экран, назначенный светильником, сразу светит последнее состояние
+     * (телефон-ночник после перезапуска); обычный экран после перезапуска не светит.
+     */
+    fun enableLight() {
+        if (lightEnabled) return
+        val saved = runCatching { lightFile.takeIf { it.isFile }?.let { DeixisJson.decodeFromString(LightInfo.serializer(), it.readText()) } }.getOrNull()
+        lightStored = saved?.let { it.copy(state = it.state.normalized()) } ?: LightInfo()
+        if (lightStored.luminaire && lightStored.state.on) _state.update { it.copy(light = lightStored.state) }
+        else lightStored = lightStored.copy(state = lightStored.state.copy(on = false))
+        lightEnabled = true
+    }
+
+    /** Назначен ли экран светильником и его состояние. */
+    fun lightInfo(): LightInfo = lightStored
+
+    /** Устройство назначено светильником в сохранённых настройках; для запуска приложения до приёмника (без чтения состояния). */
+    fun isLuminaire(): Boolean = lightEnabled && lightStored.luminaire
+
+    /** Применяет команду пульта и сохраняет: светильник не гаснет сам, только по команде. Вызывать, когда [lightEnabled]. */
+    @Synchronized
+    fun applyLight(put: LightPut): LightInfo {
+        val next = LightInfo(put.luminaire ?: lightStored.luminaire, put.state?.normalized() ?: lightStored.state)
+        lightStored = next
+        _state.update { it.copy(light = next.state.takeIf { s -> s.on }) }
+        runCatching { lightFile.writeText(DeixisJson.encodeToString(LightInfo.serializer(), next)) }
+        return next
+    }
+
+    /**
+     * Показ или режим от оператора на обычном экране гасит светильник (оператор явно хочет слайд). Экран, назначенный
+     * светильником, продолжает светить: слайд, пришедший с чужого пульта, его не гасит.
+     */
+    private fun lightOffByShow() {
+        if (!lightEnabled || lightStored.luminaire || _state.value.light == null) return
+        applyLight(LightPut(state = lightStored.state.copy(on = false)))
     }
 
     private val _videoCommands = MutableSharedFlow<VideoCommand>(extraBufferCapacity = 16)
@@ -210,6 +259,7 @@ class ReceiverCore(
             if (missing != null) ErrorMsg("missing_file", "На приёмнике нет файла «${missing.name}»")
             else {
                 msg.logoImage?.let { files.touch(it.sha256) }
+                lightOffByShow()
                 // Картинка логотипа меняется вместе с его видом: старый пульт вид не шлёт — картинка остаётся.
                 _state.update { if (msg.logo != null) it.copy(mode = msg.mode, logo = msg.logo, logoImage = msg.logoImage) else it.copy(mode = msg.mode) }
                 null
@@ -249,11 +299,12 @@ class ReceiverCore(
             if (files.file(ref.sha256) == null) return ErrorMsg("missing_file", "На приёмнике нет файла «${ref.name}»")
             files.touch(ref.sha256)
         }
+        lightOffByShow()
         if (showStartedAt == null) showStartedAt = System.currentTimeMillis()
         // Отсчёт привязывается к часам этого экрана; уйдя из зала, он остаётся в «Сцене».
         val shown = (content as? CountdownContent)?.anchored(System.currentTimeMillis())
             ?: (content as? QuizContent)?.anchored(System.currentTimeMillis()) ?: content
-        _state.update { ReceiverState(content = shown, mode = Mode.NORMAL, video = null, viewers = it.viewers, next = next, timer = (shown as? CountdownContent) ?: it.timer, overlays = it.overlays, logo = it.logo, logoImage = it.logoImage) }
+        _state.update { ReceiverState(content = shown, mode = Mode.NORMAL, video = null, viewers = it.viewers, next = next, timer = (shown as? CountdownContent) ?: it.timer, overlays = it.overlays, logo = it.logo, logoImage = it.logoImage, light = it.light) }
         return null
     }
 
@@ -446,6 +497,7 @@ class ReceiverServer(
                 libraryRoutes(core) { admin() }
                 storageRoutes(core) { admin() }
                 accessRoutes(core) { admin() }
+                lightRoutes(core) { admin() }
             }
         }
         s.start(wait = false)
