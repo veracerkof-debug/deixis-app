@@ -395,14 +395,14 @@ class ReceiverServer(
                 }
                 // QR и PIN для нового телефона — на пульте оператора, когда в зале их уже не видно.
                 get("/api/pairing") {
-                    if (!call.authorized()) return@get call.respondText("", status = HttpStatusCode.Unauthorized)
+                    if (!call.admin()) return@get call.respondText("", status = HttpStatusCode.Unauthorized)
                     val body = DeixisJson.encodeToString(PairingInfo.serializer(), PairingInfo(core.pairing.pin, core.pairingUri?.invoke(), core.peers.approvalNeeded, core.pairingAppUri?.invoke()))
                     call.response.header("Cache-Control", "no-store")
                     call.respondText(body, ContentType.Application.Json)
                 }
                 // QR и код подключения — на экран по кнопке оператора (on=1) и обратно (on=0).
                 post("/api/connect-card") {
-                    if (!call.authorized()) return@post call.respondText("", status = HttpStatusCode.Unauthorized)
+                    if (!call.admin()) return@post call.respondText("", status = HttpStatusCode.Unauthorized)
                     core.connectCard(call.request.queryParameters["on"] == "1", call.request.queryParameters["kind"] ?: "web")
                     call.respondText("", status = HttpStatusCode.NoContent)
                 }
@@ -431,14 +431,14 @@ class ReceiverServer(
                 }
                 viewerRoutes(core)
                 quizRoutes(core) { authorized() }
-                remoteRoutes(core) { authorized() }
-                outputsRoutes(core) { authorized() }
-                updateRoutes(core) { authorized() }
-                airPlayRoutes(core) { authorized() }
-                captureRoutes(core) { authorized() }
-                diagRoutes(core) { authorized() }
-                libraryRoutes(core) { authorized() }
-                storageRoutes(core) { authorized() }
+                remoteRoutes(core) { admin() }
+                outputsRoutes(core) { admin() }
+                updateRoutes(core) { admin() }
+                airPlayRoutes(core) { admin() }
+                captureRoutes(core) { admin() }
+                diagRoutes(core) { admin() }
+                libraryRoutes(core) { admin() }
+                storageRoutes(core) { admin() }
             }
         }
         s.start(wait = false)
@@ -666,6 +666,9 @@ class ReceiverServer(
 
     private fun ApplicationCall.authorized(): Boolean =
         core.pairing.isValid(request.header("Authorization")?.removePrefix("Bearer ")?.trim(), secure())
+
+    /** Хозяин экрана: сопряжённый пульт, не гость «открытого экрана». Гость может показывать и слать файлы, но не управлять экраном. */
+    private fun ApplicationCall.admin(): Boolean = authorized() && !core.pairing.isGuest(request.header("Authorization")?.removePrefix("Bearer ")?.trim())
 
     /** Запрос пришёл через шифрованный вход (TLS на этом же устройстве передаёт его на внутренний порт). */
     private fun ApplicationCall.secure(): Boolean = internalPort != 0 && request.local.localPort == internalPort

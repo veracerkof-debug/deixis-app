@@ -43,4 +43,14 @@ class AccessPolicyTest {
         now += 5 * 60_000
         assertIs<Pairing.Result.Denied>(p.pair(Ecosystem.proof("ABCD-EFGH-JKLM-NPQR", "tel", now - 5 * 60_000), "tel"), "старое доказательство")
     }
+
+    @Test
+    fun openScreenGuestsAreNotAdmins() {
+        val p = Pairing(MemoryTokenStore())
+        p.setPolicy(AccessPolicy(AccessMode.OPEN))
+        val guest = (p.pair("", "гость") as Pairing.Result.Ok).token
+        val owner = (p.pair(p.pin, "хозяин") as Pairing.Result.Ok).token
+        assertTrue(p.isGuest(guest))
+        assertFalse(p.isGuest(owner), "верный PIN даёт полные права и на открытом экране")
+    }
 }

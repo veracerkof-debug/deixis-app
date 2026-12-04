@@ -81,7 +81,7 @@ class Pairing(
             return Result.Denied(DenyReason.WRONG_PIN)
         }
         val token = ByteArray(32).also(random::nextBytes).joinToString("") { "%02x".format(it) }
-        tokens.add(PairedSender(token, sender, now, secure))
+        tokens.add(PairedSender(token, sender, now, secure, guest = open && !eco && !constantTimeEquals(pin, this.pin)))
         if (eco) lastEco = token
         from?.let { attempts.remove(it) }
         if (!eco) rotate()
@@ -112,6 +112,9 @@ class Pairing(
     }
 
     fun senders(): List<PairedSender> = tokens.all()
+
+    /** Токен выдан «открытым экраном» без PIN: такой пульт показывает, но не управляет экраном (память, обновление, доступ). */
+    fun isGuest(token: String?): Boolean = token != null && tokens.all().firstOrNull { constantTimeEquals(it.token, token) }?.guest == true
 
     fun forget(token: String) = tokens.remove(token)
 
@@ -156,6 +159,8 @@ data class PairedSender(
     val secure: Boolean = false,
     /** Когда токен использовали в последний раз (0 — ни разу после сопряжения). */
     val usedAt: Long = 0L,
+    /** Вошёл на «открытый экран» без PIN: только показ ([Pairing.isGuest]). */
+    val guest: Boolean = false,
 )
 
 interface TokenStore {
