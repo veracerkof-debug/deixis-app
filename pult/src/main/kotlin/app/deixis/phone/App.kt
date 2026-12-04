@@ -87,9 +87,9 @@ import kotlinx.coroutines.delay
 import kotlin.math.abs
 
 enum class AppTab(val icon: String) {
-    SHOW("show"), BIBLE("bible"), LIBRARY("lib"), SETLISTS("list"), DEVICES("devs");
+    SHOW("show"), BIBLE("bible"), LIBRARY("lib"), LESSONS("quiz"), SETLISTS("list"), DEVICES("devs");
 
-    val title: String get() = when (this) { SHOW -> L.tabShow; BIBLE -> L.tabBible; LIBRARY -> L.tabLibrary; SETLISTS -> L.tabSets; DEVICES -> L.tabDevices }
+    val title: String get() = when (this) { SHOW -> L.tabShow; BIBLE -> L.tabBible; LIBRARY -> L.tabLibrary; LESSONS -> L.tabLessons; SETLISTS -> L.tabSets; DEVICES -> L.tabDevices }
 }
 
 /** Шторка: заголовок и содержимое. */
@@ -312,6 +312,7 @@ private fun Screen(c: Controller, h: HolyricsSource, ui: Ui, tab: AppTab) {
         AppTab.SHOW -> ShowScreen(c, h, ui)
         AppTab.BIBLE -> BibleScreen(c, ui)
         AppTab.LIBRARY -> if (holyricsMode(c)) HolyricsLibraryScreen(h, ui) else LibraryScreen(c, h, ui)
+        AppTab.LESSONS -> LessonsScreen(c, ui)
         AppTab.SETLISTS -> if (holyricsMode(c)) HolyricsPlaylistsScreen(h, ui) else SetlistsScreen(c, ui)
         AppTab.DEVICES -> DevicesScreen(c, h, ui)
     }

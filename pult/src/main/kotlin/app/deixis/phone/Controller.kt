@@ -498,6 +498,10 @@ class Controller(val platform: Platform) {
         }
 
     /** «QR и код на экран» — заставка подключения на экране [t] (или убрать её). false — экран не умеет (старая версия). */
+    /** QR входа в игру на главном экране (или убрать); показан ли он сейчас. */
+    suspend fun playCard(on: Boolean): Boolean = primary.value?.client?.let { withContext(Dispatchers.IO) { it.connectCard(on, "play") } } ?: false
+    fun playCardShown(): Boolean = primary.value?.client?.state?.value?.let { it.connectCard && it.connectKind == "play" } == true
+
     suspend fun connectCard(t: Target, on: Boolean, kind: String = "web"): Boolean =
         outs.value.firstOrNull { it.target.id == t.id }?.client?.let { withContext(Dispatchers.IO) { it.connectCard(on, kind) } } ?: false
 
@@ -1936,6 +1940,12 @@ class Controller(val platform: Platform) {
     })
 
     /** Ведущий живой игры: игра идёт на главном экране, пульт открывает её и шлёт команды. */
+    /** Свои уроки: файлы в папке пульта; редактор держит открытый урок в [lessonDraft]. */
+    val lessons = LessonStore(File(platform.filesDir, "lessons"))
+    private val drafts = HashMap<String, LessonDraft>()
+    fun lessonDraft(id: String): LessonDraft? = drafts[id] ?: lessons.read(id)?.let { LessonDraft(id, it, lessons, scope) }?.also { drafts[id] = it }
+    fun dropLessonDraft(id: String) { drafts.remove(id)?.flush() }
+
     val quizHost = QuizHostSession(scope, { primary.value?.client }, { viewUrl.value?.replace("/view?k=", "/play?k=") })
 
     /** Есть ли куда открыть живую игру: подключённый главный экран Deixis. */

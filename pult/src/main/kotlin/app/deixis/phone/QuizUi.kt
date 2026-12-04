@@ -95,6 +95,21 @@ private fun QuizOpen(c: Controller, ui: Ui) {
         return
     }
 
+    // Свои уроки (вкладка «Уроки») — первыми: выбор и поехали.
+    val lessons by c.lessons.list.collectAsState()
+    if (lessons.isNotEmpty()) {
+        GHead(L.tabLessons)
+        Group {
+            lessons.take(8).forEachIndexed { i, m ->
+                if (i > 0) Sep()
+                Cell(m.title, L.lessonQuestionsN(m.questions), "quiz", onClick = {
+                    val json = c.lessons.json(m.id)
+                    val report = json?.let { app.deixis.core.quiz.QuizValidator.validate(it) }
+                    if (report?.quiz != null) pending = report.quiz!! to json else problems = report?.errors.orEmpty()
+                })
+            }
+        }
+    }
     val recent = data.items.filter { it.isQuizFile() }.take(8)
     if (recent.isNotEmpty()) {
         GHead(L.quizRecent)
@@ -216,6 +231,15 @@ private fun QuizHostPlay(c: Controller, ui: Ui, live: QuizHostSession.Live) {
                 GHead(L.quizJoinAt)
                 Group {
                     Cell(st.joinUrl ?: "—", null, "phone", chevron = null)
+                }
+                // QR входа: на пульте — показать с телефона на телефон, на экране зала — одной кнопкой.
+                st.joinUrl?.let { url ->
+                    Row(Modifier.fillMaxWidth().padding(top = T.gapS), horizontalArrangement = Arrangement.Center) { Qr(url) }
+                    var qrOn by remember { mutableStateOf(c.playCardShown()) }
+                    val qrScope = rememberCoroutineScope()
+                    Btn(if (qrOn) L.quizQrOff else L.quizQrOn, Modifier.padding(top = T.gapS), icon = if (qrOn) "close" else "qr") {
+                        qrScope.launch { val next = !qrOn; if (c.playCard(next)) qrOn = next else ui.toast(L.connectCardOld) }
+                    }
                 }
                 Txt(L.quizPlayersN(st.players.size), T.fBody, p.ink, FontWeight.SemiBold)
                 Txt(if (st.players.isEmpty()) L.quizNoPlayers else st.players.joinToString(", "), T.fSub, p.l2)

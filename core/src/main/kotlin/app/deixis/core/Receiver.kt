@@ -126,7 +126,7 @@ class ReceiverCore(
 
     /** Вернуть зал из «Уйти с экранов»: показ остаётся тем же. */
     /** QR и код подключения на экран (по кнопке оператора) или убрать их. */
-    fun connectCard(on: Boolean, kind: String = "web") = _state.update { it.copy(connectCard = on, connectKind = if (kind == "app") "app" else "web") }
+    fun connectCard(on: Boolean, kind: String = "web") = _state.update { it.copy(connectCard = on, connectKind = when (kind) { "app" -> "app"; "play" -> "play"; else -> "web" }) }
 
     fun returnToScreens() = _state.update { if (it.mode == Mode.AWAY) it.copy(mode = Mode.NORMAL) else it }
 
@@ -151,6 +151,9 @@ class ReceiverCore(
     /** Ссылка для QR сопряжения с этим экраном (адрес в сети, порт, PIN); null — платформа её не даёт. */
     @Volatile
     var pairingUri: (() -> String?)? = null
+
+    /** Ссылка входа игрока в живую игру (`/play?k=…`) — для QR в зале; null, пока адреса нет. */
+    fun playUri(): String? = pairingUri?.invoke()?.let { PairingCode.parse(it) }?.let { "http://${it.host}:${it.port}/play?k=$viewKey" }
 
     /** Та же ссылка для приложения Deixis (`deixis://…`); null — платформа её не даёт. */
     @Volatile

@@ -509,7 +509,7 @@ class ReceiverApp(private val opts: ReceiverOptions) : OutputHost {
             name = core.info.name,
             pin = pin,
             address = "${address?.hostAddress ?: "127.0.0.1"}:$port",
-            pairingUri = address?.let { a -> PairingCode(a.hostAddress, port, pin, core.info.id, core.info.name, core.tls?.port ?: 0, core.tls?.fingerprint.orEmpty()).let { if (core.state.value.connectKind == "app" && core.state.value.connectCard) it.toAppUri() else it.toUri() } },
+            pairingUri = address?.let { a -> PairingCode(a.hostAddress, port, pin, core.info.id, core.info.name, core.tls?.port ?: 0, core.tls?.fingerprint.orEmpty()).let { when { !core.state.value.connectCard -> it.toUri(); core.state.value.connectKind == "app" -> it.toAppUri(); core.state.value.connectKind == "play" -> core.playUri() ?: it.toUri(); else -> it.toUri() } } },
             kind = if (core.state.value.connectCard) core.state.value.connectKind else "web",
         )
         // «QR и код на экран»: заставка подключения вместо слайда, пока оператор её не убрал.

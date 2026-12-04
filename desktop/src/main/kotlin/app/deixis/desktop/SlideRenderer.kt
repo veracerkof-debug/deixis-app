@@ -144,7 +144,7 @@ class SlideRenderer(
      * Строки, которые не помещаются по ширине, уменьшаются, а не обрезаются.
      */
     private fun drawIdle(g: Graphics2D, w: Int, h: Int, idle: IdleInfo) {
-        val hint = if (idle.pairingUri != null) (if (idle.kind == "app") "Откройте Deixis на телефоне и наведите камеру на QR-код" else "Наведите камеру телефона на QR-код — откроется пульт, приложение не нужно")
+        val hint = if (idle.pairingUri != null) (if (idle.kind == "app") "Откройте Deixis на телефоне и наведите камеру на QR-код" else if (idle.kind == "play") "Наведите камеру телефона на QR-код — откроется игра" else "Наведите камеру телефона на QR-код — откроется пульт, приложение не нужно")
         else "Подключите компьютер к сети Wi-Fi, чтобы появился QR-код для телефона"
         val maxW = w * 0.9f
         if (w < h * app.deixis.core.SIDE_BY_SIDE_MIN_ASPECT) { drawIdleTall(g, w, h, idle, hint, maxW); return }
