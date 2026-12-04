@@ -41,7 +41,9 @@ data class RosterEntry(val deviceId: String, val name: String, val byTeacher: Bo
 sealed interface JoinOut {
     /** [key] — секрет этого входа: без него чужой ID устройства ничего не даёт. */
     @Serializable @SerialName("joined")
-    data class Joined(val key: String, val name: String, val room: String, val taskTitle: String?, val attempt: Int, val attemptsLeft: Int, val nameByTeacher: Boolean = false) : JoinOut
+    data class Joined(val key: String, val name: String, val room: String, val taskTitle: String?, val attempt: Int, val attemptsLeft: Int, val nameByTeacher: Boolean = false,
+        /** Факт для ученика: у каждого свой порядок вопросов и вариантов (настройки учителя; менять их ученик не может). */
+        val shuffledQuestions: Boolean = false, val shuffledOptions: Boolean = false) : JoinOut
     @Serializable @SerialName("error") data class Error(val code: String) : JoinOut
 }
 
@@ -332,7 +334,7 @@ class ClassSession(
             attemptNo = cur.no
             left = (task.maxAttempts - list.size).coerceAtLeast(0)
         }
-        JoinOut.Joined(s.key, s.name, title, task?.title, attemptNo, left, s.byTeacher)
+        JoinOut.Joined(s.key, s.name, title, task?.title, attemptNo, left, s.byTeacher, task?.shuffleQuestions ?: false, task?.shuffleOptions ?: false)
     }
 
     /** Текущий вопрос ученика: следующий, а если прежний ещё не отвечен и не просрочен — тот же с тем же токеном. */
