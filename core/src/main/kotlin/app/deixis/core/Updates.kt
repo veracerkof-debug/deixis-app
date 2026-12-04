@@ -101,6 +101,11 @@ fun parseReleases(json: String): List<Release> =
             )
         }
 
+/** Версия программы по метке выпуска: «v1.2.3» — обычная (""), «v1.2.3-edu» — Education, «v1.2.3-dev» — Dev. */
+fun editionSuffix(editionId: String): String = when (editionId) { "education" -> "edu"; "dev" -> "dev"; else -> "" }
+
+fun editionOfTag(tag: String): String = tag.substringAfter('-', "").takeIf { it == "edu" || it == "dev" } ?: ""
+
 /** Стабильный канал видит только стабильные выпуски; пробный — все, самый новый. */
 fun latestFor(releases: List<Release>, channel: UpdateChannel): Release? =
     releases.filter { channel == UpdateChannel.TEST || !it.test }.maxWithOrNull { a, b -> compareVersions(a.version, b.version) }
@@ -109,7 +114,7 @@ fun latestFor(releases: List<Release>, channel: UpdateChannel): Release? =
  * Файл выпуска для этого устройства. Android: сборка под первый подходящий процессор из [abis]
  * (как его называет система), иначе общая `all`. Имена — из release.yml.
  */
-fun pickAsset(release: Release, target: UpdateTarget, abis: List<String> = emptyList()): ReleaseAsset? {
+fun pickAsset(release: Release, target: UpdateTarget, abis: List<String> = emptyList(), edition: String = ""): ReleaseAsset? {
     val v = Regex.escape(release.version)
     fun apk(prefix: String): ReleaseAsset? {
         val re = Regex("^${Regex.escape(prefix)}-$v-(.+)\\.apk$")
@@ -117,7 +122,7 @@ fun pickAsset(release: Release, target: UpdateTarget, abis: List<String> = empty
         return abis.firstNotNullOfOrNull { byAbi[it] } ?: byAbi["all"]
     }
     return when (target) {
-        UpdateTarget.PHONE -> apk("Deixis")
+        UpdateTarget.PHONE -> apk(when (edition) { "edu" -> "Deixis-Education"; "dev" -> "Deixis-Dev"; else -> "Deixis" })
         UpdateTarget.TV -> apk("Deixis-TV")
         UpdateTarget.WINDOWS -> release.assets.firstOrNull { it.name.endsWith(".msi", true) }
         UpdateTarget.MAC -> release.assets.firstOrNull { it.name.endsWith(".dmg", true) }
@@ -328,6 +333,8 @@ class Updater(
     private val dir: File,
     private val scope: CoroutineScope,
     private val abis: List<String> = emptyList(),
+    /** Версия программы: "" (Deixis), "edu" (Education), "dev" (Dev) — берутся только свои выпуски. */
+    private val edition: String = "",
     private val source: ReleaseSource = GitHubReleases(),
     /** Ставит проверенный файл. Ошибку бросает — она видна в настройках. */
     private val installer: suspend (File, Release) -> Unit,
@@ -406,9 +413,9 @@ class Updater(
         try {
             val all = source.releases()
             // Версия одна для всех: пробные сборки не предлагаются (прежняя настройка «Пробные» не действует).
-            val latest = latestFor(all, UpdateChannel.STABLE)
+            val latest = latestFor(all.filter { editionOfTag(it.tag) == edition }, if (edition.isEmpty()) UpdateChannel.STABLE else UpdateChannel.TEST)
             val now = System.currentTimeMillis()
-            if (latest == null || compareVersions(latest.version, current) <= 0 || pickAsset(latest, target, abis) == null) {
+            if (latest == null || compareVersions(latest.version, current) <= 0 || pickAsset(latest, target, abis, edition) == null) {
                 release = null
                 file = null
                 _state.value = _state.value.copy(phase = "uptodate", available = null, notes = emptyList(), checkedAt = now)
@@ -430,7 +437,7 @@ class Updater(
             .flatMap { r -> notesLines(r.notes) }
 
     private suspend fun downloadLocked(r: Release): File? {
-        val asset = pickAsset(r, target, abis) ?: return null
+        val asset = pickAsset(r, target, abis, edition) ?: return null
         val dest = File(dir, "update-${r.version}-${asset.name}")
         try {
             val expected = asset.sha256 ?: r.assets.firstOrNull { it.name == SUMS }?.let { parseSha256Sums(source.text(it.url))[asset.name] }

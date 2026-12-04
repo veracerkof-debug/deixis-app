@@ -11,6 +11,11 @@ on:
         description: "Версия, например 0.1.0"
         required: false
         default: ""
+      edition:
+        description: "Версия программы: standard (Deixis), education (Deixis Education), dev (Deixis Dev)"
+        type: choice
+        options: [standard, education, dev]
+        default: standard
       publish:
         description: "Опубликовать релиз"
         type: boolean
@@ -23,6 +28,7 @@ env:
   LC_ALL: C.UTF-8
   LANG: C.UTF-8
   VLC_VERSION: "3.0.21"
+  DEIXIS_EDITION: ${{ inputs.edition || 'standard' }}
   RELEASE_VERSION: ${{ inputs.version || (startsWith(github.ref, 'refs/tags/') && github.ref_name) || '' }}
   PUBLISH: ${{ startsWith(github.ref, 'refs/tags/') || inputs.publish }}
 
@@ -89,6 +95,8 @@ jobs:
           mkdir -p out
           for app in phone tv; do
             name=$([ "$app" = phone ] && echo "Deixis" || echo "Deixis-TV")
+            [ "$app" = phone ] && [ "$DEIXIS_EDITION" = education ] && name="Deixis-Education"
+            [ "$app" = phone ] && [ "$DEIXIS_EDITION" = dev ] && name="Deixis-Dev"
             for f in android/$app/build/outputs/apk/release/*.apk; do
               abi=$(basename "$f" .apk | sed -E "s/^$app-//; s/-release(-unsigned)?$//")
               [ "$abi" = universal ] && abi="all"
@@ -216,9 +224,10 @@ jobs:
           echo "VLC_OPT=-Djna.library.path=\$APPDIR/../vlc/lib" >> "$GITHUB_ENV"
       - name: Установщик
         run: |
+          PKG_NAME=Deixis; [ "$DEIXIS_EDITION" = education ] && PKG_NAME="Deixis Education"; [ "$DEIXIS_EDITION" = dev ] && PKG_NAME="Deixis Dev"
           args=(
             --type "${{ matrix.type }}"
-            --name Deixis
+            --name "$PKG_NAME"
             --app-version "$APP_VERSION"
             --vendor "Deixis"
             --description "Показ с телефона на любой экран"
@@ -271,6 +280,7 @@ jobs:
         run: |
           v="${RELEASE_VERSION#v}"
           echo "v=${v:-0.1.0}" >> "$GITHUB_OUTPUT"
+          case "$DEIXIS_EDITION" in education) echo "sfx=-edu" >> "$GITHUB_OUTPUT";; dev) echo "sfx=-dev" >> "$GITHUB_OUTPUT";; *) echo "sfx=" >> "$GITHUB_OUTPUT";; esac
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           path: src
@@ -300,27 +310,28 @@ jobs:
           (cd files && sha256sum -- * > SHA256SUMS.txt && cat SHA256SUMS.txt)
           # Описание выпуска файлом, в том же виде, что ответ API GitHub: приложения берут его, когда API
           # упёрся в лимит (60 запросов в час на адрес, у мобильных операторов адрес общий).
-          python3 - "$V" "$GITHUB_REPOSITORY" <<'PY'
+          python3 - "$V" "$GITHUB_REPOSITORY" "${{ steps.ver.outputs.sfx }}" "$DEIXIS_EDITION" <<'PY'
           import json, os, sys
-          v, repo = sys.argv[1], sys.argv[2]
+          v, repo, sfx, ed = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
+          tag = f"v{v}{sfx}"
           sums = {}
           for line in open("files/SHA256SUMS.txt", encoding="utf-8"):
               h, name = line.split(None, 1)
               sums[name.strip().lstrip("*")] = h
           assets = [{"name": n, "size": os.path.getsize(f"files/{n}"),
-                     "browser_download_url": f"https://github.com/{repo}/releases/download/v{v}/{n}",
+                     "browser_download_url": f"https://github.com/{repo}/releases/download/{tag}/{n}",
                      **({"digest": "sha256:" + sums[n]} if n in sums else {})}
                     for n in sorted(os.listdir("files"))]
           body = open("notes.md", encoding="utf-8").read()
-          json.dump([{"tag_name": f"v{v}", "prerelease": False, "draft": False, "body": body, "assets": assets}],
+          json.dump([{"tag_name": tag, "prerelease": ed != "standard", "draft": False, "body": body, "assets": assets}],
                     open("files/release.json", "w", encoding="utf-8"), ensure_ascii=False)
           PY
       - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
-          tag_name: v${{ steps.ver.outputs.v }}
+          tag_name: v${{ steps.ver.outputs.v }}${{ steps.ver.outputs.sfx }}
           target_commitish: ${{ github.sha }}
-          name: Deixis v${{ steps.ver.outputs.v }}
+          name: Deixis${{ env.DEIXIS_EDITION == 'education' && ' Education' || env.DEIXIS_EDITION == 'dev' && ' Dev' || '' }} v${{ steps.ver.outputs.v }}
           # Версия одна для всех: пробных сборок нет.
-          prerelease: false
+          prerelease: ${{ env.DEIXIS_EDITION != 'standard' }}
           files: files/*
           body_path: notes.md

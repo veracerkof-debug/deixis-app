@@ -37,9 +37,9 @@ object ApkUpdates {
     fun abis(): List<String> = Build.SUPPORTED_ABIS.toList()
 
     /** Обновлятель приложения: телефон (универсальная версия) или Deixis TV. */
-    fun updater(context: Context, target: UpdateTarget, scope: CoroutineScope, beforeInstall: (app.deixis.core.Release) -> Unit = {}): Updater {
+    fun updater(context: Context, target: UpdateTarget, scope: CoroutineScope, editionId: String = "", beforeInstall: (app.deixis.core.Release) -> Unit = {}): Updater {
         val ctx = context.applicationContext
-        return Updater(currentVersion(ctx), target, File(ctx.filesDir, "updates"), scope, abis()) { file, release ->
+        return Updater(currentVersion(ctx), target, File(ctx.filesDir, "updates"), scope, abis(), app.deixis.core.editionSuffix(editionId)) { file, release ->
             beforeInstall(release)
             install(ctx, file)
         }
