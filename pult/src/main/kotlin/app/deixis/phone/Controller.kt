@@ -342,6 +342,13 @@ class Controller(val platform: Platform) {
     private val outs = MutableStateFlow<List<Output>>(emptyList())
     private val dlnaTarget = MutableStateFlow<Target?>(null)
     val needPin = MutableStateFlow<Target?>(null)
+    /** Имя экрана, которому предложено отправить файлы текущего сетлиста заранее; null — предложения нет. */
+    val syncOffer = MutableStateFlow<String?>(null)
+    private val syncAsked = HashSet<String>()
+    fun answerSyncOffer(yes: Boolean) {
+        syncOffer.value = null
+        if (yes) scope.launch { messages.emit(if (sendSetAhead() > 0) L.sendingBackground else L.noScreens) }
+    }
 
     /** Подключённые экраны с состоянием: показ идёт на все сразу. */
     val outputs: StateFlow<List<OutputView>> = outs.flatMapLatest { list ->
@@ -748,6 +755,8 @@ class Controller(val platform: Platform) {
                     val now = it is Connection.Connected
                     if (now && !was) {
                         refreshStored(o)
+                        // Первое подключение к экрану за это включение пульта: предложить заранее отправить файлы текущего сетлиста.
+                        if (syncAsked.add(o.target.id) && activeSet.value?.items.orEmpty().mapNotNull(::item).any(::canSendAhead)) syncOffer.value = o.target.name
                         live.value?.let { cue ->
                             val last = o.lastShown
                             val same = last != null && last.first == cue && c.state.value?.content == last.second

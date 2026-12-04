@@ -212,9 +212,10 @@ private fun Root(c: Controller, h: HolyricsSource, ui: Ui) {
             if (rail) Row(Modifier.fillMaxSize()) {
                 Tabs(ui, tabs, pager, vertical = true)
                 Box(Modifier.width(T.hair).fillMaxHeight().background(p.sep))
-                Box(Modifier.weight(1f)) { Pages(c, h, ui, tabs, pager); HallBlack(c, h, ui, holyricsMode); TransferBar(c, Modifier.align(Alignment.BottomCenter)) }
+                Box(Modifier.weight(1f)) { Pages(c, h, ui, tabs, pager); HallBlack(c, h, ui, holyricsMode); TransferBar(c, Modifier.align(Alignment.BottomCenter)); SyncOfferBar(c, Modifier.align(Alignment.BottomCenter)) }
             } else Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f)) { Pages(c, h, ui, tabs, pager); HallBlack(c, h, ui, holyricsMode) }
+                SyncOfferBar(c)
                 TransferBar(c)
                 Tabs(ui, tabs, pager, vertical = false)
             }
@@ -265,6 +266,24 @@ fun TransferBar(c: Controller, modifier: Modifier = Modifier) {
             Txt(L.transferBar(t.title, t.percent, speed, eta), T.fLabel, p.l2, lines = 1)
             Box(Modifier.padding(top = T.gapS).fillMaxWidth().height(T.progressLine).clip(RoundedCornerShape(T.rPill)).background(p.fill)) {
                 Box(Modifier.fillMaxWidth(frac).height(T.progressLine).clip(RoundedCornerShape(T.rPill)).background(p.tint))
+            }
+        }
+    }
+}
+
+/** Плашка после подключения к экрану: «Синхронизировать текущий сетлист?» — файлы уходят на экран заранее, только с согласия. */
+@Composable
+fun SyncOfferBar(c: Controller, modifier: Modifier = Modifier) {
+    val p = P.current
+    val offer by c.syncOffer.collectAsState()
+    var shown by remember { mutableStateOf("") }
+    offer?.let { shown = it }
+    AnimatedVisibility(offer != null, modifier, enter = fadeIn(tween(T.mid, easing = T.eOut)), exit = fadeOut(tween(T.mid, easing = T.eIn))) {
+        Column(Modifier.fillMaxWidth().background(p.cell).padding(horizontal = T.gutter, vertical = T.gapS)) {
+            Txt(L.syncOffer(shown), T.fBody, p.ink)
+            Row(Modifier.padding(top = T.gapS), horizontalArrangement = Arrangement.spacedBy(T.gapS)) {
+                Btn(L.syncYes, Modifier.weight(1f), kind = BtnKind.TINT) { c.answerSyncOffer(true) }
+                Btn(L.syncNo, Modifier.weight(1f)) { c.answerSyncOffer(false) }
             }
         }
     }
