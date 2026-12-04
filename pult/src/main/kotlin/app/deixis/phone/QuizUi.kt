@@ -80,6 +80,7 @@ private fun QuizOpen(c: Controller, ui: Ui) {
         Group {
             val soloOk = file.questions.all { QuizTypes.isChoice(it.type) }
             Cell(L.quizSolo, if (soloOk) null else L.quizSoloLimit, "play", onClick = if (soloOk) ({ pending = null; c.quiz.start(file) }) else null)
+            if (c.can(RoleFeature.QUIZ_HOST)) {
             Sep()
             Cell(L.quizLive, if (c.canHostQuiz()) L.quizLiveSub else L.quizNoScreen, "phone", onClick = if (c.canHostQuiz()) ({
                 liveError = null
@@ -91,6 +92,7 @@ private fun QuizOpen(c: Controller, ui: Ui) {
                     }
                 }
             }) else null)
+            }
         }
         liveError?.let { Note(it) }
         return

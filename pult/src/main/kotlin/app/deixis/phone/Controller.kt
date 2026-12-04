@@ -301,6 +301,7 @@ class Controller(val platform: Platform) {
 
     /** Ученик (версия Education) — только пользователь: показ, чтение, игры; управление экранами, данными и уроками — у учителя. */
     val isTeacher: Boolean get() = settings.value.role == UserRole.TEACHER
+    fun can(f: RoleFeature): Boolean = RoleAccess.can(settings.value.role, f)
 
     fun setSettings(change: (AppSettings) -> AppSettings) {
         val before = settings.value.logo to settings.value.logoImage

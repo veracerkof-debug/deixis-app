@@ -102,7 +102,7 @@ fun ConnectSheet(c: Controller, ui: Ui) {
 fun OutputCell(c: Controller, o: OutputView) {
     val ui = LocalUi.current
     // Экран Deixis в сети: касание открывает его обновления.
-    val open = if (o.state == OutState.ONLINE && (o.target.kind == Target.Kind.NETWORK || o.target.kind == Target.Kind.MANUAL || o.target.kind == Target.Kind.LOCAL)) ({ ui.push(L.screenNamed(c.nameOf(o.target, o.info))) { ScreenUpdateSheet(c, o.target) } }) else null
+    val open = if (c.can(RoleFeature.SCREEN_MANAGE) && o.state == OutState.ONLINE && (o.target.kind == Target.Kind.NETWORK || o.target.kind == Target.Kind.MANUAL || o.target.kind == Target.Kind.LOCAL)) ({ ui.push(L.screenNamed(c.nameOf(o.target, o.info))) { ScreenUpdateSheet(c, o.target) } }) else null
     // Имя — то, что сообщил сам экран, а не адрес, по которому его подключили.
     Cell(c.nameOf(o.target, o.info), "${o.target.via} · ${o.state.text}" + (o.info?.appVersion?.let { " · $it" } ?: ""), c.iconOf(o.target), chevron = null, onClick = open) {
         when (o.state) {
@@ -422,7 +422,7 @@ private fun SettingsDataPage(c: Controller) {
             c.restoreDemo(); ui.closeAll(); ui.toast(L.demoOnMain)
         })
     }
-    BackupsSection(c, LocalUi.current)
+    if (c.can(RoleFeature.BACKUPS)) BackupsSection(c, LocalUi.current)
 }
 
 /** Помощь: обновления, диагностика, отзыв, версия. */
@@ -433,8 +433,10 @@ private fun SettingsHelpPage(c: Controller) {
     val ui = LocalUi.current
     @Suppress("UNUSED_VARIABLE") val book by c.profiles.collectAsState()
     UpdatesSection()
-    GHead(L.diagnostics)
-    Group { Cell(L.diagnostics, L.diagnosticsSub, kind = "info", onClick = { ui.push(L.diagnostics) { DiagnosticsSheet(c, ui) } }) }
+    if (c.can(RoleFeature.DIAGNOSTICS)) {
+        GHead(L.diagnostics)
+        Group { Cell(L.diagnostics, L.diagnosticsSub, kind = "info", onClick = { ui.push(L.diagnostics) { DiagnosticsSheet(c, ui) } }) }
+    }
     GHead(L.feedback)
     Group {
         Cell(L.reportProblem, L.reportProblemSub, onClick = { ui.sheet(L.reportProblem) { ReportSheet(c, ui, false) } })

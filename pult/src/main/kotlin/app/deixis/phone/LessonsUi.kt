@@ -46,13 +46,13 @@ fun LessonsScreen(c: Controller, ui: Ui) {
     fun newLesson(file: QuizFile) { val id = c.lessons.create(file); ui.sheet(L.lessonEdit) { LessonEditor(c, ui, id) } }
     Column(Modifier.fillMaxSize()) {
         Header(L.tabLessons) {
-            if (c.isTeacher) IconBtn("plus", L.lessonNew) { newLesson(blankLesson(L.lessonUntitled)) }
+            if (c.can(RoleFeature.LESSON_EDIT)) IconBtn("plus", L.lessonNew) { newLesson(blankLesson(L.lessonUntitled)) }
             IconBtn("gear", L.settings) { ui.sheet(L.settings, big = c.platform.features.desktop) { SettingsSheet(c) } }
         }
         Column(wideCol.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = T.gutter)) {
             BooksSection(c, ui)
             // Ученик читает книги и участвует в играх по QR; свои уроки и загрузка файлов — у учителя.
-            if (!c.isTeacher) return@Column
+            if (!c.can(RoleFeature.LESSON_EDIT)) return@Column
             GHead(L.myLessons)
             if (list.isEmpty()) Note(L.lessonsEmpty, Modifier.padding(bottom = T.gap))
             else {
