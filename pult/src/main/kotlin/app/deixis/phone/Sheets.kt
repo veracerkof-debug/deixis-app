@@ -282,8 +282,10 @@ private fun SettingsShowPage(c: Controller) {
             }
         }
     }
-    c.platform.access?.let { ac -> AccessBlock(ac, ui) }
-    EcosystemBlock(c, ui)
+    if (c.isTeacher) {
+        c.platform.access?.let { ac -> AccessBlock(ac, ui) }
+        EcosystemBlock(c, ui)
+    }
     // Приём AirPlay — только на компьютере; раньше включался лишь в меню значка, и найти его было нечем.
     c.platform.airPlay?.let { ap ->
         var on by remember { mutableStateOf(ap.enabled()) }
@@ -367,11 +369,23 @@ private fun SettingsProfilePage(c: Controller) {
     Group {
         Cell(book.current.name, L.profilesSub(book.list.size), book.current.kind.icon, onClick = { ui.push(L.profiles) { ProfilesSheet(c, ui) } })
     }
-    GHead(L.sections)
-    Group {
-        SwitchRow(L.church, st.church, L.churchSub) { v -> c.setSettings { it.copy(church = v) } }
-        Sep(T.gutter)
-        SwitchRow(L.education, st.education, L.educationSub) { v -> c.setSettings { it.copy(education = v); } ; if (!v) { c.book.close() } }
+    val ed = c.platform.edition
+    // В Deixis нет учебника, в Education нет церковного раздела: лишнего переключателя нет вовсе.
+    if (ed.church || (ed.textbook && ed != Edition.EDUCATION)) {
+        GHead(L.sections)
+        Group {
+            if (ed.church) SwitchRow(L.church, st.church, L.churchSub) { v -> c.setSettings { it.copy(church = v) } }
+            if (ed.church && ed.textbook && ed != Edition.EDUCATION) Sep(T.gutter)
+            if (ed.textbook && ed != Edition.EDUCATION) SwitchRow(L.education, st.education, L.educationSub) { v -> c.setSettings { it.copy(education = v); } ; if (!v) { c.book.close() } }
+        }
+    }
+    if (ed.roles) {
+        GHead(L.roleTitle)
+        Group {
+            Cell(L.roleTeacher, L.roleTeacherSub, if (st.role == UserRole.TEACHER) "check" else null, chevron = null, onClick = { c.setSettings { it.copy(role = UserRole.TEACHER) } })
+            Sep(T.gutter)
+            Cell(L.roleStudent, L.roleStudentSub, if (st.role == UserRole.STUDENT) "check" else null, chevron = null, onClick = { c.setSettings { it.copy(role = UserRole.STUDENT) } })
+        }
     }
 }
 

@@ -76,7 +76,13 @@ val writeVersion by tasks.registering {
     val v = System.getenv("DEIXIS_VERSION")?.removePrefix("v") ?: "0.1.0"
     inputs.property("version", v)
     outputs.dir(versionResource)
-    doLast { versionResource.get().file("deixis-version.txt").asFile.apply { parentFile.mkdirs(); writeText(v) } }
+    // Версия программы (standard / education / dev) вшивается так же: DEIXIS_EDITION при сборке.
+    val ed = System.getenv("DEIXIS_EDITION")?.lowercase() ?: "standard"
+    inputs.property("edition", ed)
+    doLast {
+        versionResource.get().file("deixis-version.txt").asFile.apply { parentFile.mkdirs(); writeText(v) }
+        versionResource.get().file("deixis-edition.txt").asFile.writeText(ed)
+    }
 }
 sourceSets.main { resources.srcDir(writeVersion) }
 // Пульт — тот же, что на телефоне (pult/): на компьютере к нему добавляется своя платформа (app.deixis.phone в desktop).

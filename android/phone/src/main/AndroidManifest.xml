@@ -24,7 +24,7 @@
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:banner="@drawable/banner"
         android:icon="@drawable/ic_launcher"
-        android:label="Deixis"
+        android:label="${appLabel}"
         android:supportsRtl="true"
         android:theme="@style/Theme.Deixis"
         android:usesCleartextTraffic="true">
@@ -81,7 +81,7 @@
             <!-- Отчёт диагностики файлом: «Поделиться» в Telegram, почту, на диск. -->
         <provider
             android:name="androidx.core.content.FileProvider"
-            android:authorities="app.deixis.phone.files"
+            android:authorities="${applicationId}.files"
             android:exported="false"
             android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/shared_files" />

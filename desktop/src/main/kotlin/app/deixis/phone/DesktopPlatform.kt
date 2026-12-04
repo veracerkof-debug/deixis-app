@@ -31,6 +31,7 @@ class DesktopPlatform(
     override val firewall: FirewallControl? = null,
     override val access: AccessControl? = null,
 ) : Platform {
+    override val edition: Edition = Edition.of(DesktopPlatform::class.java.getResourceAsStream("/deixis-edition.txt")?.use { it.readBytes().decodeToString().trim() })
     override val filesDir: File = File(dataDir, "pult").apply { mkdirs() }
     override val cacheDir: File = File(dataDir, "pult-cache").apply { mkdirs() }
     override val deviceName: String = runCatching { java.net.InetAddress.getLocalHost().hostName }.getOrNull()?.takeIf { it.isNotBlank() } ?: "Deixis"

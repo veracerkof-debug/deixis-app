@@ -23,6 +23,8 @@ interface Platform {
     val features: Features
     /** Переключатель приёма AirPlay; null — на этом устройстве его нет (телефон). */
     val airPlay: AirPlayControl? get() = null
+    /** Какая это версия программы (сборка). */
+    val edition: Edition get() = Edition.STANDARD
     /** Доступ к экрану этого устройства; null — у устройства нет своего экрана. */
     val access: AccessControl? get() = null
     /** Брандмауэр Windows; null — не Windows. */

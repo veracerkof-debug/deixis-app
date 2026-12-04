@@ -33,6 +33,7 @@ import java.io.InputStream
 
 /** Пульт на телефоне: файлы через систему документов Android, перевод презентаций своим движком, DLNA. */
 class AndroidPlatform(private val app: Application) : Platform {
+    override val edition: Edition = Edition.of(BuildConfig.EDITION)
     override val filesDir: File get() = app.filesDir
     override val cacheDir: File get() = app.cacheDir
     override val deviceName: String = Settings.Global.getString(app.contentResolver, Settings.Global.DEVICE_NAME) ?: Build.MODEL
@@ -209,7 +210,7 @@ class AndroidPlatform(private val app: Application) : Platform {
     override fun shareFile(subject: String, name: String, text: String) {
         val dir = File(app.cacheDir, "share").apply { mkdirs() }
         val f = File(dir, name).apply { writeText(text) }
-        val uri = androidx.core.content.FileProvider.getUriForFile(app, "app.deixis.phone.files", f)
+        val uri = androidx.core.content.FileProvider.getUriForFile(app, app.packageName + ".files", f)
         val send = Intent(Intent.ACTION_SEND).setType("text/plain")
             .putExtra(Intent.EXTRA_SUBJECT, subject)
             .putExtra(Intent.EXTRA_STREAM, uri)

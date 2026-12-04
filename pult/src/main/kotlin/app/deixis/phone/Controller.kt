@@ -274,9 +274,22 @@ class Controller(val platform: Platform) {
             deviceUid = it.deviceUid.ifEmpty { "dx-" + Store.newId() + Store.newId() })
     }
 
+    /** Версия программы определяет, какие разделы вообще бывают: Deixis — без учебника, Education — без церковного раздела. */
+    fun forEdition(s: AppSettings): AppSettings {
+        val e = platform.edition
+        return s.copy(
+            education = if (!e.textbook) false else if (e == Edition.EDUCATION) true else s.education,
+            church = if (!e.church) false else s.church,
+            role = if (e.roles) s.role else UserRole.TEACHER,
+        )
+    }
+
+    /** Ученик (версия Education) — только пользователь: показ, чтение, игры; управление экранами, данными и уроками — у учителя. */
+    val isTeacher: Boolean get() = settings.value.role == UserRole.TEACHER
+
     fun setSettings(change: (AppSettings) -> AppSettings) {
         val before = settings.value.logo to settings.value.logoImage
-        edit { it.copy(settings = change(it.settings)) }
+        edit { it.copy(settings = forEdition(change(it.settings))) }
         // Язык пульта меняется сразу: корень интерфейса пересоздаётся по I18n.flow.
         I18n.apply(data.value.settings.lang)
         // Другой вид «Логотипа» или своя картинка видны сразу, если логотип сейчас в зале.
@@ -435,6 +448,7 @@ class Controller(val platform: Platform) {
         if (store.skippedNewer > 0) scope.launch { messages.emit(L.libNewer(store.skippedNewer)) }
         // Ежедневная резервная копия при запуске.
         scope.launch(Dispatchers.IO) { runCatching { backups.daily(store.data) } }
+        edit { it.copy(settings = forEdition(it.settings)) }
         seedDemo()
         convertOldDocuments()
         // Прежние настройки (до библиотеки) переносятся один раз.
