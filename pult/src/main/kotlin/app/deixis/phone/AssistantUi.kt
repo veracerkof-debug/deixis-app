@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.getValue
@@ -80,6 +81,18 @@ class AssistantSettings(private val prefs: Prefs, private val platform: Platform
 
 private class Line(val mine: Boolean, val text: String)
 
+/** История разговора на этом устройстве (по виду правки), последние [HISTORY_LINES] строк. Не входит в копии и синхронизацию. */
+private const val HISTORY_LINES = 40
+private fun historyKey(kind: String) = "chat.$kind"
+private fun loadHistory(prefs: Prefs, kind: String): List<Line> =
+    (prefs.getString(historyKey(kind), "") ?: "").split('\u0002').filter { it.length > 1 }
+        .map { Line(it[0] == '1', it.drop(1).replace('\u0001', '\n')) }
+private fun saveHistory(prefs: Prefs, kind: String, chat: List<Line>) = prefs.edit {
+    putString(historyKey(kind), chat.takeLast(HISTORY_LINES).joinToString("\u0002") { (if (it.mine) "1" else "0") + it.text.replace('\n', '\u0001').replace('\u0002', ' ') })
+}
+/** «Стереть ключ и историю»: всё, что помощник хранит на этом устройстве. */
+fun eraseAssistant(prefs: Prefs) = prefs.edit { prefs.all().keys.filter { it == "key" || it.startsWith("chat.") }.forEach { remove(it) } }
+
 /**
  * Помощник для живого фона: чат, предложения «было → стало» и журнал. Правит сцену фона этой темы теми же операциями, что и редактор слоёв.
  * Ничего не меняется без «Принять» (кроме включённого вручную автоподтверждения; удаление и замена всей сцены подтверждаются всегда).
@@ -143,7 +156,11 @@ fun SetlistAssistantSheet(c: Controller, ui: Ui, set: Setlist) {
 private fun <S : Any> AssistantPanel(c: Controller, ui: Ui, engine: ProposalEngine<S>, target: OpTarget<S>, system: String, onPublish: (S) -> Unit) {
     val settings = remember { AssistantSettings(c.platform.prefs("assistant"), c.platform) }
     val scope = rememberCoroutineScope()
-    val chat = remember { mutableStateListOf<Line>() }
+    val histPrefs = remember { c.platform.prefs("assistant") }
+    val histKind = remember { target::class.simpleName ?: "x" }
+    val chat = remember { mutableStateListOf<Line>().also { it.addAll(loadHistory(histPrefs, histKind)) } }
+    // Разговор сохраняется после каждой реплики.
+    LaunchedEffect(chat.size) { saveHistory(histPrefs, histKind, chat) }
     var tick by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     var input by remember { mutableStateOf("") }
@@ -184,6 +201,7 @@ private fun <S : Any> AssistantPanel(c: Controller, ui: Ui, engine: ProposalEngi
     }
 
     GHead(L.assistantChat)
+    if (chat.isNotEmpty()) Pill(L.assistantClearChat) { chat.clear() }
     for (l in chat) Txt((if (l.mine) "› " else "") + l.text, T.fBody, if (l.mine) P.current.l2 else P.current.ink, modifier = Modifier.padding(vertical = 4.dp))
 
     // Предложения: что изменится, и три ответа.
@@ -276,4 +294,6 @@ fun SettingsAssistantPage(c: Controller) {
     val ui = LocalUi.current
     val saved = L.saved
     AssistantConnectionFields(settings) { ui.toast(saved) }
+    Btn(L.assistantEraseAll, Modifier.fillMaxWidth()) { eraseAssistant(c.platform.prefs("assistant")); settings.key = ""; ui.toast(L.assistantErased) }
+    Note(L.assistantEraseNote)
 }
