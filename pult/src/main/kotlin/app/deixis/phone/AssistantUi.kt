@@ -14,6 +14,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -154,6 +162,14 @@ private fun <S : Any> AssistantPanel(c: Controller, ui: Ui, engine: ProposalEngi
     engine.readOnly = settings.readOnly
 
     Note(L.assistantPrivacy, Modifier.padding(bottom = T.gap))
+    if (settings.ready) app.deixis.core.ai.Brands.of(settings.model, settings.url).let { b ->
+        Row(Modifier.padding(bottom = T.gapS), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(T.gapS)) {
+            Box(Modifier.size(T.brandDot).clip(RoundedCornerShape(T.rPill)).background(Color(0xFF000000 or b.rgb.toLong())), contentAlignment = Alignment.Center) {
+                Txt(b.letter.toString(), T.fSub, Color.White, FontWeight.Bold)
+            }
+            Txt(L.assistantAnswers(b.name), T.fSub, P.current.l2)
+        }
+    }
     Cell(L.assistantConnection, if (settings.ready) settings.model else L.assistantNotSet, open = settingsOpen, chevron = if (settingsOpen) "up" else "chev", onClick = { settingsOpen = !settingsOpen })
     if (settingsOpen) AssistantConnectionFields(settings) { settingsOpen = false }
 

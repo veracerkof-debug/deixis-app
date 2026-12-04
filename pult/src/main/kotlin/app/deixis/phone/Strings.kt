@@ -1011,6 +1011,7 @@ object L {
     val assistantRequestCopied: String get() = t("Запрос скопирован", "So‘rov nusxalandi", "Request copied")
     val assistantPasteHint: String get() = t("Ответ нейросети", "Neyrotarmoq javobi", "The AI’s answer")
     val assistantParse: String get() = t("Разобрать ответ", "Javobni tahlil qilish", "Read the answer")
+    fun assistantAnswers(n: String) = t("Отвечает: $n", "Javob beradi: $n", "Answering: $n")
     val assistantSend: String get() = t("Отправить", "Yuborish", "Send")
     val assistantBusy: String get() = t("Думает…", "O'ylayapti…", "Thinking…")
     val assistantPressSave: String get() = t("Сначала сохраните подключение: тогда текст запроса уйдёт провайдеру", "Avval ulanishni saqlang: shunda so'rov matni provayderga ketadi", "Save the connection first: then the request text goes to the provider")
