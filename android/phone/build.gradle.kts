@@ -10,17 +10,17 @@ val deixisVersion = System.getenv("DEIXIS_VERSION")?.removePrefix("v") ?: "0.1.0
 val deixisVersionCode = deixisVersion.split('.', '-').take(3).map { it.toIntOrNull() ?: 0 }
     .let { (it.getOrElse(0) { 0 } * 10_000 + it.getOrElse(1) { 0 } * 100 + it.getOrElse(2) { 0 }).coerceAtLeast(1) }
 
-// Версия программы: standard (Deixis), education (Deixis Education), dev (Deixis Dev). Задаётся сборкой (DEIXIS_EDITION).
-val deixisEdition = System.getenv("DEIXIS_EDITION")?.lowercase()?.takeIf { it in setOf("standard", "education", "dev") } ?: "standard"
+// Версия программы: standard (Deixis), teacher (Deixis Teacher), student (Deixis Student), dev (Deixis Dev). Задаётся сборкой (DEIXIS_EDITION).
+val deixisEdition = System.getenv("DEIXIS_EDITION")?.lowercase()?.takeIf { it in setOf("standard", "teacher", "student", "dev") } ?: "standard"
 
 android {
     namespace = "app.deixis.phone"
     compileSdk = 36
     defaultConfig {
         // У каждой версии свой пакет: все три ставятся на одно устройство рядом, данные у каждой свои.
-        applicationId = when (deixisEdition) { "education" -> "app.deixis.edu"; "dev" -> "app.deixis.dev"; else -> "app.deixis.phone" }
+        applicationId = when (deixisEdition) { "teacher" -> "app.deixis.teacher"; "student" -> "app.deixis.student"; "dev" -> "app.deixis.dev"; else -> "app.deixis.phone" }
         buildConfigField("String", "EDITION", "\"$deixisEdition\"")
-        manifestPlaceholders["appLabel"] = when (deixisEdition) { "education" -> "Deixis Education"; "dev" -> "Deixis Dev"; else -> "Deixis" }
+        manifestPlaceholders["appLabel"] = when (deixisEdition) { "teacher" -> "Deixis Teacher"; "student" -> "Deixis Student"; "dev" -> "Deixis Dev"; else -> "Deixis" }
         minSdk = 26
         targetSdk = 35
         versionName = deixisVersion
