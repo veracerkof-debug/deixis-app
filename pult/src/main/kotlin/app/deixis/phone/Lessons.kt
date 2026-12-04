@@ -3,6 +3,7 @@ package app.deixis.phone
 import app.deixis.core.DeixisJson
 import app.deixis.core.quiz.QuizFile
 import app.deixis.core.quiz.QuizOption
+import app.deixis.core.quiz.QuizPair
 import app.deixis.core.quiz.QuizQuestion
 import app.deixis.core.quiz.QuizReport
 import app.deixis.core.quiz.QuizSettings
@@ -93,6 +94,12 @@ fun newQuestion(type: String, file: QuizFile): QuizQuestion {
     return when (type) {
         QuizTypes.TRUE_FALSE -> QuizQuestion(id = id, type = type, text = "", answer = true)
         QuizTypes.MULTIPLE -> QuizQuestion(id = id, type = type, text = "", options = listOf(QuizOption("a", "", true), QuizOption("b", "", true), QuizOption("c", "")))
+        QuizTypes.ORDER -> QuizQuestion(id = id, type = type, text = "", options = listOf(QuizOption("a", ""), QuizOption("b", ""), QuizOption("c", "")))
+        QuizTypes.MATCH -> QuizQuestion(id = id, type = type, text = "", pairs = listOf(QuizPair("p1", "", ""), QuizPair("p2", "", ""), QuizPair("p3", "", "")))
+        QuizTypes.FILL -> QuizQuestion(id = id, type = type, text = "")
+        QuizTypes.INPUT -> QuizQuestion(id = id, type = type, text = "", accepted = listOf(""))
+        QuizTypes.POLL -> QuizQuestion(id = id, type = type, text = "", points = 0, options = listOf(QuizOption("a", ""), QuizOption("b", ""), QuizOption("c", "")))
+        QuizTypes.WORDCLOUD -> QuizQuestion(id = id, type = type, text = "", points = 0, maxWords = 3)
         else -> QuizQuestion(id = id, type = QuizTypes.SINGLE, text = "", options = listOf(QuizOption("a", "", true), QuizOption("b", ""), QuizOption("c", ""), QuizOption("d", "")))
     }
 }

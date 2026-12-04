@@ -42,7 +42,7 @@ object QuizValidator {
 
     private val FILE_KEYS = setOf("format", "version", "title", "language", "description", "settings", "assets", "questions")
     private val SETTINGS_KEYS = setOf("passPercent", "shuffleQuestions", "shuffleOptions", "showExplanations", "defaultTimeLimitSec")
-    private val QUESTION_KEYS = setOf("id", "type", "text", "image", "points", "timeLimitSec", "explanation", "options", "answer", "scoring")
+    private val QUESTION_KEYS = setOf("id", "type", "text", "image", "points", "timeLimitSec", "explanation", "options", "answer", "scoring", "pairs", "accepted", "maxWords")
     private val OPTION_KEYS = setOf("id", "text", "correct", "image")
 
     fun validate(text: String): QuizReport {
@@ -65,6 +65,9 @@ object QuizValidator {
         (root["questions"] as? kotlinx.serialization.json.JsonArray)?.forEachIndexed { i, q ->
             val qo = q as? JsonObject ?: return@forEachIndexed
             unknownKeys(qo, QUESTION_KEYS, "questions[$i]", ::warn)
+            (qo["pairs"] as? kotlinx.serialization.json.JsonArray)?.forEachIndexed { j, o ->
+                (o as? JsonObject)?.let { unknownKeys(it, setOf("id", "left", "right"), "questions[$i].pairs[$j]", ::warn) }
+            }
             (qo["options"] as? kotlinx.serialization.json.JsonArray)?.forEachIndexed { j, o ->
                 (o as? JsonObject)?.let { unknownKeys(it, OPTION_KEYS, "questions[$i].options[$j]", ::warn) }
             }
@@ -120,11 +123,54 @@ object QuizValidator {
                     if (q.answer == null) err("no_answer", "$p.answer", "Для truefalse нужно поле answer: true или false")
                     if (q.options.isNotEmpty()) warn("ignored_options", "$p.options", "У truefalse варианты не нужны, они игнорируются")
                 }
-                in QuizTypes.reserved -> err("unsupported_type", "$p.type", "Тип «${q.type}» задуман, но эта версия его не поддерживает")
+                QuizTypes.POLL -> {
+                    options(q, p, quiz, ::err)
+                    if (q.points != 0 && q.points != 1) warn("points_ignored", "$p.points", "Опрос очков не даёт: points игнорируется")
+                }
+                QuizTypes.ORDER -> {
+                    options(q, p, quiz, ::err)
+                    if (q.scoring != QuizQuestion.SCORING_ALL && q.scoring != QuizQuestion.SCORING_PARTIAL) err("bad_scoring", "$p.scoring", "scoring: \"all\" или \"partial\"")
+                }
+                QuizTypes.MATCH -> {
+                    if (q.pairs.size !in MIN_OPTIONS..MAX_OPTIONS) err("bad_pair_count", "$p.pairs", "Пар от $MIN_OPTIONS до $MAX_OPTIONS, а здесь ${q.pairs.size}")
+                    val ids = HashSet<String>()
+                    q.pairs.forEachIndexed { j, pr ->
+                        val pp = "$p.pairs[$j]"
+                        if (!ID.matches(pr.id)) err("bad_id", "$pp.id", "id пары: латиница, цифры, «_» и «-», до 32 знаков")
+                        else if (!ids.add(pr.id)) err("duplicate_id", "$pp.id", "id «${pr.id}» уже занят другой парой")
+                        if (pr.left.isBlank()) err("empty_text", "$pp.left", "У пары нет левой части")
+                        if (pr.right.isBlank()) err("empty_text", "$pp.right", "У пары нет правой части")
+                        if (pr.left.length > MAX_OPTION_TEXT || pr.right.length > MAX_OPTION_TEXT) err("text_too_long", pp, "Текст пары длиннее $MAX_OPTION_TEXT символов")
+                    }
+                }
+                QuizTypes.FILL -> {
+                    val blanks = QuizText.fillBlanks(q.text)
+                    if (blanks.isEmpty()) err("no_blanks", "$p.text", "В тексте нет пропусков: слово, которое нужно вписать, пишут в двойных скобках {{слово}}")
+                    if (blanks.size > MAX_OPTIONS) err("too_many_blanks", "$p.text", "Пропусков не больше $MAX_OPTIONS")
+                    if (blanks.any { it.isEmpty() }) err("empty_blank", "$p.text", "Пустой пропуск {{}}")
+                }
+                QuizTypes.INPUT -> {
+                    if (q.accepted.isEmpty() || q.accepted.size > 10) err("bad_accepted", "$p.accepted", "Принимаемых ответов от 1 до 10")
+                    if (q.accepted.any { it.isBlank() || it.length > MAX_INPUT }) err("bad_accepted", "$p.accepted", "Ответ пуст или длиннее $MAX_INPUT знаков")
+                }
+                QuizTypes.WORDCLOUD -> if (q.maxWords !in 1..5) err("bad_max_words", "$p.maxWords", "Слов от одного игрока — от 1 до 5")
                 else -> err("unknown_type", "$p.type", "Неизвестный тип «${q.type}». Есть: ${QuizTypes.supported.joinToString()}")
             }
         }
         return QuizReport(if (issues.none { it.level == IssueLevel.ERROR }) quiz else null, issues)
+    }
+
+    /** Варианты без «верных»: порядок (верный порядок — как в файле) и опрос. */
+    private fun options(q: QuizQuestion, p: String, quiz: QuizFile, err: (String, String, String) -> Unit) {
+        if (q.options.size !in MIN_OPTIONS..MAX_OPTIONS) err("bad_option_count", "$p.options", "Вариантов от $MIN_OPTIONS до $MAX_OPTIONS, а здесь ${q.options.size}")
+        val ids = HashSet<String>()
+        q.options.forEachIndexed { j, o ->
+            val op = "$p.options[$j]"
+            if (!ID.matches(o.id)) err("bad_id", "$op.id", "id варианта: латиница, цифры, «_» и «-», до 32 знаков")
+            else if (!ids.add(o.id)) err("duplicate_id", "$op.id", "id «${o.id}» уже занят другим вариантом")
+            if (o.text.isBlank()) err("empty_text", "$op.text", "У варианта нет текста")
+            if (o.text.length > MAX_OPTION_TEXT) err("text_too_long", "$op.text", "Текст варианта длиннее $MAX_OPTION_TEXT символов")
+        }
     }
 
     private fun choice(

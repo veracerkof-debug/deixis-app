@@ -70,7 +70,8 @@ class QuizTest {
 
     @Test
     fun unknownAndReservedTypesAreTold() {
-        assertEquals(listOf("unsupported_type"), codes(withQuestion("""{"id":"q","type":"order","text":"?"}""")))
+        // Порядок теперь поддерживается: без вариантов — ошибка о числе вариантов, а не «тип не поддерживается».
+        assertEquals(listOf("bad_option_count"), codes(withQuestion("""{"id":"q","type":"order","text":"?"}""")))
         assertEquals(listOf("unknown_type"), codes(withQuestion("""{"id":"q","type":"банан","text":"?"}""")))
         assertEquals(listOf("no_answer"), codes(withQuestion("""{"id":"q","type":"truefalse","text":"?"}""")))
     }

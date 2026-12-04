@@ -40,6 +40,14 @@ sealed interface PlayOut {
     data class Question(
         val index: Int, val total: Int, val text: String, val options: List<PlayOption>, val multiple: Boolean,
         val remainingMs: Long, val totalMs: Long, val picked: List<String> = emptyList(),
+        /** Тип вопроса: страница игрока рисует ввод по нему. Для order [options] уже перемешаны, для match — это правые части. */
+        val kind: String = "single",
+        /** match: левые части (id — id пары). */
+        val lefts: List<PlayOption> = emptyList(),
+        /** fill: сколько пропусков; текст пришёл с чертами на их месте. */
+        val blanks: Int = 0,
+        /** wordcloud: сколько слов можно прислать. */
+        val maxWords: Int = 0,
     ) : PlayOut
     @Serializable @SerialName("accepted") data class Accepted(val choices: List<String>) : PlayOut
     @Serializable @SerialName("reveal")
@@ -48,6 +56,11 @@ sealed interface PlayOut {
         val explanation: String,
         /** Вопрос целиком: игрок мог вернуться после обрыва уже на результате и вопроса не видел. */
         val index: Int, val total: Int, val text: String, val options: List<PlayOption>,
+        /** Верный ответ словами (порядок, пары, слова для пропусков, принимаемые ответы); пусто у вопросов с вариантами. */
+        val solution: List<String> = emptyList(),
+        /** false — опрос и облако слов: «верно/неверно» нет, игроку просто спасибо. */
+        val scored: Boolean = true,
+        val kind: String = "single",
     ) : PlayOut
     @Serializable @SerialName("board") data class Board(val top: List<PlayRow>, val me: PlayRow?) : PlayOut
     @Serializable @SerialName("end") data class End(val top: List<PlayRow>, val me: PlayRow?, val players: Int) : PlayOut
@@ -78,6 +91,17 @@ object QuizTexts {
     private fun pick(lang: String, ru: String, uz: String, en: String) = when (lang) { "uz" -> uz; "en" -> en; else -> ru }
     fun trueText(lang: String) = pick(lang, "Верно", "To‘g‘ri", "True")
     fun falseText(lang: String) = pick(lang, "Неверно", "Noto‘g‘ri", "False")
+    /** Подсказка под вопросом на слайде зала: что делать на телефоне. Пусто — подсказка не нужна. */
+    fun hint(lang: String, q: QuizQuestion): String = when (q.type) {
+        QuizTypes.MULTIPLE -> pick(lang, "Можно выбрать несколько", "Bir nechtasini tanlash mumkin", "Pick one or more")
+        QuizTypes.ORDER -> pick(lang, "Расставьте по порядку", "Tartib bilan joylashtiring", "Put in order")
+        QuizTypes.MATCH -> pick(lang, "Соедините: каждой букве — цифру", "Har bir harfga raqam tanlang", "Match each letter with a number")
+        QuizTypes.FILL -> pick(lang, "Впишите слова на телефоне", "So‘zlarni telefonda yozing", "Fill in the blanks on your phone")
+        QuizTypes.INPUT -> pick(lang, "Введите ответ на телефоне", "Javobni telefonda kiriting", "Type your answer on your phone")
+        QuizTypes.POLL -> pick(lang, "Опрос: выберите вариант", "So‘rovnoma: variantni tanlang", "Poll: pick an option")
+        QuizTypes.WORDCLOUD -> pick(lang, "Пришлите до ${q.maxWords} слов", "${q.maxWords} tagacha so‘z yuboring", "Send up to ${q.maxWords} words")
+        else -> ""
+    }
     fun joinHall(lang: String, url: String?, players: Int) =
         pick(lang, "Присоединяйтесь\n", "Qo‘shiling\n", "Join the game\n") + (url?.let { "$it\n" } ?: "") +
             pick(lang, "Игроков: $players", "O‘yinchilar: $players", "Players: $players")
@@ -203,7 +227,7 @@ class QuizHub(
                 val t = link.token
                 if (t == null) link.out.trySend(PlayOut.Error("unknown_token"))
                 else when (g.answer(t, msg.choices.toSet())) {
-                    AnswerResult.ACCEPTED -> link.out.trySend(PlayOut.Accepted(msg.choices))
+                    AnswerResult.ACCEPTED -> { link.out.trySend(PlayOut.Accepted(msg.choices)); liveTally(g) }
                     AnswerResult.NOT_OPEN -> link.out.trySend(PlayOut.Error("not_open"))
                     AnswerResult.BAD_CHOICE -> link.out.trySend(PlayOut.Error("bad_choice"))
                     AnswerResult.UNKNOWN_PLAYER -> link.out.trySend(PlayOut.Error("unknown_token"))
@@ -231,12 +255,28 @@ class QuizHub(
         for ((_, l) in links) if (l.token != null) l.out.trySend(PlayOut.Lobby(g.playerCount))
     }
 
+    private var lastLive = 0L
+
+    /** Опрос и облако слов: зал показывает ответы по мере прихода, но не чаще пяти раз в секунду. */
+    private fun liveTally(g: QuizGame) {
+        val q = g.question ?: return
+        if (q.type != QuizTypes.POLL && q.type != QuizTypes.WORDCLOUD) return
+        val now = clock()
+        if (now - lastLive < LIVE_EVERY_MS) return
+        lastLive = now
+        val lang = g.quiz.language
+        val limit = g.limitMillis
+        show(quizContent(q, g.index, g.total, (limit / 1000).toInt().takeIf { it > 0 }, QuizPhase.QUESTION,
+            trueText = QuizTexts.trueText(lang), falseText = QuizTexts.falseText(lang), tally = g.tally(), lang = lang).copy(running = limit > 0, remainingMs = g.remainingMs() ?: 0))
+    }
+
     private fun questionOpened(g: QuizGame) {
         val q = g.question ?: return
         val limit = g.limitMillis
         val lang = g.quiz.language
+        lastLive = 0
         show(quizContent(q, g.index, g.total, (limit / 1000).toInt().takeIf { it > 0 }, QuizPhase.QUESTION,
-            trueText = QuizTexts.trueText(lang), falseText = QuizTexts.falseText(lang)).copy(running = limit > 0))
+            trueText = QuizTexts.trueText(lang), falseText = QuizTexts.falseText(lang), lang = lang).copy(running = limit > 0))
         for ((_, l) in links) l.token?.let { t -> snapshot(g, t)?.let(l.out::trySend) }
         timer?.cancel()
         if (limit > 0) {
@@ -254,7 +294,7 @@ class QuizHub(
         val q = g.question ?: return false
         val lang = g.quiz.language
         show(quizContent(q, g.index, g.total, (g.limitMillis / 1000).toInt().takeIf { it > 0 }, QuizPhase.REVEAL,
-            trueText = QuizTexts.trueText(lang), falseText = QuizTexts.falseText(lang)))
+            trueText = QuizTexts.trueText(lang), falseText = QuizTexts.falseText(lang), tally = g.tally(), lang = lang))
         for ((_, l) in links) l.token?.let { t -> snapshot(g, t)?.let(l.out::trySend) }
         return true
     }
@@ -275,21 +315,42 @@ class QuizHub(
     private fun snapshot(g: QuizGame, token: String): PlayOut? = when (g.phase) {
         GamePhase.LOBBY -> PlayOut.Lobby(g.playerCount)
         GamePhase.QUESTION -> g.question?.let { q ->
-            PlayOut.Question(g.index, g.total, q.text, playOptions(q, g.quiz.language), q.type == QuizTypes.MULTIPLE, g.remainingMs() ?: 0, g.limitMillis, g.answerOf(token).toList())
+            PlayOut.Question(g.index, g.total, if (q.type == QuizTypes.FILL) QuizText.fillMasked(q.text) else q.text, playOptions(q, g.quiz.language), q.type == QuizTypes.MULTIPLE,
+                g.remainingMs() ?: 0, g.limitMillis, g.answerOf(token).toList(), q.type, playLefts(q), if (q.type == QuizTypes.FILL) QuizText.fillBlanks(q.text).size else 0,
+                if (q.type == QuizTypes.WORDCLOUD) q.maxWords.coerceIn(1, 5) else 0)
         }
         GamePhase.REVEAL -> g.question?.let { q ->
             val r = g.resultOf(token)
             PlayOut.Reveal(g.correctChoices().toList(), g.answerOf(token).toList(), r?.correct ?: false, r?.earned ?: 0, r?.score ?: 0, r?.rank ?: 0,
-                if (g.quiz.settings.showExplanations) q.explanation else "", g.index, g.total, q.text, playOptions(q, g.quiz.language))
+                if (g.quiz.settings.showExplanations) q.explanation else "", g.index, g.total, if (q.type == QuizTypes.FILL) QuizText.fillMasked(q.text) else q.text,
+                playOptions(q, g.quiz.language), solutionOf(q), QuizTypes.isScored(q.type), q.type)
         }
         GamePhase.FINISHED -> PlayOut.End(g.standings(5).map(::row), me(g, token), g.playerCount)
     }
 
-    private fun playOptions(q: QuizQuestion, lang: String): List<PlayOption> =
-        if (q.type == QuizTypes.TRUE_FALSE) listOf(PlayOption(QuizTypes.CHOICE_TRUE, QuizTexts.trueText(lang), "A"), PlayOption(QuizTypes.CHOICE_FALSE, QuizTexts.falseText(lang), "B"))
-        else q.options.mapIndexed { i, o -> PlayOption(o.id, o.text, quizMark(i)) }
+    /** Что рисовать вариантами на телефоне: у order — перемешанные пункты (так же, как в зале), у match — правые части. */
+    private fun playOptions(q: QuizQuestion, lang: String): List<PlayOption> = when (q.type) {
+        QuizTypes.TRUE_FALSE -> listOf(PlayOption(QuizTypes.CHOICE_TRUE, QuizTexts.trueText(lang), "A"), PlayOption(QuizTypes.CHOICE_FALSE, QuizTexts.falseText(lang), "B"))
+        QuizTypes.ORDER -> QuizText.stableShuffle(q.options, q.id).mapIndexed { i, o -> PlayOption(o.id, o.text, quizMark(i)) }
+        QuizTypes.MATCH -> QuizText.stableShuffle(q.pairs, q.id).mapIndexed { i, p -> PlayOption(p.id, p.right, "${i + 1}") }
+        QuizTypes.FILL, QuizTypes.INPUT, QuizTypes.WORDCLOUD -> emptyList()
+        else -> q.options.mapIndexed { i, o -> PlayOption(o.id, o.text, quizMark(i)) }
+    }
+
+    private fun playLefts(q: QuizQuestion): List<PlayOption> =
+        if (q.type == QuizTypes.MATCH) q.pairs.mapIndexed { i, p -> PlayOption(p.id, p.left, quizMark(i)) } else emptyList()
+
+    /** Верный ответ словами для результата на телефоне. */
+    private fun solutionOf(q: QuizQuestion): List<String> = when (q.type) {
+        QuizTypes.ORDER -> q.options.map { it.text }
+        QuizTypes.MATCH -> q.pairs.map { "${it.left} → ${it.right}" }
+        QuizTypes.FILL -> QuizText.fillBlanks(q.text).map { it.joinToString(" / ") }
+        QuizTypes.INPUT -> q.accepted
+        else -> emptyList()
+    }
 
     private companion object {
         const val CAPACITY = 32
+        const val LIVE_EVERY_MS = 200L
     }
 }

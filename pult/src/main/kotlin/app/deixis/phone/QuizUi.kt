@@ -78,7 +78,8 @@ private fun QuizOpen(c: Controller, ui: Ui) {
     pending?.let { (file, json) ->
         GHead(file.title)
         Group {
-            Cell(L.quizSolo, null, "play", onClick = { pending = null; c.quiz.start(file) })
+            val soloOk = file.questions.all { QuizTypes.isChoice(it.type) }
+            Cell(L.quizSolo, if (soloOk) null else L.quizSoloLimit, "play", onClick = if (soloOk) ({ pending = null; c.quiz.start(file) }) else null)
             Sep()
             Cell(L.quizLive, if (c.canHostQuiz()) L.quizLiveSub else L.quizNoScreen, "phone", onClick = if (c.canHostQuiz()) ({
                 liveError = null
@@ -290,9 +291,34 @@ private fun QuizHostTime(st: app.deixis.core.quiz.QuizHostState, fetchedAt: Long
 @Composable
 private fun QuizCounts(q: QuizQuestion, st: app.deixis.core.quiz.QuizHostState, showRight: Boolean = false) {
     val p = P.current
+    // Типы без вариантов: ведущему — верный ответ словами (после закрытия приёма) или слова облака по мере прихода.
+    val solution: List<String> = when (q.type) {
+        QuizTypes.ORDER -> q.options.map { it.text }
+        QuizTypes.MATCH -> q.pairs.map { "${it.left} → ${it.right}" }
+        QuizTypes.FILL -> app.deixis.core.quiz.QuizText.fillBlanks(q.text).map { it.joinToString(" / ") }
+        QuizTypes.INPUT -> q.accepted
+        else -> emptyList()
+    }
+    if (q.type == QuizTypes.WORDCLOUD) {
+        val words = st.counts.entries.sortedByDescending { it.value }.take(8)
+        if (words.isEmpty()) return
+        val max = words.first().value.coerceAtLeast(1)
+        Group {
+            words.forEachIndexed { i, (w, n) ->
+                if (i > 0) Sep()
+                Cell(w, null, null, chevron = null) { Txt("$n", T.fSub, p.l2, FontWeight.SemiBold) }
+                Box(Modifier.fillMaxWidth(n.toFloat() / max).height(T.seekTrack).background(p.tint))
+            }
+        }
+        return
+    }
+    if (solution.isNotEmpty()) {
+        if (showRight) Group { solution.forEachIndexed { i, x -> if (i > 0) Sep(); Cell("${i + 1}   $x", null, null, chevron = null, mark = p.ok) } }
+        return
+    }
     val opts = if (q.type == QuizTypes.TRUE_FALSE) listOf(QuizTypes.CHOICE_TRUE to L.quizTrue, QuizTypes.CHOICE_FALSE to L.quizFalse)
     else q.options.map { it.id to it.text }
-    val right = if (showRight) app.deixis.core.quiz.grade(q, emptySet()).correctChoices else emptySet()
+    val right = if (showRight && q.type != QuizTypes.POLL) app.deixis.core.quiz.grade(q, emptySet()).correctChoices else emptySet()
     val max = (st.counts.values.maxOrNull() ?: 0).coerceAtLeast(1)
     Group {
         opts.forEachIndexed { i, (id, text) ->

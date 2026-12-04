@@ -53,6 +53,28 @@ class LessonStoreTest {
     }
 
     @Test
+    fun theAllTypesExampleIsValid() {
+        val r = QuizValidator.validate(File("../docs/quiz/example-all-types.deixis-quiz.json").readText())
+        assertTrue(r.ok, r.errors.joinToString { "${it.code} ${it.path}" })
+        assertEquals(9, r.quiz!!.questions.map { it.type }.toSet().size)
+    }
+
+    @Test
+    fun everyNewQuestionTypeBecomesValidOnceItsFieldsAreFilled() {
+        val f = blankLesson("x")
+        for (t in QuizTypes.supported) {
+            val q = newQuestion(t, f).copy(text = if (t == QuizTypes.FILL) "Слово {{да}}" else "Вопрос")
+            val filled = q.copy(
+                options = q.options.mapIndexed { i, o -> o.copy(text = "в${i + 1}") },
+                pairs = q.pairs.mapIndexed { i, p -> p.copy(left = "л$i", right = "п$i") },
+                accepted = q.accepted.map { "ответ" },
+            )
+            val r = QuizValidator.validate(DeixisJson.encodeToString(QuizFile.serializer(), f.copy(questions = listOf(filled))))
+            assertTrue(r.ok, "$t: " + r.errors.joinToString { "${it.code} ${it.path}" })
+        }
+    }
+
+    @Test
     fun aNewBlankLessonAsksForTextButEveryTypeOfNewQuestionHasValidShape() {
         val f = blankLesson("x")
         for (t in listOf(QuizTypes.SINGLE, QuizTypes.MULTIPLE, QuizTypes.TRUE_FALSE)) {

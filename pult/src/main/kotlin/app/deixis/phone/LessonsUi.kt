@@ -23,6 +23,7 @@ import app.deixis.core.quiz.QuizFile
 import app.deixis.core.quiz.QuizIssue
 import app.deixis.core.quiz.QuizOption
 import app.deixis.core.quiz.QuizQuestion
+import app.deixis.core.quiz.QuizText
 import app.deixis.core.quiz.QuizTypes
 import app.deixis.core.quiz.QuizValidator
 import kotlinx.coroutines.Dispatchers
@@ -30,6 +31,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private val wideCol = Modifier.widthIn(max = 900.dp)
+
+/** Все типы вопросов в порядке меню: сначала выбор, потом ответы своими словами, потом опросы. */
+private val ALL_TYPES = listOf(QuizTypes.SINGLE, QuizTypes.MULTIPLE, QuizTypes.TRUE_FALSE, QuizTypes.ORDER, QuizTypes.MATCH, QuizTypes.FILL, QuizTypes.INPUT, QuizTypes.POLL, QuizTypes.WORDCLOUD)
 
 /** Вкладка «Уроки»: свои уроки (викторины и задания для зала), новый, из файла, пример. */
 @Composable
@@ -115,7 +119,8 @@ fun LessonMenu(c: Controller, ui: Ui, m: LessonStore.Meta) {
             }
         }) else null)
         Sep(T.gutter)
-        Cell(L.lessonPlaySolo, null, "play", onClick = if (canPlay) ({ c.quiz.start(file!!); ui.closeAll(); ui.sheet(L.quizTitle) { QuizSheet(c, ui) } }) else null)
+        val soloOk = file?.questions?.all { QuizTypes.isChoice(it.type) } == true
+        Cell(L.lessonPlaySolo, if (soloOk || file == null) null else L.quizSoloLimit, "play", onClick = if (canPlay && soloOk) ({ c.quiz.start(file!!); ui.closeAll(); ui.sheet(L.quizTitle) { QuizSheet(c, ui) } }) else null)
         Sep(T.gutter)
         Cell(L.lessonEdit, null, "edit", onClick = { ui.push(L.lessonEdit) { LessonEditor(c, ui, m.id) } })
     }
@@ -162,13 +167,14 @@ fun LessonEditor(c: Controller, ui: Ui, id: String) {
         }
     }
     GHead(L.edAddQuestion)
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(T.gapS)) {
-        for (type in listOf(QuizTypes.SINGLE, QuizTypes.MULTIPLE, QuizTypes.TRUE_FALSE)) {
-            Pill(L.edTypeName(type), "plus", tint = false) {
+    Group {
+        ALL_TYPES.forEachIndexed { i, type ->
+            if (i > 0) Sep(T.gutter)
+            Cell(L.edTypeName(type), null, "plus", chevron = null, onClick = {
                 val q = newQuestion(type, file)
                 draft.edit { it.copy(questions = it.questions + q) }
                 ui.push(L.edQuestionN + " ${file.questions.size + 1}") { QuestionEditor(c, ui, id, q.id) }
-            }
+            })
         }
     }
     GHead(L.edSettings)
@@ -205,62 +211,44 @@ fun QuestionEditor(c: Controller, ui: Ui, lessonId: String, qid: String) {
     Field(q.text, L.edQText, single = false, minHeight = T.btn * 2) { v -> edit { it.copy(text = v) } }
 
     GHead(L.edType)
-    val types = listOf(QuizTypes.SINGLE, QuizTypes.MULTIPLE, QuizTypes.TRUE_FALSE)
-    Seg(types.map { L.edTypeName(it) }, types.indexOf(q.type).coerceAtLeast(0), Modifier.fillMaxWidth(), scroll = true) { i ->
-        val to = types[i]
-        if (to != q.type) edit { old ->
-            when (to) {
-                QuizTypes.TRUE_FALSE -> old.copy(type = to, options = emptyList(), answer = old.answer ?: true)
-                else -> {
-                    val opts = old.options.ifEmpty { newQuestion(to, file).options }
-                    // Один ответ: оставляем один верный, чтобы файл не нарушал правило.
-                    val fixed = if (to == QuizTypes.SINGLE) { var seen = false; opts.map { o -> if (o.correct && !seen) { seen = true; o } else o.copy(correct = false) }.let { l -> if (l.none { it.correct }) l.mapIndexed { n, o -> if (n == 0) o.copy(correct = true) else o } else l } } else opts
-                    old.copy(type = to, options = fixed, answer = null)
-                }
-            }
+    Group {
+        ALL_TYPES.forEachIndexed { i, to ->
+            if (i > 0) Sep(T.gutter)
+            Cell(L.edTypeName(to), null, kind = if (to == q.type) "check" else null, chevron = null, onClick = { if (to != q.type) edit { old -> convertQuestion(old, to, file) } })
         }
     }
 
-    if (q.type == QuizTypes.TRUE_FALSE) {
-        GHead(L.edCorrect)
-        Seg(listOf(L.quizTrue, L.quizFalse), if (q.answer == false) 1 else 0, Modifier.fillMaxWidth()) { i -> edit { it.copy(answer = i == 0) } }
-    } else {
-        GHead(L.edOptions)
-        Group {
-            q.options.forEachIndexed { i, o ->
-                if (i > 0) Sep(T.gutter)
-                androidx.compose.runtime.key(o.id) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = T.gapS, vertical = T.gapXs), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) { Field(o.text, "${L.edOptionHint} ${i + 1}") { v -> edit { it.copy(options = it.options.map { x -> if (x.id == o.id) x.copy(text = v) else x }) } } }
-                        IconBtn("check", L.edCorrect, color = if (o.correct) P.current.ok else P.current.l3) {
-                            edit { old ->
-                                old.copy(options = old.options.map { x ->
-                                    when {
-                                        x.id == o.id -> x.copy(correct = if (old.type == QuizTypes.MULTIPLE) !x.correct else true)
-                                        old.type == QuizTypes.SINGLE -> x.copy(correct = false)
-                                        else -> x
-                                    }
-                                })
-                            }
-                        }
-                        if (q.options.size > QuizValidator.MIN_OPTIONS) IconBtn("trash", L.lessonDelete, color = P.current.red) { edit { old -> old.copy(options = old.options.filter { x -> x.id != o.id }.let { l -> if (old.type == QuizTypes.SINGLE && l.none { it.correct }) l.mapIndexed { n, x -> if (n == 0) x.copy(correct = true) else x } else l }) } }
-                    }
-                }
-            }
+    when (q.type) {
+        QuizTypes.TRUE_FALSE -> {
+            GHead(L.edCorrect)
+            Seg(listOf(L.quizTrue, L.quizFalse), if (q.answer == false) 1 else 0, Modifier.fillMaxWidth()) { i -> edit { it.copy(answer = i == 0) } }
         }
-        if (q.options.size < QuizValidator.MAX_OPTIONS) Btn(L.edAddOption, Modifier.padding(top = T.gapS), icon = "plus") {
-            edit { old -> old.copy(options = old.options + QuizOption(generateSequence(0) { it + 1 }.map { n -> "o${n}" }.first { id -> old.options.none { it.id == id } }, "")) }
+        QuizTypes.ORDER -> OrderForm(q, ::edit)
+        QuizTypes.MATCH -> MatchForm(q, ::edit)
+        QuizTypes.FILL -> {
+            Note(L.edFillNote, Modifier.padding(top = T.gapS))
+            Tag(L.edBlanksN(app.deixis.core.quiz.QuizText.fillBlanks(q.text).size), false)
         }
-        if (q.type == QuizTypes.MULTIPLE) {
-            Group(Modifier.padding(top = T.gap)) {
-                SwitchRow(L.edPartial, q.scoring == QuizQuestion.SCORING_PARTIAL) { v -> edit { it.copy(scoring = if (v) QuizQuestion.SCORING_PARTIAL else QuizQuestion.SCORING_ALL) } }
-            }
+        QuizTypes.INPUT -> AcceptedForm(q, ::edit)
+        QuizTypes.WORDCLOUD -> {
+            GHead(L.edMaxWords)
+            val ns = listOf(1, 2, 3, 4, 5)
+            Seg(ns.map { "$it" }, ns.indexOf(q.maxWords).coerceAtLeast(0), Modifier.fillMaxWidth()) { i -> edit { it.copy(maxWords = ns[i]) } }
         }
+        else -> ChoiceForm(q, ::edit)
     }
 
-    GHead(L.edPoints)
-    val points = listOf(1, 2, 3, 5, 10)
-    Seg(points.map { "$it" }, points.indexOf(q.points).coerceAtLeast(0), Modifier.fillMaxWidth()) { i -> edit { it.copy(points = points[i]) } }
+    if (QuizTypes.isScored(q.type)) {
+        GHead(L.edPoints)
+        val points = listOf(1, 2, 3, 5, 10)
+        Seg(points.map { "$it" }, points.indexOf(q.points).coerceAtLeast(0), Modifier.fillMaxWidth()) { i -> edit { it.copy(points = points[i]) } }
+    }
+    // Частичные очки: у порядка, пар и пропусков — по доле верного.
+    if (q.type == QuizTypes.ORDER || q.type == QuizTypes.MATCH || q.type == QuizTypes.FILL) {
+        Group(Modifier.padding(top = T.gap)) {
+            SwitchRow(L.edPartial, q.scoring == QuizQuestion.SCORING_PARTIAL) { v -> edit { it.copy(scoring = if (v) QuizQuestion.SCORING_PARTIAL else QuizQuestion.SCORING_ALL) } }
+        }
+    }
 
     GHead(L.edQTime)
     val times = listOf<Int?>(null, 10, 20, 30, 60)
@@ -307,3 +295,122 @@ fun sampleLesson(): QuizFile = QuizFile(
         QuizQuestion("q3", QuizTypes.TRUE_FALSE, L.sampleQ3, answer = true),
     ),
 )
+
+// ——— Формы типов ———
+
+/** Перевод вопроса в другой тип: общее (текст, пояснение, картинка, очки) остаётся, остальное — заготовки нового типа. */
+private fun convertQuestion(old: QuizQuestion, to: String, file: QuizFile): QuizQuestion {
+    val fresh = newQuestion(to, file)
+    val keepsOptions = (old.type != QuizTypes.TRUE_FALSE && old.options.size >= 2 && old.options.all { it.text.isNotBlank() }) && to in setOf(QuizTypes.SINGLE, QuizTypes.MULTIPLE, QuizTypes.ORDER, QuizTypes.POLL)
+    val options = if (keepsOptions) old.options else fresh.options
+    return when (to) {
+        QuizTypes.SINGLE -> old.copy(type = to, options = options.mapIndexed { i, o -> o.copy(correct = if (keepsOptions) (old.options.firstOrNull { it.correct }?.id == o.id || (old.options.none { it.correct } && i == 0)) else o.correct) }, answer = null, scoring = QuizQuestion.SCORING_ALL)
+        QuizTypes.MULTIPLE -> old.copy(type = to, options = options, answer = null)
+        QuizTypes.TRUE_FALSE -> old.copy(type = to, options = emptyList(), answer = old.answer ?: true)
+        QuizTypes.ORDER, QuizTypes.POLL -> old.copy(type = to, options = options.map { it.copy(correct = false) }, answer = null)
+        QuizTypes.MATCH -> old.copy(type = to, options = emptyList(), answer = null, pairs = old.pairs.ifEmpty { fresh.pairs })
+        QuizTypes.FILL -> old.copy(type = to, options = emptyList(), answer = null, text = if (QuizText.fillBlanks(old.text).isEmpty()) old.text else old.text)
+        QuizTypes.INPUT -> old.copy(type = to, options = emptyList(), answer = null, accepted = old.accepted.ifEmpty { listOf("") })
+        else -> old.copy(type = to, options = emptyList(), answer = null, maxWords = old.maxWords)
+    }
+}
+
+@Composable
+private fun ChoiceForm(q: QuizQuestion, edit: ((QuizQuestion) -> QuizQuestion) -> Unit) {
+    val choice = q.type == QuizTypes.SINGLE || q.type == QuizTypes.MULTIPLE
+    GHead(if (choice) L.edOptions else L.edOptionsPlain)
+    Group {
+        q.options.forEachIndexed { i, o ->
+            if (i > 0) Sep(T.gutter)
+            androidx.compose.runtime.key(o.id) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = T.gapS, vertical = T.gapXs), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) { Field(o.text, "${L.edOptionHint} ${i + 1}") { v -> edit { it.copy(options = it.options.map { x -> if (x.id == o.id) x.copy(text = v) else x }) } } }
+                    if (choice) IconBtn("check", L.edCorrect, color = if (o.correct) P.current.ok else P.current.l3) {
+                        edit { old ->
+                            old.copy(options = old.options.map { x ->
+                                when {
+                                    x.id == o.id -> x.copy(correct = if (old.type == QuizTypes.MULTIPLE) !x.correct else true)
+                                    old.type == QuizTypes.SINGLE -> x.copy(correct = false)
+                                    else -> x
+                                }
+                            })
+                        }
+                    }
+                    if (q.options.size > QuizValidator.MIN_OPTIONS) IconBtn("trash", L.lessonDelete, color = P.current.red) {
+                        edit { old -> old.copy(options = old.options.filter { x -> x.id != o.id }.let { l -> if (old.type == QuizTypes.SINGLE && l.none { it.correct }) l.mapIndexed { n, x -> if (n == 0) x.copy(correct = true) else x } else l }) }
+                    }
+                }
+            }
+        }
+    }
+    if (q.options.size < QuizValidator.MAX_OPTIONS) Btn(L.edAddOption, Modifier.padding(top = T.gapS), icon = "plus") {
+        edit { old -> old.copy(options = old.options + QuizOption(generateSequence(0) { it + 1 }.map { n -> "o$n" }.first { id -> old.options.none { it.id == id } }, "")) }
+    }
+    if (q.type == QuizTypes.MULTIPLE) {
+        Group(Modifier.padding(top = T.gap)) {
+            SwitchRow(L.edPartial, q.scoring == QuizQuestion.SCORING_PARTIAL) { v -> edit { it.copy(scoring = if (v) QuizQuestion.SCORING_PARTIAL else QuizQuestion.SCORING_ALL) } }
+        }
+    }
+}
+
+/** Порядок: варианты стоят в верном порядке сверху вниз; игрокам показываются перемешанными. */
+@Composable
+private fun OrderForm(q: QuizQuestion, edit: ((QuizQuestion) -> QuizQuestion) -> Unit) {
+    GHead(L.edOrderHead)
+    Group {
+        q.options.forEachIndexed { i, o ->
+            if (i > 0) Sep(T.gutter)
+            androidx.compose.runtime.key(o.id) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = T.gapS, vertical = T.gapXs), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Txt("${i + 1}", T.fSub, P.current.l2, modifier = Modifier.padding(horizontal = T.gapS))
+                    Column(Modifier.weight(1f)) { Field(o.text, "${L.edOptionHint} ${i + 1}") { v -> edit { it.copy(options = it.options.map { x -> if (x.id == o.id) x.copy(text = v) else x }) } } }
+                    if (i > 0) IconBtn("up", L.edMoveUp) { edit { old -> old.copy(options = old.options.toMutableList().also { l -> l.add(i - 1, l.removeAt(i)) }) } }
+                    if (i < q.options.size - 1) IconBtn("down", L.edMoveDown) { edit { old -> old.copy(options = old.options.toMutableList().also { l -> l.add(i + 1, l.removeAt(i)) }) } }
+                    if (q.options.size > QuizValidator.MIN_OPTIONS) IconBtn("trash", L.lessonDelete, color = P.current.red) { edit { old -> old.copy(options = old.options.filter { x -> x.id != o.id }) } }
+                }
+            }
+        }
+    }
+    if (q.options.size < QuizValidator.MAX_OPTIONS) Btn(L.edAddOption, Modifier.padding(top = T.gapS), icon = "plus") {
+        edit { old -> old.copy(options = old.options + QuizOption(generateSequence(0) { it + 1 }.map { n -> "o$n" }.first { id -> old.options.none { it.id == id } }, "")) }
+    }
+}
+
+/** Сопоставление: пары «левое — правое»; игрокам правые части показываются перемешанными. */
+@Composable
+private fun MatchForm(q: QuizQuestion, edit: ((QuizQuestion) -> QuizQuestion) -> Unit) {
+    GHead(L.edPairsHead)
+    Group {
+        q.pairs.forEachIndexed { i, pr ->
+            if (i > 0) Sep(T.gutter)
+            androidx.compose.runtime.key(pr.id) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = T.gapS, vertical = T.gapXs), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(T.gapXs)) {
+                    Column(Modifier.weight(1f)) { Field(pr.left, L.edLeft) { v -> edit { it.copy(pairs = it.pairs.map { x -> if (x.id == pr.id) x.copy(left = v) else x }) } } }
+                    Txt("↔", T.fBody, P.current.l2)
+                    Column(Modifier.weight(1f)) { Field(pr.right, L.edRight) { v -> edit { it.copy(pairs = it.pairs.map { x -> if (x.id == pr.id) x.copy(right = v) else x }) } } }
+                    if (q.pairs.size > QuizValidator.MIN_OPTIONS) IconBtn("trash", L.lessonDelete, color = P.current.red) { edit { old -> old.copy(pairs = old.pairs.filter { x -> x.id != pr.id }) } }
+                }
+            }
+        }
+    }
+    if (q.pairs.size < QuizValidator.MAX_OPTIONS) Btn(L.edAddPair, Modifier.padding(top = T.gapS), icon = "plus") {
+        edit { old -> old.copy(pairs = old.pairs + app.deixis.core.quiz.QuizPair(generateSequence(0) { it + 1 }.map { n -> "p$n" }.first { id -> old.pairs.none { it.id == id } }, "", "")) }
+    }
+}
+
+/** Ввод ответа: список принимаемых написаний. */
+@Composable
+private fun AcceptedForm(q: QuizQuestion, edit: ((QuizQuestion) -> QuizQuestion) -> Unit) {
+    GHead(L.edAcceptedHead)
+    Group {
+        q.accepted.forEachIndexed { i, a ->
+            if (i > 0) Sep(T.gutter)
+            Row(Modifier.fillMaxWidth().padding(horizontal = T.gapS, vertical = T.gapXs), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) { Field(a, L.edAcceptedHint) { v -> edit { it.copy(accepted = it.accepted.mapIndexed { n, x -> if (n == i) v else x }) } } }
+                if (q.accepted.size > 1) IconBtn("trash", L.lessonDelete, color = P.current.red) { edit { old -> old.copy(accepted = old.accepted.filterIndexed { n, _ -> n != i }) } }
+            }
+        }
+    }
+    if (q.accepted.size < 10) Btn(L.edAddAccepted, Modifier.padding(top = T.gapS), icon = "plus") { edit { old -> old.copy(accepted = old.accepted + "") } }
+    Note(L.edAcceptedNote, Modifier.padding(top = T.gapS))
+}

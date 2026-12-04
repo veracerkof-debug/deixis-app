@@ -1,0 +1,24 @@
+{
+  "format": "deixis-quiz",
+  "version": 1,
+  "title": "Все типы вопросов",
+  "language": "ru",
+  "description": "Пример на каждый тип: выбор, порядок, пары, пропуски, ввод, опрос, облако слов.",
+  "settings": { "passPercent": 60, "shuffleOptions": true, "showExplanations": true, "defaultTimeLimitSec": 40 },
+  "questions": [
+    { "id": "q1", "type": "single", "text": "Самая длинная река Европы?", "options": [
+      { "id": "a", "text": "Волга", "correct": true }, { "id": "b", "text": "Дон" }, { "id": "c", "text": "Днепр" } ] },
+    { "id": "q2", "type": "multiple", "text": "Какие числа простые?", "points": 2, "scoring": "partial", "options": [
+      { "id": "a", "text": "2", "correct": true }, { "id": "b", "text": "9" }, { "id": "c", "text": "11", "correct": true } ] },
+    { "id": "q3", "type": "truefalse", "text": "Земля вращается вокруг Солнца", "answer": true },
+    { "id": "q4", "type": "order", "text": "Расставьте планеты от Солнца", "points": 3, "scoring": "partial", "options": [
+      { "id": "a", "text": "Меркурий" }, { "id": "b", "text": "Венера" }, { "id": "c", "text": "Земля" }, { "id": "d", "text": "Марс" } ] },
+    { "id": "q5", "type": "match", "text": "Соедините название и вид", "points": 3, "scoring": "partial", "pairs": [
+      { "id": "p1", "left": "Волга", "right": "река" }, { "id": "p2", "left": "Эльбрус", "right": "гора" }, { "id": "p3", "left": "Байкал", "right": "озеро" } ] },
+    { "id": "q6", "type": "fill", "text": "{{Волга|волга}} впадает в {{Каспийское}} море", "points": 2, "scoring": "partial" },
+    { "id": "q7", "type": "input", "text": "Столица Франции?", "accepted": ["Париж"] },
+    { "id": "q8", "type": "poll", "text": "Какой урок вам больше нравится?", "points": 0, "options": [
+      { "id": "a", "text": "Музыка" }, { "id": "b", "text": "Рисование" }, { "id": "c", "text": "Физкультура" } ] },
+    { "id": "q9", "type": "wordcloud", "text": "Одним словом: настроение сегодня", "points": 0, "maxWords": 2 }
+  ]
+}

@@ -43,6 +43,12 @@ input[type=text]:focus{outline-color:var(--tint)}
 .ans.right{background:var(--ok);color:#fff}.ans.right .k{background:rgba(255,255,255,.25)}
 .ans.wrong{background:var(--red);color:#fff}.ans.wrong .k{background:rgba(255,255,255,.25)}
 .ans[disabled]{cursor:default}
+.mt{margin-top:10px}
+.ans.ord{cursor:default}
+.mv{width:40px;height:40px;border:0;border-radius:10px;background:var(--fill);font-size:18px;cursor:pointer;flex:none}
+.mv[disabled]{opacity:.35}
+.sel{width:100%;height:46px;margin-top:8px;border:0;border-radius:12px;background:var(--fill);padding:0 12px;font-size:16px}
+input.free{margin-bottom:10px}
 .big{font-size:56px;font-weight:700;letter-spacing:-.03em;text-align:center;margin:16px 0 0;font-variant-numeric:tabular-nums}
 .row{display:flex;align-items:center;gap:12px;padding:8px 0}
 .row+.row{border-top:.5px solid var(--l3)}
@@ -68,13 +74,16 @@ const I18N = {
     right:"Correct",wrong:"Incorrect",plus:n=>"+"+n+" points",score:"Total",rank:n=>"Place "+n,board:"Leaderboard",end:"Game over",you:"You",closed:"The game was closed by the host",noGame:"The game is not open yet. Please wait for the host.",
     bad_name:"Name: 1 to 24 characters",name_taken:"That name is taken",full:"The game is full",closed2:"The game has already started",unknown_token:"The game restarted — please join again",bad_choice:"Choose an option",not_open:"Answers are closed",offline:"No connection. Reconnecting…",again:"Join again"},
 };
-let lang = (navigator.language || "ru").slice(0,2); if (!I18N[lang]) lang = "en";
+Object.assign(I18N.ru, {up:"Выше",down:"Ниже",pick:"Выберите",typeHere:"Ваш ответ",wordN:n=>"Слово "+n,blankN:n=>"Пропуск "+n,thanks:"Спасибо, ответ принят",solution:"Верный ответ",submit:"Отправить"});
+Object.assign(I18N.uz, {up:"Yuqoriga",down:"Pastga",pick:"Tanlang",typeHere:"Javobingiz",wordN:n=>n+"-so‘z",blankN:n=>n+"-bo‘shliq",thanks:"Rahmat, javob qabul qilindi",solution:"To‘g‘ri javob",submit:"Yuborish"});
+Object.assign(I18N.en, {up:"Up",down:"Down",pick:"Choose",typeHere:"Your answer",wordN:n=>"Word "+n,blankN:n=>"Blank "+n,thanks:"Thanks, your answer is in",solution:"Correct answer",submit:"Submit"});
+ let lang = (navigator.language || "ru").slice(0,2); if (!I18N[lang]) lang = "en";
 let t = I18N[lang];
 const $app = document.getElementById("app");
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const store = { get(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } }, set(k,v){ try{ v==null?localStorage.removeItem(k):localStorage.setItem(k,v); }catch(e){} } };
 const key = new URLSearchParams(location.search).get("k") || "";
-let sock = null, state = { screen:"connecting" }, token = store.get("deixis-play-token"), errorText = "", tick = null, fails = 0, picked = new Set(), q = null, shownAt = 0;
+let sock = null, state = { screen:"connecting" }, token = store.get("deixis-play-token"), errorText = "", tick = null, fails = 0, picked = new Set(), q = null, shownAt = 0, ord = [], pairs = {}, typed = [], sentOnce = false;
 
 function send(o){ if (sock && sock.readyState === 1) sock.send(JSON.stringify(o)); }
 function connect(){
@@ -89,8 +98,8 @@ function onMsg(m){
   switch (m.type) {
     case "joined": token = m.token; store.set("deixis-play-token", token); if (I18N[m.lang]) { lang = m.lang; t = I18N[lang]; } state.title = m.title; state.name = m.name; errorText = ""; go({ screen:"lobby", players:0, title:m.title, name:m.name }); break;
     case "lobby": go({ screen:"lobby", players:m.players, title:state.title, name:state.name }); break;
-    case "question": q = m; shownAt = performance.now(); picked = new Set(m.picked); errorText = ""; go({ screen:"question", title:state.title, name:state.name }); startTick(); break;
-    case "accepted": picked = new Set(m.choices); render(); break;
+    case "question": q = m; shownAt = performance.now(); picked = new Set(m.picked); sentOnce = m.picked.length > 0; ord = m.kind === "order" ? (m.picked.length === m.options.length ? m.picked.slice() : m.options.map(o => o.id)) : []; pairs = {}; if (m.kind === "match") m.picked.forEach(x => { const i = x.indexOf("="); if (i > 0) pairs[x.slice(0, i)] = x.slice(i + 1); }); typed = []; if (m.kind === "fill" || m.kind === "input" || m.kind === "wordcloud") { typed = m.picked.map(x => m.kind === "fill" ? x.slice(x.indexOf("=") + 1) : x); } errorText = ""; go({ screen:"question", title:state.title, name:state.name }); startTick(); break;
+    case "accepted": picked = new Set(m.choices); sentOnce = true; render(); break;
     case "reveal": clearInterval(tick); go({ screen:"reveal", r:m, title:state.title, name:state.name }); break;
     case "board": go({ screen:"board", b:m, title:state.title, name:state.name }); break;
     case "end": clearInterval(tick); go({ screen:"end", b:m, title:state.title, name:state.name }); break;
@@ -120,61 +129,46 @@ function render(){
     case "lobby":
       h += '<div class="spacer"></div><h1 class="center">' + esc(state.title || "") + '</h1><p class="center sub">' + esc(state.name || "") + '</p><p class="center">' + esc(t.wait) + '</p><p class="center sub">' + esc(t.players(state.players || 0)) + '</p><div class="spacer"></div>' + err; break;
     case "question": {
-      const multi = q.multiple;
-      h += '<div class="sub center">' + esc(t.q(q.index + 1, q.total)) + '</div>' + (q.totalMs ? '<div class="timer" aria-hidden="true"><i id="tbar"></i></div>' : "") + '<h2>' + esc(q.text) + '</h2>' + (multi ? '<div class="sub" style="margin:-4px 0 8px">' + esc(t.many) + '</div>' : "")
-        + q.options.map(o => '<button class="ans' + (picked.has(o.id) ? " picked" : "") + '" data-id="' + esc(o.id) + '" aria-pressed="' + picked.has(o.id) + '"><span class="k">' + esc(o.mark) + '</span><span>' + esc(o.text) + '</span></button>').join("")
-        + (multi ? '<button class="btn tint" id="send"' + (picked.size ? "" : " disabled") + '>' + esc(t.send) + '</button>' : "")
-        + (picked.size && !multi ? '<p class="sub center">' + esc(t.sent) + '</p>' : "") + err;
+      const k = q.kind || "single";
+      const head = '<div class="sub center">' + esc(t.q(q.index + 1, q.total)) + '</div>' + (q.totalMs ? '<div class="timer" aria-hidden="true"><i id="tbar"></i></div>' : "") + '<h2>' + esc(q.text) + '</h2>';
+      const sent = sentOnce ? '<p class="sub center">' + esc(t.sent) + '</p>' : "";
+      const inputs = (n, label, ph) => Array.from({length:n}, (_, i) => '<input type="text" class="free" data-i="' + i + '" maxlength="120" placeholder="' + esc(label(i + 1)) + '" aria-label="' + esc(label(i + 1)) + '" autocomplete="off" value="' + esc(typed[i] || "") + '">').join("");
+      let body = "";
+      if (k === "order") {
+        const byId = Object.fromEntries(q.options.map(o => [o.id, o]));
+        body = ord.map((id, i) => '<div class="ans ord"><span class="k">' + (i + 1) + '</span><span>' + esc(byId[id].text) + '</span><span class="spacer"></span>'
+          + '<button class="mv" data-mv="' + i + '" data-d="-1" aria-label="' + esc(t.up) + '"' + (i === 0 ? " disabled" : "") + '>↑</button><button class="mv" data-mv="' + i + '" data-d="1" aria-label="' + esc(t.down) + '"' + (i === ord.length - 1 ? " disabled" : "") + '>↓</button></div>').join("")
+          + '<button class="btn tint" id="send">' + esc(t.submit) + '</button>' + sent;
+      } else if (k === "match") {
+        body = q.lefts.map(l => '<div class="card mt"><div><b>' + esc(l.mark) + '.</b> ' + esc(l.text) + '</div><select class="sel" data-l="' + esc(l.id) + '" aria-label="' + esc(l.text) + '"><option value="">' + esc(t.pick) + '</option>'
+          + q.options.map(r => '<option value="' + esc(r.id) + '"' + (pairs[l.id] === r.id ? " selected" : "") + '>' + esc(r.mark) + '. ' + esc(r.text) + '</option>').join("") + '</select></div>').join("")
+          + '<button class="btn tint" id="send">' + esc(t.submit) + '</button>' + sent;
+      } else if (k === "fill") {
+        body = inputs(q.blanks, t.blankN) + '<button class="btn tint" id="send">' + esc(t.submit) + '</button>' + sent;
+      } else if (k === "input") {
+        body = inputs(1, () => t.typeHere) + '<button class="btn tint" id="send">' + esc(t.submit) + '</button>' + sent;
+      } else if (k === "wordcloud") {
+        body = inputs(q.maxWords || 1, t.wordN) + '<button class="btn tint" id="send">' + esc(t.submit) + '</button>' + sent;
+      } else {
+        const multi = q.multiple;
+        body = q.options.map(o => '<button class="ans' + (picked.has(o.id) ? " picked" : "") + '" data-id="' + esc(o.id) + '" aria-pressed="' + picked.has(o.id) + '"><span class="k">' + esc(o.mark) + '</span><span>' + esc(o.text) + '</span></button>').join("")
+          + (multi ? '<button class="btn tint" id="send"' + (picked.size ? "" : " disabled") + '>' + esc(t.send) + '</button>' : "")
+          + (picked.size && !multi ? '<p class="sub center">' + esc(t.sent) + '</p>' : "");
+      }
+      h += head + body + err;
       break; }
     case "reveal": {
       const r = state.r;
-      h += '<div class="sub center">' + esc(t.q(r.index + 1, r.total)) + '</div><h2>' + esc(r.text) + '</h2>' + r.options.map(o => {
+      const k = r.kind || "single";
+      const choiceLike = ["single", "multiple", "truefalse"].includes(k);
+      const opts = choiceLike ? r.options.map(o => {
         const right = r.correct.includes(o.id), mine = r.picked.includes(o.id);
-        return '<button class="ans' + (right ? " right" : mine ? " wrong" : "") + '" disabled><span class="k">' + (right ? "✓" : mine ? "✕" : esc(o.mark)) + '</span><span>' + esc(o.text) + '</span></button>'; }).join("")
-        + '<div class="card"><b>' + esc(r.right ? t.right : t.wrong) + '</b>' + (r.earned ? ' · ' + esc(t.plus(r.earned)) : "") + (r.explanation ? '<div class="sub">' + esc(r.explanation) + '</div>' : "") + '</div>'
-        + '<p class="center sub">' + esc(t.score) + ': ' + r.score + ' · ' + esc(t.rank(r.rank)) + '</p>';
-      break; }
-    case "board": go({ screen:"board", b:m, title:state.title, name:state.name }); break;
-    case "end": clearInterval(tick); go({ screen:"end", b:m, title:state.title, name:state.name }); break;
-    case "closed": clearInterval(tick); token = null; store.set("deixis-play-token", null); go({ screen:"closed" }); break;
-    case "error": errorText = t[m.code === "closed" ? "closed2" : m.code] || m.code; if (m.code === "unknown_token") { token = null; store.set("deixis-play-token", null); go({ screen:"join" }); } else render(); break;
-  }
-}
-function startTick(){
-  clearInterval(tick);
-  if (!q || !q.totalMs) return;
-  tick = setInterval(() => {
-    const bar = document.getElementById("tbar"); if (!bar) return;
-    const left = Math.max(0, q.remainingMs - (performance.now() - shownAt));
-    bar.style.transform = "scaleX(" + Math.min(1, left / q.totalMs) + ")";
-    if (left <= 0) clearInterval(tick);
-  }, 100);
-}
-function row(r, me){ return '<div class="row' + (me && me.name === r.name ? " me" : "") + '"><span class="n">' + r.rank + '</span><span>' + esc(r.name) + '</span><span class="s">' + r.score + '</span></div>'; }
-function render(){
-  const head = '<div class="mark">ΔΕΙΞΙΣ</div>';
-  const err = errorText ? '<div class="card sub" role="alert">' + esc(errorText) + '</div>' : "";
-  let h = head;
-  switch (state.screen) {
-    case "connecting": h += '<p class="center sub">' + esc(t.offline) + '</p>'; break;
-    case "join":
-      h += '<h1>' + esc(t.join) + '</h1><input type="text" id="name" maxlength="24" placeholder="' + esc(t.name) + '" autocomplete="nickname" aria-label="' + esc(t.name) + '">' + err + '<button class="btn tint" id="go">' + esc(t.go) + '</button>'; break;
-    case "lobby":
-      h += '<div class="spacer"></div><h1 class="center">' + esc(state.title || "") + '</h1><p class="center sub">' + esc(state.name || "") + '</p><p class="center">' + esc(t.wait) + '</p><p class="center sub">' + esc(t.players(state.players || 0)) + '</p><div class="spacer"></div>' + err; break;
-    case "question": {
-      const multi = q.multiple;
-      h += '<div class="sub center">' + esc(t.q(q.index + 1, q.total)) + '</div>' + (q.totalMs ? '<div class="timer" aria-hidden="true"><i id="tbar"></i></div>' : "") + '<h2>' + esc(q.text) + '</h2>' + (multi ? '<div class="sub" style="margin:-4px 0 8px">' + esc(t.many) + '</div>' : "")
-        + q.options.map(o => '<button class="ans' + (picked.has(o.id) ? " picked" : "") + '" data-id="' + esc(o.id) + '" aria-pressed="' + picked.has(o.id) + '"><span class="k">' + esc(o.mark) + '</span><span>' + esc(o.text) + '</span></button>').join("")
-        + (multi ? '<button class="btn tint" id="send"' + (picked.size ? "" : " disabled") + '>' + esc(t.send) + '</button>' : "")
-        + (picked.size && !multi ? '<p class="sub center">' + esc(t.sent) + '</p>' : "") + err;
-      break; }
-    case "reveal": {
-      const r = state.r;
-      h += '<div class="sub center">' + esc(t.q(q.index + 1, q.total)) + '</div><h2>' + esc(q.text) + '</h2>' + q.options.map(o => {
-        const right = r.correct.includes(o.id), mine = r.picked.includes(o.id);
-        return '<button class="ans' + (right ? " right" : mine ? " wrong" : "") + '" disabled><span class="k">' + (right ? "✓" : mine ? "✕" : esc(o.mark)) + '</span><span>' + esc(o.text) + '</span></button>'; }).join("")
-        + '<div class="card"><b>' + esc(r.right ? t.right : t.wrong) + '</b>' + (r.earned ? ' · ' + esc(t.plus(r.earned)) : "") + (r.explanation ? '<div class="sub">' + esc(r.explanation) + '</div>' : "") + '</div>'
-        + '<p class="center sub">' + esc(t.score) + ': ' + r.score + ' · ' + esc(t.rank(r.rank)) + '</p>';
+        return '<button class="ans' + (right ? " right" : mine ? " wrong" : "") + '" disabled><span class="k">' + (right ? "✓" : mine ? "✕" : esc(o.mark)) + '</span><span>' + esc(o.text) + '</span></button>';
+      }).join("") : (r.solution.length ? '<div class="card"><div class="sub">' + esc(t.solution) + '</div>' + r.solution.map((x, i) => '<div class="row"><span class="n">' + (k === "input" ? "✓" : (i + 1)) + '</span><span>' + esc(x) + '</span></div>').join("") + '</div>' : "");
+      const verdict = r.scored === false ? '<b>' + esc(t.thanks) + '</b>' : '<b>' + esc(r.right ? t.right : t.wrong) + '</b>' + (r.earned ? ' · ' + esc(t.plus(r.earned)) : "");
+      h += '<div class="sub center">' + esc(t.q(r.index + 1, r.total)) + '</div><h2>' + esc(r.text) + '</h2>' + opts
+        + '<div class="card mt">' + verdict + (r.explanation ? '<div class="sub">' + esc(r.explanation) + '</div>' : "") + '</div>'
+        + (r.scored === false ? "" : '<p class="center sub">' + esc(t.score) + ': ' + r.score + ' · ' + esc(t.rank(r.rank)) + '</p>');
       break; }
     case "board": h += '<h1>' + esc(t.board) + '</h1><div class="card">' + state.b.top.map(r => row(r, state.b.me)).join("") + '</div>' + (state.b.me && !state.b.top.some(r => r.name === state.b.me.name) ? '<div class="card">' + row(state.b.me, state.b.me) + '</div>' : ""); break;
     case "end": h += '<h1>' + esc(t.end) + '</h1>' + (state.b.me ? '<div class="big">' + state.b.me.score + '</div><p class="center sub">' + esc(t.rank(state.b.me.rank)) + '</p>' : "") + '<div class="card">' + state.b.top.map(r => row(r, state.b.me)).join("") + '</div>'; break;
@@ -182,18 +176,32 @@ function render(){
   }
   $app.innerHTML = h;
 }
+function words(){ return [...$app.querySelectorAll("input.free")].map(i => i.value.trim()); }
+function sendAnswer(){
+  const k = q.kind || "single";
+  let choices = [];
+  if (k === "order") choices = ord.slice();
+  else if (k === "match") choices = Object.entries(pairs).filter(([, v]) => v).map(([l, r]) => l + "=" + r);
+  else if (k === "fill") { typed = words(); choices = typed.map((w, i) => w ? i + "=" + w : null).filter(Boolean); }
+  else if (k === "input") { typed = words(); choices = typed[0] ? [typed[0]] : []; }
+  else if (k === "wordcloud") { typed = words(); choices = typed.filter(Boolean); }
+  else choices = [...picked];
+  if (choices.length) send({ type:"answer", choices });
+}
 $app.addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
   if (b.id === "go") { const v = document.getElementById("name").value; errorText = ""; send({ type:"join", name:v }); }
   else if (b.id === "again") { token = null; go({ screen:"join" }); }
-  else if (b.id === "send") send({ type:"answer", choices:[...picked] });
+  else if (b.id === "send") sendAnswer();
+  else if (b.dataset.mv !== undefined) { const i = +b.dataset.mv, d = +b.dataset.d, j = i + d; if (j >= 0 && j < ord.length) { [ord[i], ord[j]] = [ord[j], ord[i]]; render(); } }
   else if (b.dataset.id && state.screen === "question") {
     const id = b.dataset.id;
     if (q.multiple) { picked.has(id) ? picked.delete(id) : picked.add(id); render(); }
     else { picked = new Set([id]); send({ type:"answer", choices:[id] }); render(); }
   }
 });
-$app.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.id === "name") document.getElementById("go").click(); });
+$app.addEventListener("change", e => { const sel = e.target.closest("select.sel"); if (sel) pairs[sel.dataset.l] = sel.value; });
+$app.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.id === "name") document.getElementById("go").click(); else if (e.key === "Enter" && e.target.classList && e.target.classList.contains("free")) sendAnswer(); });
 render(); connect();
 </script>
 </body>

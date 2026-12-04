@@ -114,10 +114,8 @@ class QuizGame(
         if (phase != GamePhase.QUESTION || q == null) return AnswerResult.NOT_OPEN
         // Ответ в последнюю долю секунды успевает дойти по сети (запас), позже — нет: опоздавший не получает преимущества.
         if (limitMs > 0 && clock() > openedAt + limitMs + ANSWER_GRACE_MS) return AnswerResult.NOT_OPEN
-        val known = if (q.type == QuizTypes.TRUE_FALSE) setOf(QuizTypes.CHOICE_TRUE, QuizTypes.CHOICE_FALSE) else q.options.map { it.id }.toSet()
-        if (chosen.isEmpty() || !known.containsAll(chosen)) return AnswerResult.BAD_CHOICE
-        // single и truefalse берут один вариант: лишние не принимаются, чтобы не «угадывать залпом».
-        if (q.type != QuizTypes.MULTIPLE && chosen.size != 1) return AnswerResult.BAD_CHOICE
+        // Состав и длина ответа — по типу вопроса ([isValidAnswer]); один вариант у single и truefalse — чтобы не «угадывать залпом».
+        if (!isValidAnswer(q, chosen)) return AnswerResult.BAD_CHOICE
         p.answer = chosen
         p.answeredAt = clock()
         return AnswerResult.ACCEPTED
@@ -130,7 +128,7 @@ class QuizGame(
         phase = GamePhase.REVEAL
         for (p in players.values) {
             val g = grade(q, p.answer.orEmpty())
-            val bonus = if (limitMs <= 0 || p.answer == null) 1.0 else 0.5 + 0.5 * ((openedAt + limitMs - p.answeredAt).coerceIn(0, limitMs).toDouble() / limitMs)
+            val bonus = if (limitMs <= 0 || p.answer == null || !QuizTypes.isScored(q.type)) 1.0 else 0.5 + 0.5 * ((openedAt + limitMs - p.answeredAt).coerceIn(0, limitMs).toDouble() / limitMs)
             val earned = Math.round(g.earned * bonus).toInt()
             p.score += earned
             p.last = PlayerResult(g.correct, earned, p.score, 0)
@@ -176,9 +174,13 @@ class QuizGame(
     fun progress(): Progress {
         val counts = LinkedHashMap<String, Int>()
         var answered = 0
-        for (p in players.values) p.answer?.let { a -> answered++; for (id in a) counts[id] = (counts[id] ?: 0) + 1 }
+        val words = question?.type == QuizTypes.WORDCLOUD
+        for (p in players.values) p.answer?.let { a -> answered++; for (id in a) { val k = if (words) QuizText.normalize(id) else id; counts[k] = (counts[k] ?: 0) + 1 } }
         return Progress(answered, players.size, counts)
     }
+
+    /** Для зала: опрос — сколько выбрали каждый вариант; облако слов — сколько раз прислали слово (без регистра). Остальным — пусто. */
+    fun tally(): Map<String, Int> = if (question?.type == QuizTypes.POLL || question?.type == QuizTypes.WORDCLOUD) progress().counts else emptyMap()
 
     /** Имена ответивших: на экране ведущего они зеленеют. */
     fun answeredNames(): List<String> = players.values.filter { it.answer != null }.map { it.name }
