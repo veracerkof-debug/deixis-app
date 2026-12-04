@@ -815,7 +815,7 @@ private const val FIND_SHOWN = 60
 
 /** «Доступ к этому экрану»: открытый, PIN один раз или PIN каждый раз, свой PIN. Данные экрана приходящим не раскрываются. */
 @Composable
-private fun AccessBlock(ac: AccessControl, ui: Ui) {
+internal fun AccessBlock(ac: AccessControl, ui: Ui) {
     var pol by remember { mutableStateOf(ac.policy()) }
     var pin by remember { mutableStateOf(pol.fixedPin.orEmpty()) }
     GHead(L.accessTitle)

@@ -632,6 +632,10 @@ class Controller(val platform: Platform) {
         outs.value.firstOrNull { it.target.id == t.id }?.client?.let { runCatching { it.outputs(set) }.getOrNull() }
 
     /** Приём AirPlay на подключённом экране: без [on] — состояние. null — сборка экрана без AirPlay или старая версия. */
+    /** Доступ к экрану по сети (администратор): [next] null — прочитать, иначе записать. null в ответе — нет прав или старая версия экрана. */
+    suspend fun screenAccess(t: Target, next: app.deixis.core.AccessPolicy? = null): app.deixis.core.AccessPolicy? =
+        outs.value.firstOrNull { it.target.id == t.id }?.client?.let { withContext(Dispatchers.IO) { runCatching { it.access(next) }.getOrNull() } }
+
     suspend fun screenAirPlay(t: Target, on: Boolean? = null): Boolean? =
         outs.value.firstOrNull { it.target.id == t.id }?.client?.let { runCatching { it.airPlay(on) }.getOrNull() }
 

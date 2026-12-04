@@ -439,6 +439,7 @@ class ReceiverServer(
                 diagRoutes(core) { admin() }
                 libraryRoutes(core) { admin() }
                 storageRoutes(core) { admin() }
+                accessRoutes(core) { admin() }
             }
         }
         s.start(wait = false)

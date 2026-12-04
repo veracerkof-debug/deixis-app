@@ -482,6 +482,15 @@ class SenderClient(
         DeixisJson.decodeFromString(StorageInfo.serializer(), r.bodyAsText())
     }.getOrNull()
 
+    /** Политика доступа экрана (только администратор); null — старая версия экрана, нет прав или нет связи. */
+    suspend fun access(next: AccessPolicy? = null): AccessPolicy? = runCatching {
+        val t = token ?: return null
+        val r = if (next == null) http.get("${base()}/api/access") { header("Authorization", "Bearer $t") }
+        else http.put("${base()}/api/access") { header("Authorization", "Bearer $t"); setBody(DeixisJson.encodeToString(AccessPolicy.serializer(), next)) }
+        if (r.status != HttpStatusCode.OK) return null
+        DeixisJson.decodeFromString(AccessPolicy.serializer(), r.bodyAsText())
+    }.getOrNull()
+
     /** Диагностика экрана на языке [lang]; null — старая версия экрана. */
     suspend fun diagnostics(lang: String?): app.deixis.diag.DiagReport? {
         val t = token ?: return null
