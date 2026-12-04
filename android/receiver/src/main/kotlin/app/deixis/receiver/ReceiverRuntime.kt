@@ -97,6 +97,7 @@ class ReceiverRuntime(
         // AirPlay — в сборках с GitHub и F-Droid; в сборке для Google Play его нет (DECISIONS.md, NOTICE).
         if (BuildConfig.AIRPLAY && !loopbackOnly) core.airPlay = app.deixis.core.airplay.AirPlayHost(core, dataDir) { advertised }
         core.pairingUri = ::pairingUri
+        core.pairingAppUri = ::pairingAppUri
         // Журнал экрана — в файл; диагностика экрана — общие проверки и Android (Wi-Fi, проигрыватель, экран).
         app.deixis.diag.Log.toFile(dataDir)
         app.deixis.diag.Log.catchUncaught()
@@ -199,6 +200,12 @@ class ReceiverRuntime(
     fun pairingUri(): String? {
         val addr = _address.value ?: return null
         return PairingCode(addr.substringBefore(':'), actualPort, _pin.value, core.info.id, core.info.name, core.tls?.port ?: 0, core.tls?.fingerprint.orEmpty()).toUri()
+    }
+
+    /** Ссылка для приложения Deixis (`deixis://…`): QR «для приложения» на заставке подключения. */
+    fun pairingAppUri(): String? {
+        val addr = _address.value ?: return null
+        return PairingCode(addr.substringBefore(':'), actualPort, _pin.value, core.info.id, core.info.name, core.tls?.port ?: 0, core.tls?.fingerprint.orEmpty()).toAppUri()
     }
 
     fun stop() {

@@ -485,7 +485,7 @@ class Controller(val platform: Platform) {
         outs.value.firstOrNull { it.target.id == t.id }?.client?.let { runCatching { it.capture(select) }.getOrNull() }
 
     /** Экран и его QR с кодом: к нему подключается новый телефон или пульт. */
-    data class ConnectInfo(val target: Target, val name: String, val pin: String, val uri: String?, val shown: Boolean)
+    data class ConnectInfo(val target: Target, val name: String, val pin: String, val uri: String?, val shown: Boolean, val appUri: String? = null, val shownKind: String = "web")
 
     /** QR и PIN каждого подключённого экрана Deixis — свой экран компьютера первым. */
     suspend fun connectInfos(): List<ConnectInfo> = outs.value
@@ -494,12 +494,12 @@ class Controller(val platform: Platform) {
         .mapNotNull { o ->
             val p = withContext(Dispatchers.IO) { o.client.pairingInfo() } ?: return@mapNotNull null
             val name = if (o.target.kind == Target.Kind.LOCAL) L.thisComputerHead else o.info()?.name ?: o.target.name
-            ConnectInfo(o.target, name, p.pin, p.uri, o.client.state.value?.connectCard == true)
+            ConnectInfo(o.target, name, p.pin, p.uri, o.client.state.value?.connectCard == true, p.appUri, o.client.state.value?.connectKind ?: "web")
         }
 
     /** «QR и код на экран» — заставка подключения на экране [t] (или убрать её). false — экран не умеет (старая версия). */
-    suspend fun connectCard(t: Target, on: Boolean): Boolean =
-        outs.value.firstOrNull { it.target.id == t.id }?.client?.let { withContext(Dispatchers.IO) { it.connectCard(on) } } ?: false
+    suspend fun connectCard(t: Target, on: Boolean, kind: String = "web"): Boolean =
+        outs.value.firstOrNull { it.target.id == t.id }?.client?.let { withContext(Dispatchers.IO) { it.connectCard(on, kind) } } ?: false
 
     /**
      * Диагностика: это устройство и каждый подключённый экран Deixis. Пара — название и отчёт

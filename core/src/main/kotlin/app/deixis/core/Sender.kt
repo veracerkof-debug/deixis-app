@@ -485,9 +485,9 @@ class SenderClient(
     }.getOrNull()
 
     /** QR и код подключения на экран этого приёмника (или убрать). false — экран не принял (старая версия). */
-    suspend fun connectCard(on: Boolean): Boolean = runCatching {
+    suspend fun connectCard(on: Boolean, kind: String = "web"): Boolean = runCatching {
         val t = token ?: return false
-        http.post("${base()}/api/connect-card?on=${if (on) 1 else 0}") { header("Authorization", "Bearer $t") }.status == HttpStatusCode.NoContent
+        http.post("${base()}/api/connect-card?on=${if (on) 1 else 0}&kind=$kind") { header("Authorization", "Bearer $t") }.status == HttpStatusCode.NoContent
     }.getOrDefault(false)
 
     /** Результат открытия живой игры на экране. */

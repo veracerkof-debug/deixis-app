@@ -126,7 +126,7 @@ class ReceiverCore(
 
     /** Вернуть зал из «Уйти с экранов»: показ остаётся тем же. */
     /** QR и код подключения на экран (по кнопке оператора) или убрать их. */
-    fun connectCard(on: Boolean) = _state.update { it.copy(connectCard = on) }
+    fun connectCard(on: Boolean, kind: String = "web") = _state.update { it.copy(connectCard = on, connectKind = if (kind == "app") "app" else "web") }
 
     fun returnToScreens() = _state.update { if (it.mode == Mode.AWAY) it.copy(mode = Mode.NORMAL) else it }
 
@@ -151,6 +151,10 @@ class ReceiverCore(
     /** Ссылка для QR сопряжения с этим экраном (адрес в сети, порт, PIN); null — платформа её не даёт. */
     @Volatile
     var pairingUri: (() -> String?)? = null
+
+    /** Та же ссылка для приложения Deixis (`deixis://…`); null — платформа её не даёт. */
+    @Volatile
+    var pairingAppUri: (() -> String?)? = null
 
     /** Приём AirPlay с iPhone, iPad и Mac; null — не поддерживается этой сборкой (Google Play) или устройством. */
     @Volatile
@@ -276,7 +280,7 @@ fun newViewKey(): String {
 /** [host] = "127.0.0.1" — только для этого устройства (вывод по кабелю с телефона), иначе вся локальная сеть. */
 /** PIN и ссылка для QR сопряжения; [approval] — новые устройства ждут «Разрешить» на пульте оператора. */
 @kotlinx.serialization.Serializable
-data class PairingInfo(val pin: String, val uri: String?, val approval: Boolean)
+data class PairingInfo(val pin: String, val uri: String?, val approval: Boolean, val appUri: String? = null)
 
 /** Шифрованный вход приёмника: порт и отпечаток сертификата. */
 data class TlsEndpoint(val port: Int, val fingerprint: String)
@@ -380,14 +384,14 @@ class ReceiverServer(
                 // QR и PIN для нового телефона — на пульте оператора, когда в зале их уже не видно.
                 get("/api/pairing") {
                     if (!call.authorized()) return@get call.respondText("", status = HttpStatusCode.Unauthorized)
-                    val body = DeixisJson.encodeToString(PairingInfo.serializer(), PairingInfo(core.pairing.pin, core.pairingUri?.invoke(), core.peers.approvalNeeded))
+                    val body = DeixisJson.encodeToString(PairingInfo.serializer(), PairingInfo(core.pairing.pin, core.pairingUri?.invoke(), core.peers.approvalNeeded, core.pairingAppUri?.invoke()))
                     call.response.header("Cache-Control", "no-store")
                     call.respondText(body, ContentType.Application.Json)
                 }
                 // QR и код подключения — на экран по кнопке оператора (on=1) и обратно (on=0).
                 post("/api/connect-card") {
                     if (!call.authorized()) return@post call.respondText("", status = HttpStatusCode.Unauthorized)
-                    core.connectCard(call.request.queryParameters["on"] == "1")
+                    core.connectCard(call.request.queryParameters["on"] == "1", call.request.queryParameters["kind"] ?: "web")
                     call.respondText("", status = HttpStatusCode.NoContent)
                 }
                 // Второй запуск Deixis на этом компьютере передаёт управление уже работающему.

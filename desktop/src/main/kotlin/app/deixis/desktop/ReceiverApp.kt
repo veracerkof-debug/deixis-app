@@ -207,6 +207,7 @@ class ReceiverApp(private val opts: ReceiverOptions) : OutputHost {
         Discovery.logNetwork(address)
         scope.launch(Dispatchers.IO) { WindowsFirewall.logState() }
         core.pairingUri = { address?.let { PairingCode(it.hostAddress, port, core.pairing.pin, core.info.id, core.info.name, core.tls?.port ?: 0, core.tls?.fingerprint.orEmpty()).toUri() } }
+        core.pairingAppUri = { address?.let { PairingCode(it.hostAddress, port, core.pairing.pin, core.info.id, core.info.name, core.tls?.port ?: 0, core.tls?.fingerprint.orEmpty()).toAppUri() } }
         core.onActivate = {
             core.returnToScreens()
             openOperator()
@@ -508,7 +509,8 @@ class ReceiverApp(private val opts: ReceiverOptions) : OutputHost {
             name = core.info.name,
             pin = pin,
             address = "${address?.hostAddress ?: "127.0.0.1"}:$port",
-            pairingUri = address?.let { PairingCode(it.hostAddress, port, pin, core.info.id, core.info.name, core.tls?.port ?: 0, core.tls?.fingerprint.orEmpty()).toUri() },
+            pairingUri = address?.let { a -> PairingCode(a.hostAddress, port, pin, core.info.id, core.info.name, core.tls?.port ?: 0, core.tls?.fingerprint.orEmpty()).let { if (core.state.value.connectKind == "app" && core.state.value.connectCard) it.toAppUri() else it.toUri() } },
+            kind = if (core.state.value.connectCard) core.state.value.connectKind else "web",
         )
         // «QR и код на экран»: заставка подключения вместо слайда, пока оператор её не убрал.
         if (st.connectCard) return FrameState(null, app.deixis.core.Mode.NORMAL, st.next, null, core.showStartedAt, System.currentTimeMillis(), idle, st.timer, st.overlays, st.logo, st.logoImage, st.area)

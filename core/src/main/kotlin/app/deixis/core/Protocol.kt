@@ -310,6 +310,8 @@ data class ReceiverState(
      * с QR и PIN поверх показа, пока её не убрали или не показали новый слайд.
      */
     val connectCard: Boolean = false,
+    /** Какой QR на заставке подключения: «web» — пульт в браузере (iPhone, без приложения; ссылка http), «app» — приложение Deixis (deixis://). */
+    val connectKind: String = "web",
     /** Область показа этого экрана (дверной проём, участок стены); null — весь экран. */
     val area: ProjectionArea? = null,
 )

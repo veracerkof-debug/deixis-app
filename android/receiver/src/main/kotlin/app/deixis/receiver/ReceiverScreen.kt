@@ -131,7 +131,7 @@ fun ReceiverScreen(
         (content as? ScreenContent)?.let { ScreenSurface(runtime, it, sound = mode == Mode.NORMAL) }
         when {
             // «QR и код на экран» по кнопке оператора — поверх показа, пока её не убрали.
-            state.connectCard -> IdleScreen(runtime.core.info.name, pin, address, runtime.pairingUri())
+            state.connectCard -> IdleScreen(runtime.core.info.name, pin, address, if (state.connectKind == "app") runtime.pairingAppUri() else runtime.pairingUri(), state.connectKind)
             // «Уйти с экранов»: окно уходит само (AwayFollower); пока оно ещё видно — чёрное.
             mode == Mode.BLACK || mode == Mode.AWAY -> Box(Modifier.fillMaxSize().background(Color.Black))
             // Своя картинка вместо знака: вписана целиком на чёрном.
@@ -271,7 +271,7 @@ fun Wordmark(heightFraction: Float, color: Color = Color.White) {
 }
 
 @Composable
-private fun IdleScreen(name: String, pin: String, address: String?, pairingUri: String?) {
+private fun IdleScreen(name: String, pin: String, address: String?, pairingUri: String?, kind: String = "web") {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val density = LocalDensity.current
         val w = with(density) { maxWidth.toPx() }
@@ -314,7 +314,7 @@ private fun IdleScreen(name: String, pin: String, address: String?, pairingUri: 
             }
             Spacer(Modifier.height(dp(0.08f)))
             BasicText(
-                if (pairingUri != null) "Наведите камеру телефона на QR-код — откроется пульт, приложение не нужно"
+                if (pairingUri != null) (if (kind == "app") "Откройте Deixis на телефоне и наведите камеру на QR-код" else "Наведите камеру телефона на QR-код — откроется пульт, приложение не нужно")
                 else "Подключите приставку к сети Wi-Fi, чтобы появился QR-код для телефона",
                 style = TextStyle(fontFamily = NotoSans, fontSize = sp(if (tall) 0.035f else 0.025f), color = Color.White.copy(alpha = 0.45f), textAlign = TextAlign.Center),
             )

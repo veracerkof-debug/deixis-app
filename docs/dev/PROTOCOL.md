@@ -740,3 +740,6 @@ sequenceDiagram
 - **`DELETE /bible/{file}` всегда отвечает `{}`**, даже без хранилища Библии и без такого файла.
 - **Нет образцов сетевых сообщений прошлых версий** в `testdata/compat` — совместимость протокола охраняют только
   `ProtocolTest` и сквозные проверки текущей версии.
+
+### QR подключения: два вида (2026-12-04)
+`ReceiverState.connectKind` («web» по умолчанию | «app»), `PairingInfo.appUri` (`deixis://…`), `POST /api/connect-card?on=1&kind=web|app`. Заставка подключения показывает QR выбранного вида (`IdleInfo.kind`, Android `IdleScreen(kind)`); пульт — переключатель в `ConnectCodesSheet`. Старые пульты и экраны: поля необязательные, всё остаётся «web».
