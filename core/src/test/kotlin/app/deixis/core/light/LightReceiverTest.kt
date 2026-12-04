@@ -1,5 +1,8 @@
 package app.deixis.core.light
 
+import app.deixis.core.AccessPolicy
+import app.deixis.core.Ecosystem
+
 import app.deixis.core.Connection
 import app.deixis.core.DeixisJson
 import app.deixis.core.FileStore
@@ -37,7 +40,8 @@ import kotlin.test.assertTrue
 
 /** Светильник в приёмнике: маршруты, права, сохранение между запусками, поведение при показе слайдов. */
 class LightReceiverTest {
-    private fun core(dir: File) = ReceiverCore(ReceiverInfo("pc", "Проектор", "test", "0"), FileStore(File(dir, "files")), Pairing(MemoryTokenStore()))
+    private val KEY = "ABCD-EFGH-JKLM-NPQR"
+    private fun core(dir: File) = ReceiverCore(ReceiverInfo("pc", "Проектор", "test", "0"), FileStore(File(dir, "files")), Pairing(MemoryTokenStore()).also { it.setPolicy(AccessPolicy(ecosystemKey = KEY)) })
     private val warm = LightState(on = true, mode = LightMode.CANDLE, brightness = 0.4f)
 
     @Test
@@ -58,7 +62,7 @@ class LightReceiverTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         try {
             val c = SenderClient("127.0.0.1", port, "Пульт", scope)
-            c.connect(c.pair(core.pairing.pin))
+            c.edition = "dev"; c.connect(c.pair(Ecosystem.proof(KEY, "Пульт")))
             withTimeout(5_000) { while (c.connection.value !is Connection.Connected) delay(20) }
             assertNull(c.light(), "не Dev — 404")
             assertNull(c.light(LightPut(warm)), "и записать нельзя")
@@ -76,7 +80,7 @@ class LightReceiverTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         try {
             val c = SenderClient("127.0.0.1", port, "Пульт", scope)
-            c.connect(c.pair(core.pairing.pin))
+            c.edition = "dev"; c.connect(c.pair(Ecosystem.proof(KEY, "Пульт")))
             withTimeout(5_000) { while (c.connection.value !is Connection.Connected) delay(20) }
             assertEquals(LightInfo(), c.light())
             val set = c.light(LightPut(warm, luminaire = true))

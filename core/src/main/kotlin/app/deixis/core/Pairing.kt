@@ -1,5 +1,6 @@
 package app.deixis.core
 
+import app.deixis.diag.Log
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import java.io.File
@@ -61,27 +62,33 @@ class Pairing(
     var onPinChanged: (String) -> Unit = {}
 
     @Synchronized
-    fun pair(pin: String, sender: String, from: String? = null, secure: Boolean = false): Result {
+    fun pair(pin: String, sender: String, from: String? = null, secure: Boolean = false, edition: String = ""): Result {
         val now = clock()
         val local = from == null || from in LOOPBACK_ADDRESSES
         val a = if (local) null else { if (from!! !in attempts) trimAttempts(); attempts.getOrPut(from) { Attempts() } }
-        if (a != null && now < a.lockedUntil) return Result.Denied(DenyReason.TOO_MANY_ATTEMPTS)
+        if (a != null && now < a.lockedUntil) { Log.w(Log.Tag.PAIR, "Сопряжение отклонено: пауза после неверных PIN, адрес $from"); return Result.Denied(DenyReason.TOO_MANY_ATTEMPTS) }
         val open = policy.mode == AccessMode.OPEN
         val eco = policy.ecosystemKey?.let { Ecosystem.verify(it, sender, pin, now) } == true
         if (!open && !eco && !constantTimeEquals(pin, this.pin)) {
-            if (a == null) return Result.Denied(DenyReason.WRONG_PIN)
+            if (a == null) { Log.w(Log.Tag.PAIR, "Сопряжение отклонено: неверный PIN, «$sender»"); return Result.Denied(DenyReason.WRONG_PIN) }
             a.failures++
             if (a.failures >= MAX_FAILURES) {
                 rotate()
                 a.failures = 0
                 a.lockedUntil = now + a.lockMs
                 a.lockMs = (a.lockMs * 2).coerceAtMost(LOCK_MAX_MS)
+                Log.w(Log.Tag.PAIR, "Сопряжение: $MAX_FAILURES неверных PIN подряд с $from, PIN сменён, пауза")
                 return Result.Denied(DenyReason.TOO_MANY_ATTEMPTS)
             }
+            Log.w(Log.Tag.PAIR, "Сопряжение отклонено: неверный PIN (${a.failures} из $MAX_FAILURES), «$sender», адрес $from")
             return Result.Denied(DenyReason.WRONG_PIN)
         }
         val token = ByteArray(32).also(random::nextBytes).joinToString("") { "%02x".format(it) }
-        tokens.add(PairedSender(token, sender, now, secure, guest = open && !eco && !constantTimeEquals(pin, this.pin)))
+        // Права Deixis Dev — только тому, кто доказал ключ экосистемы: само объявление edition без ключа ничего не даёт.
+        val dev = eco && edition == DEV_EDITION
+        val guest = open && !eco && !constantTimeEquals(pin, this.pin)
+        tokens.add(PairedSender(token, sender, now, secure, guest = guest, dev = dev))
+        Log.i(Log.Tag.PAIR, "Сопряжение выдано: «$sender»${from?.let { ", адрес $it" }.orEmpty()}${if (eco) ", по ключу экосистемы" else ""}${if (guest) ", гость" else ""}${if (dev) ", права Dev" else ""}${if (edition == DEV_EDITION && !dev) " (объявил Dev без ключа: проигнорировано)" else ""}")
         if (eco) lastEco = token
         from?.let { attempts.remove(it) }
         if (!eco) rotate()
@@ -116,6 +123,9 @@ class Pairing(
     /** Токен выдан «открытым экраном» без PIN: такой пульт показывает, но не управляет экраном (память, обновление, доступ). */
     fun isGuest(token: String?): Boolean = token != null && tokens.all().firstOrNull { constantTimeEquals(it.token, token) }?.guest == true
 
+    /** Токен Deixis Dev: выдан по ключу экосистемы устройству, объявившему себя Dev. Только такой токен открывает `/api/dev/…`. */
+    fun isDev(token: String?): Boolean = token != null && tokens.all().firstOrNull { constantTimeEquals(it.token, token) }?.dev == true
+
     fun forget(token: String) = tokens.remove(token)
 
     /** Забыть все сопряжения: каждому пульту придётся ввести PIN заново. */
@@ -145,6 +155,8 @@ class Pairing(
         private const val TOUCH_EVERY_MS = 24L * 60 * 60_000L
         /** Сколько адресов помнится: старые забываются, память не растёт от перебора адресов. */
         private const val MAX_TRACKED = 256
+        /** Как Deixis Dev называет себя в запросе сопряжения ([app.deixis.phone.Edition.DEV] — `dev`). */
+        const val DEV_EDITION = "dev"
         private val FIXED_PIN = Regex("[0-9]{4,8}")
         private val LOOPBACK_ADDRESSES = setOf("127.0.0.1", "::1", "0:0:0:0:0:0:0:1", "localhost")
     }
@@ -161,6 +173,8 @@ data class PairedSender(
     val usedAt: Long = 0L,
     /** Вошёл на «открытый экран» без PIN: только показ ([Pairing.isGuest]). */
     val guest: Boolean = false,
+    /** Deixis Dev с проверенным ключом экосистемы: исключительные права администратора-разработчика ([Pairing.isDev]). */
+    val dev: Boolean = false,
 )
 
 interface TokenStore {

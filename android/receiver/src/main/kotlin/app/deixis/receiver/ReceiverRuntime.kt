@@ -13,6 +13,7 @@ import app.deixis.core.FileStore
 import app.deixis.core.FileTokenStore
 import app.deixis.core.PageRenderer
 import app.deixis.core.loadViewKey
+import app.deixis.core.logExtra
 import app.deixis.core.Pairing
 import app.deixis.core.PairingCode
 import app.deixis.core.ReceiverCore
@@ -101,6 +102,8 @@ class ReceiverRuntime(
         // Журнал экрана — в файл; диагностика экрана — общие проверки и Android (Wi-Fi, проигрыватель, экран).
         app.deixis.diag.Log.toFile(dataDir)
         app.deixis.diag.Log.catchUncaught()
+        app.deixis.diag.Log.started("Deixis ${core.info.platform}", core.info.appVersion)
+        app.deixis.diag.Log.startMonitor { core.logExtra() }
         core.diagChecks = {
             app.deixis.diag.Checks.common(dataDir) +
                 listOf(AndroidChecks.device(), AndroidChecks.wifi(appContext), AndroidChecks.screen(appContext), AndroidChecks.player(appContext))

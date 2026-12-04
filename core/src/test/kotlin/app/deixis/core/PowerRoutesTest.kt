@@ -27,7 +27,8 @@ import kotlin.test.assertTrue
 /** Питание с дистанции (Dev): права администратора, подтверждение «опасных» действий, список поддерживаемых. */
 class PowerRoutesTest {
     private val dir = createTempDirectory("power").toFile()
-    private val pairing = Pairing(MemoryTokenStore())
+    private val key = "ABCD-EFGH-JKLM-NPQR"
+    private val pairing = Pairing(MemoryTokenStore()).also { it.setPolicy(AccessPolicy(ecosystemKey = key)) }
     private val core = ReceiverCore(ReceiverInfo("pc", "Компьютер", "test", "0"), FileStore(File(dir, "files")), pairing)
     private val server = ReceiverServer(core, port = 0)
     private val http = HttpClient(CIO) { expectSuccess = false }
@@ -44,7 +45,7 @@ class PowerRoutesTest {
     fun start() = runBlocking {
         port = server.start()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        admin = SenderClient("127.0.0.1", port, "пульт", scope).let { c -> c.pair(pairing.pin).also { c.close() } }
+        admin = SenderClient("127.0.0.1", port, "пульт", scope).apply { edition = "dev" }.let { c -> c.pair(Ecosystem.proof(key, "пульт")).also { c.close() } }
         scope.cancel()
     }
 

@@ -59,6 +59,8 @@ class PhoneApp : Application() {
         // Журнал пульта — в файл log.txt (для «Диагностики»), необработанные ошибки — с причиной.
         app.deixis.diag.Log.toFile(filesDir)
         app.deixis.diag.Log.catchUncaught()
+        app.deixis.diag.Log.started("Deixis ${BuildConfig.EDITION}", runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty())
+        app.deixis.diag.Log.startMonitor()
         // Библиотека читается сразу при старте процесса, в фоне, пока создаётся окно: экран пульта не ждёт её
         // в главном потоке (by lazy — один раз; окно, если успеет раньше, дождётся того же чтения).
         appScope.launch { runCatching { controller } }

@@ -409,6 +409,9 @@ Ktor CIO TLS не умеет, поэтому:
 | `POST /api/update` | токен | `UpdateRequest{action, mode?, channel?}`; `action` = `"check"`, `"install"` или любое другое (только настройки) | `UpdateState` | `Updates.kt` |
 | `GET /api/diagnostics?lang=ru\|uz\|en` | токен | — | `DiagReport{device, app, system, at, checks: [CheckResult{id, title, status: OK/WARN/FAIL, detail, advice?}], problems}` | `DiagRoutes.kt` |
 | `GET /api/diagnostics/log` | токен | — | журнал экрана, `text/plain; charset=utf-8`, `Content-Disposition: attachment; filename="deixis-<platform>-log.txt"` | `DiagRoutes.kt` |
+| `GET /api/dev/info` | токен Dev | — | JSON `DevInfo`: устройство, система, память, диск, сеть, подключённые, журнал | `DevRoutes.kt` |
+| `GET /api/dev/log` | токен Dev | `since`, `level`, `limit`, `q` | JSON `DevLog` — записи журнала из памяти | `DevRoutes.kt` |
+| `GET /api/dev/log/file` | токен Dev | `max` | файл журнала (все сегменты, хвост до `max` байт), `text/plain` | `DevRoutes.kt` |
 | `GET /api/library` | токен | — | `library.json` пульта компьютера как есть (`StoreData`, формат `DeixisJson`); 404 — на экране библиотеки нет (ТВ, телефон) | `LibraryRoutes.kt`, `ReceiverCore.library` |
 
 `phase`: `idle`, `checking`, `uptodate`, `available`, `downloading`, `ready`, `installing`, `error`.

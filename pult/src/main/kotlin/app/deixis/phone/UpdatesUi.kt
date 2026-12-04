@@ -129,6 +129,7 @@ fun ScreenUpdateSheet(c: Controller, t: Target) {
     ScreenStorage(c, t)
     ScreenLibrary(c, t)
     ScreenInputs(c, t)
+    DevToolsEntry(c, t)
     val st = s
     if (st == null) {
         Note(if (loaded) L.screenNoUpdate else L.linkToScreen)
