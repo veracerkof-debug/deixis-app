@@ -41,6 +41,21 @@ class BibleLibrary(private val platform: Platform) {
         return modules().first { it.fileName == safe }
     }
 
+    /** Файлы модулей в папке пульта (для синхронизации между устройствами). */
+    fun files(): List<File> = dir.listFiles { f -> f.isFile && f.name.endsWith(".SQLite3", ignoreCase = true) }.orEmpty().toList()
+
+    /** Поставить пришедший по сети модуль [name] из файла [src]: сначала проверка, что это Библия, потом замена прежнего. false — не модуль. */
+    fun place(name: String, src: File): Boolean {
+        val tmp = File(dir, "$name.tmp")
+        src.copyTo(tmp, overwrite = true)
+        val ok = runCatching { BibleModule(platform.sql(tmp), name).use { it.books.isNotEmpty() } }.getOrDefault(false)
+        if (!ok) { tmp.delete(); return false }
+        open.remove(name)?.close()
+        val target = File(dir, name)
+        target.delete()
+        return tmp.renameTo(target)
+    }
+
     fun remove(fileName: String) {
         open.remove(fileName)?.close()
         File(dir, fileName).delete()

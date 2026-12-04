@@ -58,6 +58,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -300,7 +301,8 @@ class Controller(val platform: Platform) {
         }
         data.value = store.replace(d)
     }
-    private fun edit(change: (StoreData) -> StoreData) { data.value = store.update(change) }
+    /** Правка данных. Попутно проставляются миги правок сетлистов, тем и настроек: по ним устройства решают, чья правка новее. */
+    private fun edit(change: (StoreData) -> StoreData) { data.value = store.update { d -> stampChanges(d, change(d)) } }
 
     val settings: StateFlow<AppSettings> = data.map { it.settings }.stateIn(scope, SharingStarted.Eagerly, store.data.settings)
     /** Первая регистрация: имена и внутренний ID устройства (создаётся один раз, не меняется). */
@@ -1366,7 +1368,7 @@ class Controller(val platform: Platform) {
         d.copy(themes = if (d.themes.any { it.id == t.id }) d.themes.map { if (it.id == t.id) own else it } else d.themes + own)
     }
 
-    fun deleteTheme(id: String) = edit { d -> d.copy(themes = d.themes.filter { it.id != id }) }
+    fun deleteTheme(id: String) = edit { d -> d.copy(themes = d.themes.filter { it.id != id }).withDeleted("theme:$id") }
 
     /** Фото телефона как фон темы: хэш считается сразу, файл передаётся при показе. */
     suspend fun backgroundFrom(uri: String): FileRef = withContext(Dispatchers.IO) {
@@ -1871,6 +1873,7 @@ class Controller(val platform: Platform) {
         if (preview.value?.source?.itemId == id) preview.value = null
         val showing = live.value?.source?.itemId == id
         edit { d ->
+            val demo = d.items.firstOrNull { it.id == id }?.let(::isDemo) == true
             d.copy(
                 items = d.items.filter { it.id != id },
                 setlists = d.setlists.map { s -> s.copy(items = s.items.filter { it != id }) },
@@ -1878,7 +1881,7 @@ class Controller(val platform: Platform) {
                 styles = d.styles.filterKeys { k -> k != "item:$id" && !k.startsWith("slide:$id:") },
                 hashes = d.hashes - id,
                 conversions = d.conversions - id,
-            )
+            ).let { if (demo) it else it.withDeleted("item:$id") }
         }
         // Переведённый PDF нужен, пока презентация в зале.
         if (!showing) File(File(platform.filesDir, "converted"), "$id.pdf").delete()
@@ -1908,7 +1911,7 @@ class Controller(val platform: Platform) {
     fun deleteSet(id: String) = edit { d ->
         val rest = d.setlists.filter { it.id != id }
         val next = if (d.active == id) rest.minByOrNull { kotlin.math.abs(it.day.toEpochDay() - LocalDate.now().toEpochDay()) }?.id else d.active
-        d.copy(setlists = rest, active = next, styles = d.styles - "set:$id")
+        d.copy(setlists = rest, active = next, styles = d.styles - "set:$id").let { if (d.setlists.firstOrNull { s -> s.id == id }?.title == DEMO_SET) it else it.withDeleted("setlist:$id") }
     }
 
     /** Есть ли ещё что-то из демо-набора первого запуска. */
@@ -2077,6 +2080,7 @@ class Controller(val platform: Platform) {
 
     fun removeBible(fileName: String) {
         bible.remove(fileName)
+        if (fileName !in DefaultBibles.FILES) edit { it.withDeleted("bible:$fileName") }
         bible.selected = bible.selected - fileName
         bibleModules.value = bible.modules()
         scriptureCache.clear()
@@ -2172,7 +2176,115 @@ class Controller(val platform: Platform) {
         Target.Kind.LOCAL -> "local"
         else -> t.id
     }
+
+    // ——— Глубинная синхронизация своих устройств ———
+    // Работает только при включённом тумблере и заданном ключе экосистемы: сервер для своих устройств, поиск их в сети
+    // и обмен — раз в [SYNC_EVERY_MS] и сразу, когда в сети появляется новое устройство. Новых служб Android не заводится:
+    // всё идёт, пока приложение живо (служба связи с экранами у него и так есть).
+
+    /** Итог последнего обмена и идёт ли он сейчас. */
+    data class SyncState(val running: Boolean = false, val lastAt: Long = 0, val pulled: Int = 0, val pushed: Int = 0, val failed: Int = 0, val conflicts: Int = 0, val peers: Int = 0)
+
+    val syncState = MutableStateFlow(SyncState())
+    /** Записи, что ждут согласия оператора (тяжелее 100 МБ) или места у принимающего устройства. */
+    val syncWaiting = MutableStateFlow<List<app.deixis.core.sync.WaitingItem>>(emptyList())
+
+    private val syncKick = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+    private val syncApproved = mutableSetOf<String>()
+    @Volatile private var syncPeers: List<app.deixis.core.sync.FoundSyncPeer> = emptyList()
+
+    /** Данные пульта для синхронизации. Правки идут через главный поток, как и все остальные. */
+    val syncStore: PultSyncStore by lazy {
+        PultSyncStore(
+            filesDir = platform.filesDir,
+            read = { store.data },
+            edit = { change -> kotlinx.coroutines.runBlocking(Dispatchers.Main.immediate) { edit(change) } },
+            backup = { d, reason -> backups.save(d, reason) },
+            bibles = object : SyncBibleFiles {
+                override fun files() = bible.files()
+                override fun place(name: String, src: File) = bible.place(name, src)
+                override fun remove(name: String) = bible.remove(name)
+            },
+            openUri = { runCatching { platform.open(it) }.getOrNull() },
+            fileSize = { runCatching { platform.meta(it).size }.getOrDefault(0L) },
+            fileUri = { platform.fileUri(it) },
+            isDemo = ::isDemo,
+            isDemoSetlist = { it.title == DEMO_SET },
+            normalizeSettings = ::forEdition,
+            onOutside = { scope.launch(Dispatchers.IO) { bibleModules.value = bible.modules(); scriptureCache.clear(); warmScripture() } },
+        )
+    }
+
+    /** «Синхронизировать»: обменяться сейчас; ждущее согласия (тяжелее 100 МБ) — принять. */
+    fun syncNow(approveWaiting: Boolean = true) {
+        if (approveWaiting) synchronized(syncApproved) { syncApproved += syncWaiting.value.map { it.entry.id } }
+        syncKick.trySend(Unit)
+    }
+
+    private fun startSync() {
+        scope.launch {
+            settings.map { it.deepSync && app.deixis.core.Ecosystem.valid(it.ecosystemKey) }.distinctUntilChanged().collectLatest { on ->
+                syncState.value = SyncState()
+                syncWaiting.value = emptyList()
+                if (on) runCatching { runSync() }.onFailure { if (it !is kotlinx.coroutines.CancellationException) app.deixis.diag.Log.w("sync", "синхронизация остановлена", it) }
+            }
+        }
+    }
+
+    private suspend fun runSync() = withContext(Dispatchers.IO) {
+        if (settings.value.deviceUid.isEmpty()) withContext(Dispatchers.Main) { setSettings { it.copy(deviceUid = "dx-" + Store.newId() + Store.newId()) } }
+        val uid = settings.value.deviceUid
+        val key = { settings.value.ecosystemKey.takeIf { app.deixis.core.Ecosystem.valid(it) } }
+        val tmp = File(platform.cacheDir, "sync").apply { mkdirs() }
+        val name = settings.value.deviceLabel.ifEmpty { deviceName }
+        val host = app.deixis.core.sync.SyncHost(syncStore, key, uid, name, tmpDir = tmp)
+        val client = app.deixis.core.sync.SyncClient(syncStore, key, uid, tmpDir = tmp, findPeers = { syncPeers })
+        platform.multicast(true)
+        try {
+            host.start()
+            val watcher = launch {
+                while (true) {
+                    runCatching {
+                        app.deixis.core.sync.SyncDiscovery.browse().collect { list ->
+                            val known = syncPeers.map { it.id }.toSet()
+                            syncPeers = list
+                            if (list.any { it.id != uid && it.id !in known }) syncKick.trySend(Unit)
+                        }
+                    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it else app.deixis.diag.Log.w("sync", "поиск своих устройств не удался", it) }
+                    delay(SYNC_RETRY_MS)
+                }
+            }
+            val ticker = launch { while (true) { delay(SYNC_EVERY_MS); syncKick.trySend(Unit) } }
+            syncKick.trySend(Unit)
+            try {
+                for (k in syncKick) syncCycle(client, uid)
+            } finally { watcher.cancel(); ticker.cancel() }
+        } finally {
+            host.stop()
+            client.close()
+            syncPeers = emptyList()
+            if (browseJob?.isActive != true) platform.multicast(false)
+        }
+    }
+
+    private suspend fun syncCycle(client: app.deixis.core.sync.SyncClient, uid: String) {
+        syncState.update { it.copy(running = true) }
+        val approved = synchronized(syncApproved) { syncApproved.toSet() }
+        val reports = runCatching { client.syncAll(approved) }.getOrDefault(emptyList())
+        // Пир с другим ключом или не ответивший — не ошибка оператору: он просто не «свой».
+        val ok = reports.filter { it.error == null }
+        val waiting = ok.flatMap { it.waiting }.distinctBy { it.entry.id to it.direction }
+        synchronized(syncApproved) { syncApproved.retainAll(waiting.map { it.entry.id }.toSet()) }
+        syncWaiting.value = waiting
+        syncState.value = SyncState(false, System.currentTimeMillis(), ok.sumOf { it.pulled }, ok.sumOf { it.pushed }, ok.sumOf { it.failed }, ok.sumOf { it.conflicts }, syncPeers.count { it.id != uid })
+    }
+
+    // Запуск — в самом конце: к этому месту все поля класса уже созданы.
+    init { startSync() }
 }
+
+private const val SYNC_EVERY_MS = 5 * 60_000L
+private const val SYNC_RETRY_MS = 30_000L
 
 /** Журнал экрана в отчёте — последние полмегабайта: начало дня обычно не нужно. */
 private const val MAX_SCREEN_LOG = 512 * 1024

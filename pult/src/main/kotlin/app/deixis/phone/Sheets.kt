@@ -488,7 +488,10 @@ private fun SettingsDataPage(c: Controller) {
             c.restoreDemo(); ui.closeAll(); ui.toast(L.demoOnMain)
         })
     }
-    if (c.can(RoleFeature.BACKUPS)) BackupsSection(c, LocalUi.current)
+    if (c.can(RoleFeature.BACKUPS)) {
+        SyncSettingsBlock(c)
+        BackupsSection(c, LocalUi.current)
+    }
 }
 
 /** Помощь: диагностика, отзыв, версия. */
