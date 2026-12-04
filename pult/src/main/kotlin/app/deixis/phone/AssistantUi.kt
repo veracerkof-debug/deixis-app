@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -193,6 +194,27 @@ private fun <S : Any> AssistantPanel(c: Controller, ui: Ui, engine: ProposalEngi
         }
     }
     if (!settings.informed && settings.ready) Note(L.assistantPressSave)
+
+    // Ручной режим (как в Melete): запрос копируется в любую нейросеть, ответ вставляется обратно. Ни API, ни ключа не нужно.
+    GHead(L.assistantManual)
+    Note(L.assistantManualNote)
+    var pasted by remember { mutableStateOf("") }
+    Btn(L.assistantCopyRequest, Modifier.fillMaxWidth(), icon = "copy", enabled = input.isNotBlank()) {
+        // i18n:off
+        val log = chat.joinToString("\n") { (if (it.mine) "Человек: " else "Помощник: ") + it.text }
+        c.platform.copyText(system + "\n\n" + OpenAiProvider.PROTOCOL + (if (log.isNotEmpty()) "\n\n" + log else "") + "\n\nЗапрос человека: " + input.trim())
+        // i18n:on
+        ui.toast(L.assistantRequestCopied)
+    }
+    Field(pasted, L.assistantPasteHint, single = false, minHeight = T.btn * 2) { pasted = it }
+    Btn(L.assistantParse, Modifier.fillMaxWidth(), kind = BtnKind.TINT, enabled = pasted.isNotBlank()) {
+        val q = input.trim().ifEmpty { "-" }
+        chat += Line(true, q); input = ""
+        val turn = OpenAiProvider.parseTurn(pasted.trim()); pasted = ""
+        val reply = Assistant(engine, app.deixis.core.ai.ScriptedProvider(listOf(turn)), system, target).ask(q)
+        chat += Line(false, reply.text)
+        if (engine.journal.any { it.auto && !it.undone }) publish() else tick++
+    }
 
     if (engine.journal.isNotEmpty()) {
         GHead(L.assistantJournal)
