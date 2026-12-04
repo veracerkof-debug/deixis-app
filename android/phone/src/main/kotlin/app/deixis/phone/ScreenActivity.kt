@@ -42,12 +42,19 @@ class ScreenActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         hideSystemBars()
         val runtime = ScreenRuntime.get(this)
+        if (BuildConfig.EDITION == "dev") AndroidPower.current = java.lang.ref.WeakReference(this)
         ScreenRole.mark(this, true)
         player = VlcPlayer(this) { runtime.core.reportError(it) }
         setContent { ReceiverScreen(runtime, player, overscan = isTelevision(this)) }
         // «Уйти с экранов»: Deixis уходит назад, на экране — то, что под ним.
         followAway(runtime)
         guardBackOnHall()
+    }
+
+    /** Касание или клавиша будит погашенный командой экран (только Deixis Dev). */
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        if (BuildConfig.EDITION == "dev") AndroidPower.restore(this)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -104,6 +111,7 @@ private object ScreenRuntime {
         ReceiverRuntime(app, name, platform, File(app.filesDir, "screen")).also { rt ->
             runtime = rt
             // Пульт может обновить этот экран, как Deixis TV.
+            if (BuildConfig.EDITION == "dev") rt.core.power = AndroidPower()
             val phone = app as PhoneApp
             if (!ApkUpdates.fromPlay(app)) rt.core.updates = ScreenUpdateHost(app, rt.core, phone.updater, scope)
             // Сбой запуска не роняет приложение: пульт телефона работает и без экрана на нём.

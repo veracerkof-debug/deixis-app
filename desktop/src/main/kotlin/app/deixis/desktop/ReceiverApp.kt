@@ -136,9 +136,12 @@ class ReceiverApp(private val opts: ReceiverOptions) : OutputHost {
         // PPTX и PPT переводятся в PDF всегда: PowerPoint, LibreOffice или Keynote этого компьютера,
         // без них — встроенный перевод. Документы и таблицы — только Office или LibreOffice.
         val engines = findPdfEngines()
+        // Питание с дистанции и MAC для Wake-on-LAN — только в Deixis Dev; в остальных версиях ничего этого нет.
+        val dev = app.deixis.phone.Edition.of(ReceiverApp::class.java.getResourceAsStream("/deixis-edition.txt")?.use { it.readBytes().decodeToString().trim() }) == app.deixis.phone.Edition.DEV
         val info = ReceiverInfo(
             id, name, "desktop-" + System.getProperty("os.name").lowercase(), APP_VERSION, screen.width, screen.height,
             holyrics = true, convert = true, documents = engines.any { it.accepts(File("document.docx")) },
+            mac = if (dev) DesktopPower.primaryMac() else "",
         )
         val pairing = Pairing(FileTokenStore(File(opts.dataDir, "tokens.json")), policyFile = File(opts.dataDir, "access.json"))
         core = ReceiverCore(info, FileStore(File(opts.dataDir, "files")), pairing, loadViewKey(File(opts.dataDir, "view-key")))
@@ -164,6 +167,7 @@ class ReceiverApp(private val opts: ReceiverOptions) : OutputHost {
         airPlay = AirPlayHost(core, opts.dataDir) { address }
         core.airPlay = airPlay
         core.capture = DesktopCapture()
+        if (dev) core.power = DesktopPower()
         // Телефон берёт библиотеку и сетлисты этого компьютера: живая — из пульта, иначе файл на диске.
         core.library = {
             pultController?.libraryText()

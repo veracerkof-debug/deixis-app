@@ -497,6 +497,20 @@ class SenderClient(
         DeixisJson.decodeFromString(AccessPolicy.serializer(), r.bodyAsText())
     }.getOrNull()
 
+    /** Что экран умеет из питания (только Deixis Dev); null — не умеет, не Dev, старая версия или нет прав. */
+    suspend fun powerState(): PowerState? = runCatching {
+        val t = token ?: return null
+        val r = http.get("${base()}/api/power") { header("Authorization", "Bearer $t") }
+        if (r.status != HttpStatusCode.OK) return null
+        DeixisJson.decodeFromString(PowerState.serializer(), r.bodyAsText())
+    }.getOrNull()
+
+    /** Питание экрана: true — экран принял команду. «Опасные» (выключение, перезапуск) идут только с [confirm]. */
+    suspend fun power(action: PowerAction, confirm: Boolean = false): Boolean = runCatching {
+        val t = token ?: return false
+        http.post("${base()}/api/power?action=${action.id}${if (confirm) "&confirm=1" else ""}") { header("Authorization", "Bearer $t") }.status == HttpStatusCode.Accepted
+    }.getOrDefault(false)
+
     /** Диагностика экрана на языке [lang]; null — старая версия экрана. */
     suspend fun diagnostics(lang: String?): app.deixis.diag.DiagReport? {
         val t = token ?: return null

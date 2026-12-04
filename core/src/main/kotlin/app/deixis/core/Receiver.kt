@@ -160,6 +160,9 @@ class ReceiverCore(
     @Volatile var libraryInbox: suspend (String) -> Boolean = { false }
     @Volatile var diagChecks: () -> List<app.deixis.diag.Check> = { emptyList() }
 
+    /** Питание этого устройства с дистанции (GET и POST /api/power) — только Deixis Dev; null — нет или не Dev. */
+    @Volatile var power: PowerControl? = null
+
     /** Кто подключён и кто ждёт подтверждения оператора. */
     val peers = PeerDesk()
 
@@ -446,6 +449,7 @@ class ReceiverServer(
                 libraryRoutes(core) { admin() }
                 storageRoutes(core) { admin() }
                 accessRoutes(core) { admin() }
+                powerRoutes(core) { admin() }
             }
         }
         s.start(wait = false)

@@ -657,6 +657,26 @@ class Controller(val platform: Platform) {
     suspend fun screenAccess(t: Target, next: app.deixis.core.AccessPolicy? = null): app.deixis.core.AccessPolicy? =
         outs.value.firstOrNull { it.target.id == t.id }?.client?.let { withContext(Dispatchers.IO) { runCatching { it.access(next) }.getOrNull() } }
 
+    // ——— Питание экрана (только Deixis Dev, PowerUi.kt) ———
+    /** Что экран умеет из питания; запоминает его MAC для «Разбудить». null — не умеет, не Dev или нет связи. */
+    suspend fun screenPower(t: Target): app.deixis.core.PowerState? {
+        val o = outs.value.firstOrNull { it.target.id == t.id } ?: return null
+        o.info()?.mac?.takeIf { it.isNotBlank() }?.let { mac -> prefs.edit { putString("mac.${t.id}", mac) } }
+        return withContext(Dispatchers.IO) { runCatching { o.client.powerState() }.getOrNull() }
+    }
+
+    suspend fun screenPowerDo(t: Target, action: app.deixis.core.PowerAction, confirm: Boolean = false): Boolean =
+        outs.value.firstOrNull { it.target.id == t.id }?.client?.let { withContext(Dispatchers.IO) { it.power(action, confirm) } } ?: false
+
+    /** MAC экрана, если известен (ответ приёмника при подключении); пусто — будить нечем. */
+    fun screenMac(t: Target): String = prefs.getString("mac.${t.id}", null).orEmpty()
+
+    /** Магический пакет Wake-on-LAN на экран [t]; false — MAC неизвестен. */
+    suspend fun wakeScreen(t: Target): Boolean {
+        val mac = screenMac(t).takeIf { it.isNotBlank() } ?: return false
+        return withContext(Dispatchers.IO) { app.deixis.core.WakeOnLan.send(mac, listOfNotNull("255.255.255.255", app.deixis.core.WakeOnLan.subnetBroadcast(t.host))) }
+    }
+
     suspend fun screenAirPlay(t: Target, on: Boolean? = null): Boolean? =
         outs.value.firstOrNull { it.target.id == t.id }?.client?.let { runCatching { it.airPlay(on) }.getOrNull() }
 

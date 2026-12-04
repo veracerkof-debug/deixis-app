@@ -275,6 +275,8 @@ data class ReceiverInfo(
     /** Шифрованный вход приёмника (0 — нет: старая версия или веб-страница) и отпечаток его сертификата. */
     val tlsPort: Int = 0,
     val fingerprint: String = "",
+    /** MAC сетевой карты (`aa:bb:…`) для Wake-on-LAN; пусто — неизвестен (телефон, ТВ по Wi-Fi). */
+    val mac: String = "",
 )
 
 @Serializable

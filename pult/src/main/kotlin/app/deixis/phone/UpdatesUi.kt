@@ -124,6 +124,7 @@ fun ScreenUpdateSheet(c: Controller, t: Target) {
     }
     fun send(req: UpdateRequest) { scope.launch { c.screenUpdate(t, req)?.let { s = it } } }
     ScreenIdentity(c, t)
+    ScreenPower(c, t)
     ScreenAccess(c, t)
     ScreenStorage(c, t)
     ScreenLibrary(c, t)
