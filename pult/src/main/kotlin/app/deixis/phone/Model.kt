@@ -87,6 +87,8 @@ data class LibItem(
     /** Оформление, пришедшее с элементом (например тема Holyrics). */
     val style: TextStyle? = null,
     val created: Long = System.currentTimeMillis(),
+    /** Последняя правка (мс): по ней при слиянии устройств побеждает более свежая. 0 — не правился после появления поля. */
+    val modified: Long = 0,
     /** Видео: как ложится на экран и чем заполнены поля. */
     val videoFit: app.deixis.core.VideoFit = app.deixis.core.VideoFit.FIT,
     val videoBackdrop: app.deixis.core.VideoBackdrop = app.deixis.core.VideoBackdrop.BLACK,

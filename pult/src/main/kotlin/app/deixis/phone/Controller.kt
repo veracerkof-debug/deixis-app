@@ -253,6 +253,21 @@ class Controller(val platform: Platform) {
         return true
     }
 
+    /**
+     * Слить библиотеку компьютера с текущей: ничего не теряется. Новое добавляется, у совпавших по id побеждает более
+     * свежая правка; удаления не переносятся (удалённое на одном устройстве остаётся на другом). false — компьютер не ответил.
+     */
+    suspend fun mergeComputerLibrary(t: Target): Boolean {
+        val o = outs.value.firstOrNull { it.target.id == t.id } ?: return false
+        val text = withContext(Dispatchers.IO) { runCatching { o.client.library() }.getOrNull() } ?: return false
+        val read = withContext(Dispatchers.Default) { StoreRead.read(text) } ?: return false
+        withContext(Dispatchers.Main) {
+            edit { LibraryMerge.merge(it, read.data.copy(localFiles = emptyMap())) }
+            outs.value.filter { it.client.connection.value is Connection.Connected }.forEach { refreshStored(it) }
+        }
+        return true
+    }
+
     /** Копия сейчас (кнопка в настройках или перед обновлением). */
     fun backupNow(reason: String = "manual"): String = backups.save(store.data, reason)
 
@@ -1819,7 +1834,8 @@ class Controller(val platform: Platform) {
     /** Перенесённое из Holyrics — в библиотеку, темы и сетлист плейлиста (повторный перенос обновляет). */
     fun importHolyrics(haul: HolyricsHaul) = edit { d -> HolyricsImport.merge(d, haul) }
 
-    fun saveItem(item: LibItem) = edit { d ->
+    fun saveItem(item0: LibItem) = edit { d ->
+        val item = item0.copy(modified = System.currentTimeMillis())
         val exists = d.items.any { it.id == item.id }
         d.copy(items = if (exists) d.items.map { if (it.id == item.id) item else it } else listOf(item) + d.items)
     }

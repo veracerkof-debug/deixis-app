@@ -167,6 +167,16 @@ fun ScreenLibrary(c: Controller, t: Target) {
             }
         }
     }
+    Group {
+        Cell(L.computerLibraryMerge, L.computerLibraryMergeSub, chevron = null) {
+            Pill(L.computerLibraryMergeBtn) {
+                if (!busy) scope.launch {
+                    busy = true
+                    try { result = c.mergeComputerLibrary(t) } finally { busy = false }
+                }
+            }
+        }
+    }
     when (result) {
         true -> Note(L.computerLibraryDone)
         false -> Note(L.computerLibraryFail)
