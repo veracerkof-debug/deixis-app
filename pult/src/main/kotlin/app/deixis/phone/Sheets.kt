@@ -825,19 +825,16 @@ internal fun AccessBlock(ac: AccessControl, ui: Ui) {
     var pol by remember { mutableStateOf(ac.policy()) }
     var pin by remember { mutableStateOf(pol.fixedPin.orEmpty()) }
     GHead(L.accessTitle)
-    Group {
-        listOf(
-            app.deixis.core.AccessMode.PIN_ONCE to (L.accessOnce to L.accessOnceSub),
-            app.deixis.core.AccessMode.PIN_ALWAYS to (L.accessAlways to L.accessAlwaysSub),
-            app.deixis.core.AccessMode.OPEN to (L.accessOpen to L.accessOpenSub),
-        ).forEachIndexed { i, (m, t) ->
-            if (i > 0) Sep()
-            Cell(t.first, t.second, if (pol.mode == m) "check" else null, chevron = null, onClick = {
-                val next = pol.copy(mode = m)
-                if (ac.set(next)) pol = next
-            })
-        }
+    val modes = listOf(
+        app.deixis.core.AccessMode.PIN_ONCE to (L.accessOnce to L.accessOnceSub),
+        app.deixis.core.AccessMode.PIN_ALWAYS to (L.accessAlways to L.accessAlwaysSub),
+        app.deixis.core.AccessMode.OPEN to (L.accessOpen to L.accessOpenSub),
+    )
+    Seg(modes.map { it.second.first }, modes.indexOfFirst { it.first == pol.mode }.coerceAtLeast(0)) { i ->
+        val next = pol.copy(mode = modes[i].first)
+        if (ac.set(next)) pol = next
     }
+    Note(modes.first { it.first == pol.mode }.second.second, Modifier.padding(top = T.gapS))
     if (pol.mode != app.deixis.core.AccessMode.OPEN) {
         Group(Modifier.padding(top = T.gap)) {
             Field(pin, L.accessPinHint, keyboard = androidx.compose.ui.text.input.KeyboardType.NumberPassword) { v -> pin = v.filter { it.isDigit() }.take(8) }
