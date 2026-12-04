@@ -102,9 +102,9 @@ fun parseReleases(json: String): List<Release> =
         }
 
 /** Версия программы по метке выпуска: «v1.2.3» — обычная (""), «v1.2.3-teacher» / «-student» — Teacher и Student, «v1.2.3-dev» — Dev. */
-fun editionSuffix(editionId: String): String = when (editionId) { "teacher" -> "teacher"; "student" -> "student"; "dev" -> "dev"; else -> "" }
+fun editionSuffix(editionId: String): String = when (editionId) { "education" -> "edu"; "teacher" -> "teacher"; "student" -> "student"; "dev" -> "dev"; else -> "" }
 
-fun editionOfTag(tag: String): String = tag.substringAfter('-', "").takeIf { it == "teacher" || it == "student" || it == "dev" } ?: ""
+fun editionOfTag(tag: String): String = tag.substringAfter('-', "").takeIf { it == "edu" || it == "teacher" || it == "student" || it == "dev" } ?: ""
 
 /** Стабильный канал видит только стабильные выпуски; пробный — все, самый новый. */
 fun latestFor(releases: List<Release>, channel: UpdateChannel): Release? =
@@ -122,7 +122,7 @@ fun pickAsset(release: Release, target: UpdateTarget, abis: List<String> = empty
         return abis.firstNotNullOfOrNull { byAbi[it] } ?: byAbi["all"]
     }
     return when (target) {
-        UpdateTarget.PHONE -> apk(when (edition) { "teacher" -> "Deixis-Teacher"; "student" -> "Deixis-Student"; "dev" -> "Deixis-Dev"; else -> "Deixis" })
+        UpdateTarget.PHONE -> apk(when (edition) { "edu" -> "Deixis-Education"; "teacher" -> "Deixis-Teacher"; "student" -> "Deixis-Student"; "dev" -> "Deixis-Dev"; else -> "Deixis" })
         UpdateTarget.TV -> apk("Deixis-TV")
         UpdateTarget.WINDOWS -> release.assets.firstOrNull { it.name.endsWith(".msi", true) }
         UpdateTarget.MAC -> release.assets.firstOrNull { it.name.endsWith(".dmg", true) }
@@ -334,7 +334,7 @@ class Updater(
     private val scope: CoroutineScope,
     private val abis: List<String> = emptyList(),
     private val source: ReleaseSource = GitHubReleases(),
-    /** Версия программы: "" (Deixis), "teacher", "student", "dev" — берутся только свои выпуски. */
+    /** Версия программы: "" (Deixis), "edu", "teacher", "student", "dev" — берутся только свои выпуски. */
     private val edition: String = "",
     /** Ставит проверенный файл. Ошибку бросает — она видна в настройках. */
     private val installer: suspend (File, Release) -> Unit,

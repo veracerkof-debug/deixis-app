@@ -12,9 +12,9 @@ on:
         required: false
         default: ""
       edition:
-        description: "Версия программы: standard (Deixis), teacher (Deixis Teacher), student (Deixis Student), dev (Deixis Dev)"
+        description: "Версия программы: standard (Deixis), education (Deixis Education, умная доска), teacher (Deixis Teacher), student (Deixis Student), dev (Deixis Dev)"
         type: choice
-        options: [standard, teacher, student, dev]
+        options: [standard, education, teacher, student, dev]
         default: standard
       publish:
         description: "Опубликовать релиз"
@@ -96,7 +96,7 @@ jobs:
           for app in phone tv; do
             name=$([ "$app" = phone ] && echo "Deixis" || echo "Deixis-TV")
             if [ "$app" = phone ]; then
-              case "$DEIXIS_EDITION" in teacher) name="Deixis-Teacher";; student) name="Deixis-Student";; dev) name="Deixis-Dev";; esac
+              case "$DEIXIS_EDITION" in education) name="Deixis-Education";; teacher) name="Deixis-Teacher";; student) name="Deixis-Student";; dev) name="Deixis-Dev";; esac
             fi
             for f in android/$app/build/outputs/apk/release/*.apk; do
               abi=$(basename "$f" .apk | sed -E "s/^$app-//; s/-release(-unsigned)?$//")
@@ -226,7 +226,7 @@ jobs:
       - name: Установщик
         run: |
           PKG_NAME=Deixis
-          case "$DEIXIS_EDITION" in teacher) PKG_NAME="Deixis Teacher";; student) PKG_NAME="Deixis Student";; dev) PKG_NAME="Deixis Dev";; esac
+          case "$DEIXIS_EDITION" in education) PKG_NAME="Deixis Education";; teacher) PKG_NAME="Deixis Teacher";; student) PKG_NAME="Deixis Student";; dev) PKG_NAME="Deixis Dev";; esac
           args=(
             --type "${{ matrix.type }}"
             --name "$PKG_NAME"
@@ -282,7 +282,7 @@ jobs:
         run: |
           v="${RELEASE_VERSION#v}"
           echo "v=${v:-0.1.0}" >> "$GITHUB_OUTPUT"
-          case "$DEIXIS_EDITION" in teacher) echo "sfx=-teacher" >> "$GITHUB_OUTPUT";; student) echo "sfx=-student" >> "$GITHUB_OUTPUT";; dev) echo "sfx=-dev" >> "$GITHUB_OUTPUT";; *) echo "sfx=" >> "$GITHUB_OUTPUT";; esac
+          case "$DEIXIS_EDITION" in education) echo "sfx=-edu" >> "$GITHUB_OUTPUT";; teacher) echo "sfx=-teacher" >> "$GITHUB_OUTPUT";; student) echo "sfx=-student" >> "$GITHUB_OUTPUT";; dev) echo "sfx=-dev" >> "$GITHUB_OUTPUT";; *) echo "sfx=" >> "$GITHUB_OUTPUT";; esac
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           path: src
@@ -332,7 +332,7 @@ jobs:
         with:
           tag_name: v${{ steps.ver.outputs.v }}${{ steps.ver.outputs.sfx }}
           target_commitish: ${{ github.sha }}
-          name: Deixis${{ env.DEIXIS_EDITION == 'teacher' && ' Teacher' || env.DEIXIS_EDITION == 'student' && ' Student' || env.DEIXIS_EDITION == 'dev' && ' Dev' || '' }} v${{ steps.ver.outputs.v }}
+          name: Deixis${{ env.DEIXIS_EDITION == 'education' && ' Education' || env.DEIXIS_EDITION == 'teacher' && ' Teacher' || env.DEIXIS_EDITION == 'student' && ' Student' || env.DEIXIS_EDITION == 'dev' && ' Dev' || '' }} v${{ steps.ver.outputs.v }}
           # Версия одна для всех: пробных сборок нет.
           prerelease: ${{ env.DEIXIS_EDITION != 'standard' }}
           files: files/*
