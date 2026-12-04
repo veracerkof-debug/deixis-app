@@ -186,6 +186,9 @@ private fun Root(c: Controller, h: HolyricsSource, ui: Ui) {
         // Режим обучения выключен: вкладки «Уроки» нет, а урок на экране зала не ведётся.
         if (!settings.education && ui.tab == AppTab.LESSONS) ui.tab = AppTab.SHOW
     }
+    // Первый запуск: короткое знакомство; «Позже» откладывает до следующего раза в настройках профиля.
+    var skipped by remember { mutableStateOf(false) }
+    LaunchedEffect(settings.registered, skipped) { if (!settings.registered && !skipped) ui.sheet(L.regTitle) { RegisterSheet(c, ui) { skipped = true } } }
     val needPin by c.needPin.collectAsState()
     LaunchedEffect(needPin) { needPin?.let { t -> ui.push(L.pinFromScreen) { PinSheet(c, t) } } }
     // Кто-то ввёл верный PIN на экране этого пульта: оператор решает здесь (или на самом экране).

@@ -126,7 +126,7 @@ data class AppSettings(
     val deskTile: Int = 210,
     val volumeKeys: Boolean = false,
     val caps: Boolean = false,
-    val church: Boolean = true,
+    val church: Boolean = false,
     /** Режим волонтёра: прячет данные, помощника и подключения. */
     val volunteer: Boolean = false,
     /** Вид заставки «Логотип»: ΔΕΙΞΙΣ, большая Δ, δεῖξις или Deixis. */
@@ -143,7 +143,13 @@ data class AppSettings(
     val deviceNames: Map<String, String> = emptyMap(),
     val deviceIcons: Map<String, String> = emptyMap(),
     /** Режим обучения: вкладка «Уроки», книги и живые викторины. Выключается в настройках — тогда этого в программе нет. */
-    val education: Boolean = true,
+    val education: Boolean = false,
+    /** Первая регистрация пройдена (или отложена). Имя, никнейм и имя устройства; внутренний ID нужен для синхронизации устройств одного человека. */
+    val registered: Boolean = false,
+    val ownerName: String = "",
+    val nickname: String = "",
+    val deviceLabel: String = "",
+    val deviceUid: String = "",
     /** Тёмные страницы книги (по умолчанию светлые — «бумага» для класса). */
     val bookDark: Boolean = false,
     /** Слабые экраны (id цели): живые фоны идут на них готовым видео, а не рисуются на месте. */

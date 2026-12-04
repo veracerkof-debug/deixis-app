@@ -479,7 +479,9 @@ fun PickSheet(c: Controller, ui: Ui, kind: PickKind) {
     }
     Btn(L.phoneFilesDots, icon = "file") {
         ui.closeAll()
-        acts.pick(kind.mimes, kind == PickKind.PRESENTATION) { showItem(c, ui, it) }
+        // Можно выбрать несколько файлов: первый сразу идёт в зал, остальные встают в сетлист по порядку.
+        var first = true
+        acts.pick(kind.mimes, kind == PickKind.PRESENTATION) { if (first) { first = false; showItem(c, ui, it) } else c.addToSet(it.id) }
     }
     Note(kind.formats)
 }

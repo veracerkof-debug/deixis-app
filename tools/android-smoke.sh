@@ -45,7 +45,9 @@ PY
 walk_phone() {
   pkg=app.deixis.phone
   n=0
-  for t in "Библия" "Библиотека" "Сетлисты" "Устройства" "Показ" "Настройки"; do
+  # Первый запуск открывает знакомство; «Позже» его закрывает (если окна нет — не страшно).
+  tap "Позже" || true
+  for t in "Библиотека" "Сетлисты" "Устройства" "Показ" "Настройки"; do
     n=$((n + 1))
     if ! tap "$t"; then status=1; continue; fi
     adb exec-out screencap -p > "smoke/phone-walk-$n.png"

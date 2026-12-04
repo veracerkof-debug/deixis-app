@@ -124,7 +124,6 @@ fun ShowScreen(c: Controller, h: HolyricsSource, ui: Ui) {
                 Box(Modifier.weight(1f)) { if (holyricsRemote) HolyricsPlaylistPane(h, ui) else ShowBody(c, h, ui) }
             } else Column(Modifier.fillMaxSize()) {
                 if (holyricsRemote) HolyricsLiveCard(h) else Monitors(c, ui, stacked = false)
-                if (!holyricsRemote && !c.settings.collectAsState().value.volunteer) AssistantBar(c, ui)
                 Box(Modifier.weight(1f)) { if (holyricsRemote) HolyricsPlaylistPane(h, ui) else ShowBody(c, h, ui) }
                 if (holyricsRemote) HolyricsKeys(h) else ControlBar(c, ui)
             }
@@ -170,6 +169,9 @@ private fun TopBar(c: Controller, ui: Ui) {
             outputs.forEach { o -> Dev(c.iconOf(o.target), o.state, "${c.nameOf(o.target, o.info)}: ${o.state.text}" + if (onAir && o.state == OutState.ONLINE) L.showingSuffix else "", onAir = onAir) { ui.tab = AppTab.DEVICES } }
             if (viewUrl != null) Dev("people", OutState.ONLINE, L.viewersN(state?.viewers ?: 0), count = state?.viewers ?: 0) { ui.tab = AppTab.DEVICES }
         }
+        // Помощник — небольшая кнопка, а не плашка посреди экрана.
+        if (c.settings.collectAsState().value.let { !it.volunteer && it.workMode != WorkMode.HOLYRICS })
+            IconBtn("spark", L.assistant) { ui.sheet(L.assistant) { AssistantChooser(c, ui) } }
         // С меткой профиля места мало: «Подключить» — одним значком, иначе он вытесняет «Настройки» за край.
         Pill(if (outputs.isEmpty() && book.list.size <= 1) L.connect else "", "wifi", tint = true, label = L.connect) { ui.sheet(L.connect) { ConnectSheet(c, ui) } }
         // Красная точка: есть новая версия, она скачивается или ждёт установки.

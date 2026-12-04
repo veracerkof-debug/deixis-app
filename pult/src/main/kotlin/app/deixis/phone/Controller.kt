@@ -268,6 +268,12 @@ class Controller(val platform: Platform) {
     private fun edit(change: (StoreData) -> StoreData) { data.value = store.update(change) }
 
     val settings: StateFlow<AppSettings> = data.map { it.settings }.stateIn(scope, SharingStarted.Eagerly, store.data.settings)
+    /** Первая регистрация: имена и внутренний ID устройства (создаётся один раз, не меняется). */
+    fun register(owner: String, nick: String, device: String) = setSettings {
+        it.copy(registered = true, ownerName = owner.trim(), nickname = nick.trim(), deviceLabel = device.trim(),
+            deviceUid = it.deviceUid.ifEmpty { "dx-" + Store.newId() + Store.newId() })
+    }
+
     fun setSettings(change: (AppSettings) -> AppSettings) {
         val before = settings.value.logo to settings.value.logoImage
         edit { it.copy(settings = change(it.settings)) }
