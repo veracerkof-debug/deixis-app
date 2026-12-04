@@ -551,6 +551,9 @@ class Controller(val platform: Platform) {
         }
     }
 
+    /** Связь с подключённым экраном — для листа «Устройство (Dev)»; null — экран не подключён. */
+    fun clientOf(t: Target): SenderClient? = outs.value.firstOrNull { it.target.id == t.id }?.client
+
     /** Обновление подключённого экрана (ТВ, проектор, компьютер). null — этот экран так не обновляется. */
     suspend fun screenUpdate(t: Target, req: app.deixis.core.UpdateRequest? = null): app.deixis.core.UpdateState? =
         outs.value.firstOrNull { it.target.id == t.id }?.client?.let { runCatching { it.update(req) }.getOrNull() }
@@ -686,6 +689,8 @@ class Controller(val platform: Platform) {
         val c = if (t.kind == Target.Kind.LOCAL) SenderClient(t.host, t.port, senderName(), scope).apply { sameDevice = true }
         else SenderClient(t.host, t.port, senderName(), scope, prefs.getInt("$k.tp", 0), prefs.getString("$k.fp", null))
         c.onPinned = { tp, fp -> prefs.edit { putInt("$k.tp", tp); putString("$k.fp", fp) } }
+        // Deixis Dev объявляет себя при сопряжении: права администратора-разработчика экран даёт только вместе с ключом экосистемы.
+        c.edition = platform.edition.id
         // Этот телефон — пульт оператора: подтверждает новые подключения к экрану.
         c.approver = true
         return c

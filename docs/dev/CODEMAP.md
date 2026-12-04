@@ -59,6 +59,8 @@ diag  ←api─  core  ←implementation─  desktop  (+ исходники pult
 | `core/.../core/Viewer.kt` | Страница зрителей по QR: `/view`, `/view/assets/{name}`, `/view/ws`, `/view/stream`, `/view/file/{sha}`, `/view/page/{sha}/{page}`; `ViewerState`, `VIEW_BAD_KEY`, `MAX_VIDEO_STREAMS`, `fmp4Stream`. |
 | `core/.../core/WebRemote.kt` | Веб-пульт в браузере: `/remote`, `/remote/*` (иконка, манифест, `keepawake.mp4`, `qr.svg`, `session`, файлы и страницы), `/upload/{id}`, `/overlay-samples`, `/pdf/{sha}/pages`, `/convert`, `/bible*`, `/holyrics/call`, `/holyrics/slides`. Классы `UploadArea` (приём файла, хэш считает приёмник), `BibleStore` (модули MyBible на приёмнике), DTO Библии и Holyrics, `HEADER_NAME`, `REMOTE_COOKIE`. |
 | `core/.../core/DiagRoutes.kt` | `/api/diagnostics`, `/api/diagnostics/log`; `ReceiverCore.diagnose`, `ReceiverCore.logText`, проверки самого экрана. |
+| `core/.../core/DevRoutes.kt` | `/api/dev/…` (только токен Dev): сводка устройства, журнал, файл журнала; `Content.logLabel`, `ReceiverCore.logExtra`. |
+| `pult/.../phone/DevToolsUi.kt` | Лист «Устройство (Dev)» (только Edition.DEV): характеристики, память, журнал устройства. |
 | `core/.../core/AirPlayRoutes.kt` | `/api/airplay` — включить/выключить приём AirPlay (501 — сборка без AirPlay). |
 | `core/.../core/Updates.kt` | Обновления: `UpdateChannel`, `UpdateMode`, `UpdateTarget`, `Release`/`ReleaseAsset`, `parseVersion`/`compareVersions`, `parseReleases`, `latestFor`, `pickAsset` (имена файлов из `release.yml`), `parseSha256Sums`, `parseChangelog`/`whatsNew`/`bundledChangelog`, `UpdateHost`, `ReleaseSource`, `GitHubReleases` (с запасным `release.json`), `Updater`; маршрут `/api/update`. |
 | `core/.../core/Media.kt` | `MediaKind`, `mediaKindOf`, `mimeOf` — тип файла по расширению. |

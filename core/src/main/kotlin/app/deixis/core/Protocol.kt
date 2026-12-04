@@ -23,7 +23,13 @@ data class Hello(val version: Int, val sender: String, val token: String) : Msg
 
 /** Первое сообщение нового источника: PIN с экрана приёмника. */
 @Serializable @SerialName("pair")
-data class PairRequest(val version: Int, val sender: String, val pin: String) : Msg
+data class PairRequest(
+    val version: Int,
+    val sender: String,
+    val pin: String,
+    /** Версия программы источника (`dev` — Deixis Dev). Объявление без ключа экосистемы игнорируется: см. [Pairing.pair]. */
+    val edition: String = "",
+) : Msg
 
 @Serializable @SerialName("show")
 data class Show(

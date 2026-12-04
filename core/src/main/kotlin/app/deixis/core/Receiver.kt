@@ -1,5 +1,6 @@
 package app.deixis.core
 
+import app.deixis.diag.Log
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
@@ -91,6 +92,9 @@ class ReceiverCore(
 
     /** Шифрованный вход, когда он работает: его порт и отпечаток сертификата — в /info, приветствии, QR и mDNS. */
     @Volatile var tls: TlsEndpoint? = null
+
+    /** Версия программы на этом устройстве (`standard`, `tv`, `dev`…) для сводки Deixis Dev; пусто — площадка не сообщила. */
+    @Volatile var edition: String = ""
 
     /** Сведения о приёмнике для пультов: с шифрованным входом, если он есть. */
     fun publicInfo(): ReceiverInfo = tls?.let { info.copy(tlsPort = it.port, fingerprint = it.fingerprint) } ?: info
@@ -207,8 +211,9 @@ class ReceiverCore(
         is Show -> show(msg.content, msg.next)
         is SetMode -> {
             val missing = msg.logoImage?.takeIf { files.file(it.sha256) == null }
-            if (missing != null) ErrorMsg("missing_file", "На приёмнике нет файла «${missing.name}»")
+            if (missing != null) { Log.w(Log.Tag.SHOW, "Режим не сменён: нет файла логотипа ${missing.sha256.take(8)}"); ErrorMsg("missing_file", "На приёмнике нет файла «${missing.name}»") }
             else {
+                Log.d(Log.Tag.SHOW, "Режим: ${msg.mode}")
                 msg.logoImage?.let { files.touch(it.sha256) }
                 // Картинка логотипа меняется вместе с его видом: старый пульт вид не шлёт — картинка остаётся.
                 _state.update { if (msg.logo != null) it.copy(mode = msg.mode, logo = msg.logo, logoImage = msg.logoImage) else it.copy(mode = msg.mode) }
@@ -246,9 +251,14 @@ class ReceiverCore(
 
     private fun show(content: Content, next: Content? = null): ErrorMsg? {
         for (ref in content.files) {
-            if (files.file(ref.sha256) == null) return ErrorMsg("missing_file", "На приёмнике нет файла «${ref.name}»")
+            if (files.file(ref.sha256) == null) {
+                // В журнал — только отпечаток файла: имя файла — материал пользователя.
+                Log.w(Log.Tag.SHOW, "Показ не удался: нет файла ${ref.sha256.take(8)} на экране; остаётся прежний слайд (${_state.value.content.logLabel()})")
+                return ErrorMsg("missing_file", "На приёмнике нет файла «${ref.name}»")
+            }
             files.touch(ref.sha256)
         }
+        Log.i(Log.Tag.SHOW, "Слайд: ${content.logLabel()}; был: ${_state.value.content.logLabel()}")
         if (showStartedAt == null) showStartedAt = System.currentTimeMillis()
         // Отсчёт привязывается к часам этого экрана; уйдя из зала, он остаётся в «Сцене».
         val shown = (content as? CountdownContent)?.anchored(System.currentTimeMillis())
@@ -443,6 +453,7 @@ class ReceiverServer(
                 airPlayRoutes(core) { admin() }
                 captureRoutes(core) { admin() }
                 diagRoutes(core) { admin() }
+                devRoutes(core) { dev() }
                 libraryRoutes(core) { admin() }
                 storageRoutes(core) { admin() }
                 accessRoutes(core) { admin() }
@@ -550,7 +561,7 @@ class ReceiverServer(
             }
             is PairRequest -> when {
                 first.version != PROTOCOL_VERSION -> deny(DenyReason.INCOMPATIBLE_VERSION)
-                else -> when (val r = core.pairing.pair(first.pin, first.sender, call.clientAddress(), call.secure())) {
+                else -> when (val r = core.pairing.pair(first.pin, first.sender, call.clientAddress(), call.secure(), first.edition)) {
                     is Pairing.Result.Ok -> if (core.pairing.policy.mode == AccessMode.OPEN || r.token == core.pairing.lastEco || approved(first.sender)) { pairedToken = r.token; send(Frame.Text(Paired(r.token).encode())); true }
                         else { core.pairing.forget(r.token); deny(DenyReason.NOT_APPROVED) }
                     is Pairing.Result.Denied -> deny(r.reason)
@@ -566,10 +577,13 @@ class ReceiverServer(
         val peerId = core.peers.joined(sender, if (here) "" else call.clientAddress(), here, token) {
             launch { close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "kicked")) }
         }
+        val addr = if (here) "это устройство" else call.clientAddress()
+        Log.i(Log.Tag.CONN, "Пульт подключился: «$sender», $addr${if (call.secure()) ", TLS" else ""}${if (core.pairing.isDev(token)) ", Dev" else ""}")
         try {
             serve(ws, here)
         } finally {
             core.peers.left(peerId)
+            Log.i(Log.Tag.CONN, "Пульт отключился: «$sender», $addr")
             // «PIN каждый раз»: сопряжение живёт только пока идёт это подключение.
             if (core.pairing.policy.mode == AccessMode.PIN_ALWAYS) token?.let { core.pairing.forget(it) }
         }
@@ -667,6 +681,7 @@ class ReceiverServer(
     }
 
     private suspend fun io.ktor.server.websocket.DefaultWebSocketServerSession.deny(reason: DenyReason): Boolean {
+        Log.w(Log.Tag.CONN, "Вход отклонён: $reason, адрес ${call.clientAddress()}")
         send(Frame.Text(Denied(reason).encode()))
         return false
     }
@@ -676,6 +691,13 @@ class ReceiverServer(
 
     /** Хозяин экрана: сопряжённый пульт, не гость «открытого экрана». Гость может показывать и слать файлы, но не управлять экраном. */
     private fun ApplicationCall.admin(): Boolean = authorized() && !core.pairing.isGuest(request.header("Authorization")?.removePrefix("Bearer ")?.trim())
+
+    /**
+     * Администратор-разработчик: токен Deixis Dev, выданный по ключу экосистемы ([Pairing.isDev]). Только ему открыты `/api/dev/…`
+     * (характеристики, память, журнал) и всё, что программа закрывает для остальных версий (питание — через эту же проверку).
+     * Версия, объявившая себя Dev без ключа, права не получает.
+     */
+    private fun ApplicationCall.dev(): Boolean = authorized() && core.pairing.isDev(request.header("Authorization")?.removePrefix("Bearer ")?.trim())
 
     /** Запрос пришёл через шифрованный вход (TLS на этом же устройстве передаёт его на внутренний порт). */
     private fun ApplicationCall.secure(): Boolean = internalPort != 0 && request.local.localPort == internalPort

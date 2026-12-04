@@ -5,6 +5,7 @@ import app.deixis.core.Conversions
 import app.deixis.core.Discovery
 import app.deixis.core.FileRelayStore
 import app.deixis.core.FileStore
+import app.deixis.core.logExtra
 import app.deixis.core.TlsIdentity
 import app.deixis.core.FileTokenStore
 import app.deixis.core.HolyricsBridge
@@ -204,7 +205,11 @@ class ReceiverApp(private val opts: ReceiverOptions) : OutputHost {
             if (activateRunning()) { println("Deixis уже запущен: зал возвращён, пульт открыт"); opts.exit(0); return }
             throw e
         }
-        if (!GraphicsEnvironment.isHeadless()) app.deixis.diag.Log.toFile(opts.dataDir)
+        if (!GraphicsEnvironment.isHeadless()) {
+            app.deixis.diag.Log.toFile(opts.dataDir)
+            app.deixis.diag.Log.started("Deixis desktop", APP_VERSION)
+            app.deixis.diag.Log.startMonitor { core.logExtra() }
+        }
         // Токен «Этот компьютер» — сразу: по нему повторный запуск просит работающую программу открыть пульт,
         // даже если пульт в этот раз ещё не открывали (роль «Экран»).
         runCatching { operatorToken() }

@@ -1,0 +1,210 @@
+package app.deixis.phone
+
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import app.deixis.core.DevInfo
+import app.deixis.core.DevLog
+import app.deixis.diag.Log
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * «Устройство (Dev)»: только у Deixis Dev. Подключённое устройство (ТВ, компьютер, телефон-экран) показывает администратору-
+ * разработчику свои характеристики, память и журнал программы — когда что-то сломалось, а найти причину в самой программе
+ * нельзя. Право даёт экран, и только по ключу «моих устройств» (см. docs/dev/ECOSYSTEM.md); без него лист сообщает об этом.
+ */
+@Composable
+fun DevToolsEntry(c: Controller, t: Target) {
+    if (c.platform.edition != Edition.DEV) return
+    val ui = LocalUi.current
+    GHead(L.devTitle)
+    Group { Cell(L.devTitle, L.devEntrySub, kind = "info", onClick = { ui.push(L.devTitle) { DevToolsSheet(c, t) } }) }
+}
+
+@Composable
+fun DevToolsSheet(c: Controller, t: Target) {
+    val ui = LocalUi.current
+    val host = LocalHost.current
+    val scope = rememberCoroutineScope()
+    var info by remember { mutableStateOf<DevInfo?>(null) }
+    var log by remember { mutableStateOf<DevLog?>(null) }
+    var loaded by remember { mutableStateOf(false) }
+    var level by remember { mutableIntStateOf(0) }
+    var query by remember { mutableStateOf("") }
+    var shown by remember { mutableIntStateOf(PAGE) }
+    var tick by remember { mutableIntStateOf(0) }
+    var auto by remember { mutableStateOf(false) }
+    val levels = listOf(Log.Level.DEBUG, Log.Level.INFO, Log.Level.WARN, Log.Level.ERROR)
+
+    // Обновление — по кнопке; «Автообновление» включает повтор, пока лист открыт.
+    LaunchedEffect(t.id, tick, auto, level, query, shown) {
+        val client = c.clientOf(t)
+        while (true) {
+            if (client != null) withContext(Dispatchers.IO) {
+                info = client.devInfo()
+                log = client.devLog(level = levels[level], limit = shown, text = query)
+            }
+            loaded = true
+            if (!auto) break
+            delay(AUTO_MS)
+        }
+    }
+
+    val i = info
+    if (i == null) {
+        Note(if (loaded) L.devNoRights else L.devLoading)
+        Btn(L.diagAgain, Modifier.fillMaxWidth().padding(top = T.gap), icon = "refresh") { loaded = false; tick++ }
+        return
+    }
+
+    GHead(L.devSpecs)
+    val s = i.system
+    Group {
+        Cell(i.device, listOf(i.platform, "Deixis ${i.appVersion}", i.edition).filter { it.isNotBlank() }.joinToString(" · "), chevron = null)
+        Sep(T.gutter)
+        Cell(L.devSystem, "${s.os} · ${s.arch} · ${s.runtime}", chevron = null)
+        Sep(T.gutter)
+        Cell(L.devCpu, "${s.cpu} · ${L.devCores(s.cores)}" + if (s.load >= 0) " · ${L.devLoad} ${"%.2f".format(Locale.ROOT, s.load)}" else "", chevron = null)
+        Sep(T.gutter)
+        Cell(L.devHeap, "${devMb(s.heapUsed)} / ${devMb(s.heapMax)}", chevron = null)
+        if (s.ramTotal > 0) { Sep(T.gutter); Cell(L.devRam, "${L.devFree} ${devMb(s.ramFree)} / ${devMb(s.ramTotal)}", chevron = null) }
+        if (s.diskTotal > 0) { Sep(T.gutter); Cell(L.devDisk, "${L.devFree} ${devMb(s.diskFree)} / ${devMb(s.diskTotal)}", chevron = null) }
+        Sep(T.gutter)
+        Cell(L.devShowFiles, "${devMb(i.storageUsed)} / ${devMb(i.storageLimit)}", chevron = null)
+        Sep(T.gutter)
+        Cell(L.devUptime, uptime(s.uptimeSec), chevron = null)
+        Sep(T.gutter)
+        Cell(L.devNetwork, s.network.joinToString("\n").ifEmpty { L.devNone }, chevron = null)
+    }
+
+    GHead(L.devNow)
+    Group {
+        Cell(L.devShowing, i.showing, chevron = null)
+        Sep(T.gutter)
+        Cell(L.devRemotes(i.connected.size, i.viewers), i.connected.joinToString("\n") { it.sender + if (it.address.isNotBlank()) " · ${it.address}" else "" }.ifEmpty { L.devNone }, chevron = null)
+    }
+
+    GHead(L.devLog)
+    val st = i.log
+    Note("${L.devLogOnDisk}: ${devMb(st.diskUsed)} / ${devMb(st.diskLimit)} · ${L.devLogInMemory}: ${st.memoryEntries} · ${L.devLogLevel}: ${st.minLevel}")
+    Seg(listOf(L.devLvlAll, L.devLvlInfo, L.devLvlWarn, L.devLvlError), level, Modifier.fillMaxWidth().padding(top = T.gapS)) { level = it; shown = PAGE }
+    Spacer(Modifier.height(T.gapS))
+    Field(query, L.devFilterHint) { query = it; shown = PAGE }
+    Group(Modifier.padding(top = T.gap)) { SwitchRow(L.devAuto, auto) { auto = it } }
+
+    val entries = log?.entries.orEmpty().asReversed()
+    if (entries.isEmpty()) Note(L.devLogEmpty, Modifier.padding(top = T.gap))
+    else Group(Modifier.padding(top = T.gap)) {
+        entries.forEachIndexed { n, e ->
+            if (n > 0) Sep(T.gutter)
+            Cell(
+                e.message.lineSequence().firstOrNull().orEmpty(), "${STAMP.format(Date(e.at))} · ${e.level.name} · ${e.tag}",
+                kind = when (e.level) { Log.Level.ERROR -> "close"; Log.Level.WARN -> "info"; else -> null },
+                chevron = null,
+                onClick = { host.platform.copyText(e.toString() + e.message.lineSequence().drop(1).joinToString("") { "\n$it" }); ui.toast(L.copied) },
+            )
+        }
+    }
+    if (entries.size >= shown) {
+        Btn(L.devMore, Modifier.fillMaxWidth().padding(top = T.gapS), icon = "refresh") { shown += PAGE }
+    }
+
+    Spacer(Modifier.height(T.gap))
+    Btn(L.devRefresh, Modifier.fillMaxWidth(), icon = "refresh") { tick++ }
+    Spacer(Modifier.height(T.gapS))
+    Btn(L.devCopyLog, Modifier.fillMaxWidth(), icon = "copy", enabled = entries.isNotEmpty()) {
+        host.platform.copyText(entries.asReversed().joinToString("\n") { it.toString() })
+        ui.toast(L.copied)
+    }
+    Spacer(Modifier.height(T.gapS))
+    Btn(L.devShareFile, Modifier.fillMaxWidth(), icon = "send", kind = BtnKind.TINT) {
+        scope.launch {
+            val text = withContext(Dispatchers.IO) { c.clientOf(t)?.devLogFile() }
+            if (text == null) ui.toast(L.failedShort)
+            else runCatching { host.platform.shareFile(L.devTitle, "deixis-${i.platform}-log.txt", text) }.onFailure { ui.toast(it.message ?: L.failedShort) }
+        }
+    }
+    Note(L.devPrivacy)
+}
+
+private const val PAGE = 200
+private const val AUTO_MS = 3_000L
+private val STAMP = SimpleDateFormat("dd.MM HH:mm:ss.SSS", Locale.ROOT)
+
+private fun devMb(bytes: Long): String = if (bytes >= 1_073_741_824L) "%.1f ${L.devGb}".format(Locale.ROOT, bytes / 1_073_741_824.0) else "${bytes / 1_048_576} ${L.devMb}"
+
+private fun uptime(sec: Long): String {
+    val d = sec / 86_400; val h = sec % 86_400 / 3_600; val m = sec % 3_600 / 60
+    return if (d > 0) "${d}d ${h}h ${m}m" else if (h > 0) "${h}h ${m}m" else "${m}m ${sec % 60}s"
+}
+
+// ——— Строки листа: расширения L (ru / uz латиницей / en), чтобы не трогать общий Strings.kt ———
+
+private fun tr(ru: String, uz: String, en: String): String = when (I18n.lang) {
+    Lang.RU -> ru
+    Lang.UZ -> uz
+    Lang.EN -> en
+}
+
+val L.devTitle: String get() = tr("Устройство (Dev)", "Qurilma (Dev)", "Device (Dev)")
+val L.devEntrySub: String get() = tr("Характеристики, память и журнал программы на этом устройстве", "Bu qurilmadagi dastur xususiyatlari, xotirasi va jurnali", "Specs, memory and the program log of this device")
+val L.devNoRights: String get() = tr(
+    "Нет доступа. Журнал устройства открыт только Deixis Dev, подключённой по общему ключу «моих устройств»: нужен один и тот же ключ на обоих устройствах, подключение заново.",
+    "Ruxsat yo‘q. Qurilma jurnali faqat “mening qurilmalarim” umumiy kaliti bilan ulangan Deixis Dev uchun ochiq: ikkala qurilmada bir xil kalit kerak, qayta ulanish lozim.",
+    "No access. The device log is open only to Deixis Dev connected with the shared “my devices” key: both devices need the same key, then connect again.",
+)
+val L.devLoading: String get() = tr("Запрашивается…", "So‘ralmoqda…", "Requesting…")
+val L.devSpecs: String get() = tr("Характеристики", "Xususiyatlar", "Specifications")
+val L.devSystem: String get() = tr("Система", "Tizim", "System")
+val L.devCpu: String get() = tr("Процессор", "Protsessor", "Processor")
+fun L.devCores(n: Int): String = tr("ядер: $n", "yadrolar: $n", "cores: $n")
+val L.devLoad: String get() = tr("нагрузка", "yuklama", "load")
+val L.devHeap: String get() = tr("Память программы", "Dastur xotirasi", "Program memory")
+val L.devRam: String get() = tr("Оперативная память", "Operativ xotira", "RAM")
+val L.devDisk: String get() = tr("Диск", "Disk", "Disk")
+val L.devFree: String get() = tr("свободно", "bo‘sh", "free")
+val L.devShowFiles: String get() = tr("Файлы показа", "Ko‘rsatuv fayllari", "Show files")
+val L.devUptime: String get() = tr("Работает", "Ishlamoqda", "Uptime")
+val L.devNetwork: String get() = tr("Сеть", "Tarmoq", "Network")
+val L.devNone: String get() = tr("нет", "yo‘q", "none")
+val L.devNow: String get() = tr("Сейчас", "Hozir", "Now")
+val L.devShowing: String get() = tr("В зале", "Zalda", "In the hall")
+fun L.devRemotes(n: Int, viewers: Int): String = tr("На связи: пультов $n, зрителей $viewers", "Aloqada: pultlar $n, tomoshabinlar $viewers", "Connected: remotes $n, viewers $viewers")
+val L.devLog: String get() = tr("Журнал", "Jurnal", "Log")
+val L.devLogOnDisk: String get() = tr("на диске", "diskda", "on disk")
+val L.devLogInMemory: String get() = tr("в памяти записей", "xotirada yozuvlar", "entries in memory")
+val L.devLogLevel: String get() = tr("уровень", "daraja", "level")
+val L.devLvlAll: String get() = tr("Все", "Hammasi", "All")
+val L.devLvlInfo: String get() = tr("Инфо", "Info", "Info")
+val L.devLvlWarn: String get() = tr("Предупр.", "Ogoh.", "Warn")
+val L.devLvlError: String get() = tr("Ошибки", "Xatolar", "Errors")
+val L.devFilterHint: String get() = tr("Фильтр по тексту или тегу", "Matn yoki teg bo‘yicha filtr", "Filter by text or tag")
+val L.devAuto: String get() = tr("Автообновление", "Avtoyangilash", "Auto refresh")
+val L.devLogEmpty: String get() = tr("Записей нет", "Yozuvlar yo‘q", "No entries")
+val L.devMore: String get() = tr("Показать ещё", "Yana ko‘rsatish", "Show more")
+val L.devRefresh: String get() = tr("Обновить", "Yangilash", "Refresh")
+val L.devCopyLog: String get() = tr("Скопировать показанное", "Ko‘rsatilganni nusxalash", "Copy shown entries")
+val L.devShareFile: String get() = tr("Поделиться файлом журнала", "Jurnal faylini ulashish", "Share the log file")
+val L.devPrivacy: String get() = tr(
+    "В журнале нет названий и текстов материалов, PIN и ключей. Нажатие на запись копирует её.",
+    "Jurnalda materiallar nomlari va matnlari, PIN va kalitlar yo‘q. Yozuvni bosish uni nusxalaydi.",
+    "The log holds no titles or texts of materials, no PINs or keys. Tapping an entry copies it.",
+)
+val L.devMb: String get() = tr("МБ", "MB", "MB")
+val L.devGb: String get() = tr("ГБ", "GB", "GB")

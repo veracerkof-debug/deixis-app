@@ -81,6 +81,9 @@ class SenderClient(
     @Volatile var fingerprint: String? = fingerprint?.takeIf { it.isNotEmpty() }
         private set
 
+    /** Версия этой программы (`dev` — Deixis Dev): уходит в запросе сопряжения; права она даёт только вместе с ключом экосистемы. */
+    @Volatile var edition: String = ""
+
     /** Отпечаток экрана узнан впервые: пульт запоминает его рядом с токеном. */
     @Volatile var onPinned: (tlsPort: Int, fingerprint: String) -> Unit = { _, _ -> }
 
@@ -199,7 +202,7 @@ class SenderClient(
 
     private suspend fun pairSession(pin: String, onAwaiting: () -> Unit, done: (Result<String>) -> Unit) {
         http.webSocket(urlString = "${wsBase()}/ws") {
-            send(Frame.Text(PairRequest(PROTOCOL_VERSION, senderName, pin).encode()))
+            send(Frame.Text(PairRequest(PROTOCOL_VERSION, senderName, pin, edition).encode()))
             suspend fun next(ms: Long) = withTimeoutOrNull(ms) { (incoming.receiveCatching().getOrNull() as? Frame.Text)?.readText()?.let(::decodeMsg) }
             // Без ответа за 10 с — обычная ошибка связи, а не отмена (иначе её проглотил бы обработчик отмены выше).
             var reply = next(10_000)
@@ -210,6 +213,23 @@ class SenderClient(
                 is Denied -> Result.failure(PairingException(reply.reason))
                 else -> Result.failure(IOException("Неожиданный ответ приёмника"))
             })
+        }
+    }
+
+    private var settled: kotlin.reflect.KClass<out Connection>? = null
+
+    /** Смена состояния связи; в журнал — только переход между устойчивыми состояниями (повторные попытки при обрыве его не засоряют). */
+    private fun conn(next: Connection) {
+        _connection.value = next
+        if (next is Connection.Connecting || next is Connection.Idle) { if (next is Connection.Idle) settled = null; return }
+        if (settled == next::class) return
+        settled = next::class
+        val to = "$host:$port"
+        when (next) {
+            is Connection.Connected -> app.deixis.diag.Log.i(app.deixis.diag.Log.Tag.CONN, "Связь с экраном $to установлена")
+            is Connection.Denied -> app.deixis.diag.Log.w(app.deixis.diag.Log.Tag.CONN, "Экран $to не пустил: ${next.reason}")
+            is Connection.Lost -> app.deixis.diag.Log.w(app.deixis.diag.Log.Tag.CONN, "Связь с экраном $to потеряна: ${next.reason}")
+            else -> Unit
         }
     }
 
@@ -224,7 +244,7 @@ class SenderClient(
                 // в новую — в зал не возвращается слайд, который давно пролистали.
                 outbox.close()
                 outbox = Channel(Channel.BUFFERED)
-                _connection.value = Connection.Connecting
+                conn(Connection.Connecting)
                 try {
                     // Старое сопряжение без шифрования: узнать у экрана его шифрованный вход и перейти на него.
                     if (!secure) runCatching { info() }.getOrNull()?.let(::adopt)
@@ -232,16 +252,16 @@ class SenderClient(
                         if (runSession(token)) pause = 500L
                     }
                     if (_connection.value is Connection.Denied) return@launch
-                    _connection.value = Connection.Lost("Связь закрыта")
+                    conn(Connection.Lost("Связь закрыта"))
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     if (e.isUntrusted()) {
                         // По адресу экрана — другой сертификат: токен туда не отправляется, связь не повторяется.
-                        _connection.value = Connection.Denied(DenyReason.UNTRUSTED_SCREEN)
+                        conn(Connection.Denied(DenyReason.UNTRUSTED_SCREEN))
                         return@launch
                     }
-                    _connection.value = Connection.Lost(e.message ?: e::class.simpleName.orEmpty())
+                    conn(Connection.Lost(e.message ?: e::class.simpleName.orEmpty()))
                 }
                 delay(pause)
                 pause = (pause * 2).coerceAtMost(5_000)
@@ -259,10 +279,10 @@ class SenderClient(
                 _state.value = first.state
                 receiverId = first.receiver.id
                 _viewKey.value = first.viewKey
-                _connection.value = Connection.Connected(first.receiver)
+                conn(Connection.Connected(first.receiver))
             }
             is Denied -> {
-                _connection.value = Connection.Denied(first.reason)
+                conn(Connection.Denied(first.reason))
                 return@coroutineScope false
             }
             else -> return@coroutineScope false
@@ -505,6 +525,31 @@ class SenderClient(
         return DeixisJson.decodeFromString(app.deixis.diag.DiagReport.serializer(), r.bodyAsText())
     }
 
+    /** Сводка устройства для Deixis Dev; null — нет прав (токен не Dev), старая версия экрана или нет связи. */
+    suspend fun devInfo(): DevInfo? = runCatching {
+        val t = token ?: return null
+        val r = http.get("${base()}/api/dev/info") { header("Authorization", "Bearer $t") }
+        if (r.status != HttpStatusCode.OK) return null
+        DeixisJson.decodeFromString(DevInfo.serializer(), r.bodyAsText())
+    }.getOrNull()
+
+    /** Журнал устройства для Deixis Dev: с момента [since] (мс), не ниже [level], с [text], до [limit] записей. */
+    suspend fun devLog(since: Long = 0L, level: app.deixis.diag.Log.Level = app.deixis.diag.Log.Level.DEBUG, limit: Int = 500, text: String? = null): DevLog? = runCatching {
+        val t = token ?: return null
+        val q = "since=$since&level=${level.name}&limit=$limit" + (text?.takeIf { it.isNotBlank() }?.let { "&q=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: "")
+        val r = http.get("${base()}/api/dev/log?$q") { header("Authorization", "Bearer $t") }
+        if (r.status != HttpStatusCode.OK) return null
+        DeixisJson.decodeFromString(DevLog.serializer(), r.bodyAsText())
+    }.getOrNull()
+
+    /** Файл журнала устройства целиком (хвост не больше [max] байт); null — нет прав или связи. */
+    suspend fun devLogFile(max: Long = 8L * 1_048_576): String? = runCatching {
+        val t = token ?: return null
+        val r = http.get("${base()}/api/dev/log/file?max=$max") { header("Authorization", "Bearer $t") }
+        if (r.status != HttpStatusCode.OK) return null
+        r.bodyAsText()
+    }.getOrNull()
+
     /** QR и PIN этого экрана для нового телефона; null — нет сопряжения или старая версия экрана. */
     suspend fun pairingInfo(): PairingInfo? = runCatching {
         val t = token ?: return null
@@ -596,7 +641,7 @@ class SenderClient(
         loop?.cancel()
         loop = null
         outbox.close()
-        _connection.value = Connection.Idle
+        conn(Connection.Idle)
         http.close()
     }
 
