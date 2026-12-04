@@ -152,6 +152,8 @@ data class AppSettings(
     val role: UserRole = UserRole.TEACHER,
     /** Общий ключ «моих устройств»: устройства с одним ключом входят друг в друга без PIN. Пусто — не используется. */
     val ecosystemKey: String = "",
+    /** Глубокая синхронизация между своими устройствами с одним ключом (включается оператором, нужен [ecosystemKey]). */
+    val deepSync: Boolean = false,
     val ownerName: String = "",
     val nickname: String = "",
     val deviceLabel: String = "",
