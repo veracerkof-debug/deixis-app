@@ -50,6 +50,8 @@ fun LessonsScreen(c: Controller, ui: Ui) {
             IconBtn("gear", L.settings) { ui.sheet(L.settings, big = c.platform.features.desktop) { SettingsSheet(c) } }
         }
         Column(wideCol.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = T.gutter)) {
+            BooksSection(c, ui)
+            GHead(L.myLessons)
             if (list.isEmpty()) Note(L.lessonsEmpty, Modifier.padding(bottom = T.gap))
             else {
                 Group {

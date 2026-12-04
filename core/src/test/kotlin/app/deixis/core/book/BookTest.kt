@@ -92,3 +92,10 @@ class BookTest {
         assertNotNull(r.book, r.errors.take(5).joinToString { "${it.code} ${it.path}" })
     }
 }
+
+class BookSampleCopyTest {
+    @Test
+    fun theBundledSampleMatchesTheDocsCopy() {
+        assertEquals(File("../docs/book/sample-nn.deixis-book.json").readText(), File("src/main/resources/book/sample-nn.deixis-book.json").readText())
+    }
+}

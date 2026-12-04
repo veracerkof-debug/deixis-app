@@ -368,6 +368,8 @@ private fun SettingsProfilePage(c: Controller) {
     GHead(L.sections)
     Group {
         SwitchRow(L.church, st.church, L.churchSub) { v -> c.setSettings { it.copy(church = v) } }
+        Sep(T.gutter)
+        SwitchRow(L.education, st.education, L.educationSub) { v -> c.setSettings { it.copy(education = v); } ; if (!v) { c.book.close() } }
     }
 }
 

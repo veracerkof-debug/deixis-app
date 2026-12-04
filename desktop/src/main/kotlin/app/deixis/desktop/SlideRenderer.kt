@@ -74,6 +74,7 @@ class SlideRenderer(
                 content is ScriptureContent -> drawScripture(g, width, height, content, clear = mode == Mode.CLEAR)
                 content is app.deixis.core.CountdownContent -> drawCountdown(g, width, height, content, now, clear = mode == Mode.CLEAR)
                 content is app.deixis.core.QuizContent -> drawQuiz(g, width, height, content, now, clear = mode == Mode.CLEAR)
+                content is app.deixis.core.BookContent -> BookDraw.draw(g, width, height, content.ops, content.ratio, content.dark)
                 mode == Mode.CLEAR -> Unit
                 content is ImageContent -> drawFitted(g, width, height, loadImage(content))
                 content is PdfContent -> drawFitted(g, width, height, loadPdfPage(content, width, height))
@@ -127,6 +128,7 @@ class SlideRenderer(
                 is ScriptureContent -> drawScripture(g, width, height, content, clear = false)
                 is app.deixis.core.CountdownContent -> drawCountdown(g, width, height, content, now, clear = false)
                 is app.deixis.core.QuizContent -> drawQuiz(g, width, height, content, now, clear = false)
+                is app.deixis.core.BookContent -> BookDraw.draw(g, width, height, content.ops, content.ratio, content.dark)
                 is ImageContent -> drawFitted(g, width, height, loadImage(content))
                 is PdfContent -> drawFitted(g, width, height, loadPdfPage(content, width, height))
                 else -> Unit

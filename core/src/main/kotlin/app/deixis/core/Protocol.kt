@@ -361,4 +361,5 @@ val Content.file: FileRef?
         is ScreenContent -> null
         is CountdownContent -> null
         is QuizContent -> null
+        is BookContent -> null
     }

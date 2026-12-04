@@ -142,6 +142,7 @@ fun ReceiverScreen(
             content is ScriptureContent -> ScriptureSlide(runtime, content, clear = mode == Mode.CLEAR, overscan)
             content is app.deixis.core.CountdownContent -> CountdownSlide(runtime, content, clear = mode == Mode.CLEAR, overscan)
             content is app.deixis.core.QuizContent -> QuizSlide(runtime, content, clear = mode == Mode.CLEAR, overscan)
+            content is app.deixis.core.BookContent -> BookCanvas(content.ops, content.ratio, content.dark, Modifier.fillMaxSize())
             mode == Mode.CLEAR -> Box(Modifier.fillMaxSize().background(Color.Black))
             content is ImageContent -> ImageSlide(runtime, content)
             content is PdfContent -> PdfSlide(runtime, content)

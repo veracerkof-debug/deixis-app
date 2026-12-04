@@ -142,6 +142,10 @@ data class AppSettings(
     /** Свои имена и значки устройств (id цели): модели бывают похожими, а подключений много. */
     val deviceNames: Map<String, String> = emptyMap(),
     val deviceIcons: Map<String, String> = emptyMap(),
+    /** Режим обучения: вкладка «Уроки», книги и живые викторины. Выключается в настройках — тогда этого в программе нет. */
+    val education: Boolean = true,
+    /** Тёмные страницы книги (по умолчанию светлые — «бумага» для класса). */
+    val bookDark: Boolean = false,
     /** Слабые экраны (id цели): живые фоны идут на них готовым видео, а не рисуются на месте. */
     val weakScreens: Set<String> = emptySet(),
     /** Язык пульта: «ru», «uz», «en»; null — как в системе. */

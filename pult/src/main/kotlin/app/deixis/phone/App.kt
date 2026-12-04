@@ -183,6 +183,8 @@ private fun Root(c: Controller, h: HolyricsSource, ui: Ui) {
         // Пульт Holyrics — часть церковного раздела: без раздела режим возвращается к Deixis.
         if (!settings.church && settings.workMode == WorkMode.HOLYRICS) c.setSettings { it.copy(workMode = WorkMode.DEIXIS) }
         if (!settings.church && ui.tab == AppTab.BIBLE) ui.tab = AppTab.SHOW
+        // Режим обучения выключен: вкладки «Уроки» нет, а урок на экране зала не ведётся.
+        if (!settings.education && ui.tab == AppTab.LESSONS) ui.tab = AppTab.SHOW
     }
     val needPin by c.needPin.collectAsState()
     LaunchedEffect(needPin) { needPin?.let { t -> ui.push(L.pinFromScreen) { PinSheet(c, t) } } }
@@ -194,7 +196,7 @@ private fun Root(c: Controller, h: HolyricsSource, ui: Ui) {
 
     // «Библия» — церковный раздел: без него вкладки нет. В режиме пульта Holyrics она остаётся: стихи идут в Holyrics.
     val holyricsMode = settings.workMode == WorkMode.HOLYRICS
-    val tabs = remember(settings.church) { AppTab.entries.filter { settings.church || it != AppTab.BIBLE } }
+    val tabs = remember(settings.church, settings.education) { AppTab.entries.filter { (settings.church || it != AppTab.BIBLE) && (settings.education || it != AppTab.LESSONS) } }
     // Пульт Holyrics опрашивает Holyrics, только пока выбран этот режим.
     val holyricsOn = h.status.collectAsState().value is HolyricsStatus.On
     LaunchedEffect(holyricsMode, holyricsOn) { h.setRemote(holyricsMode && holyricsOn) }

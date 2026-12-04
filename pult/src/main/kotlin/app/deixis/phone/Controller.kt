@@ -1939,6 +1939,10 @@ class Controller(val platform: Platform) {
         for (o in outs.value) if (o.client.connection.value is Connection.Connected) runCatching { o.client.show(content) }
     })
 
+    /** Книги (учебники): файлы в папке `books`; урок книги идёт на экраны страницами под формат главного экрана. */
+    val books = BookStore(File(platform.filesDir, "books"))
+    val book = BookSession({ content -> for (o in outs.value) if (o.client.connection.value is Connection.Connected) runCatching { o.client.show(content) } }, { screenRatio(receiverInfo.value) })
+
     /** Ведущий живой игры: игра идёт на главном экране, пульт открывает её и шлёт команды. */
     /** Свои уроки: файлы в папке пульта; редактор держит открытый урок в [lessonDraft]. */
     val lessons = LessonStore(File(platform.filesDir, "lessons"))
