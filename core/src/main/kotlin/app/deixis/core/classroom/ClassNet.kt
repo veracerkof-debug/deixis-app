@@ -53,6 +53,9 @@ class ClassClient(private val host: String, private val port: Int) : AutoCloseab
     suspend fun answer(deviceId: String, key: String, token: String, choices: List<String>): AnswerOut? =
         call("/api/class/answer", AnswerIn.serializer(), AnswerIn(deviceId, key, token, choices), AnswerOut.serializer())
 
+    /** Актуальный ник (учитель мог его сменить). */
+    suspend fun me(deviceId: String, key: String): MeOut? = call("/api/class/me", QuestionIn.serializer(), QuestionIn(deviceId, key), MeOut.serializer())
+
     /** «left_app» или «returned»; без ответа не страшно — учитель просто не увидит событие. */
     suspend fun report(deviceId: String, key: String, kind: String): Boolean = try {
         http.post("http://$host:$port/api/class/events") { setBody(DeixisJson.encodeToString(EventIn.serializer(), EventIn(deviceId, key, kind))) }.status == HttpStatusCode.NoContent

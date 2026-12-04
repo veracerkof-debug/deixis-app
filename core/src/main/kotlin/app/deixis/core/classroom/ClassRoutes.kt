@@ -56,6 +56,51 @@ internal fun Route.classRoutes(session: () -> ClassSession?, authorized: Applica
         call.respondText("", status = if (s.report(req)) HttpStatusCode.NoContent else HttpStatusCode.Forbidden)
     }
 
+    // Ученик: свой ник (после правки учителя) и смена ника, пока не заперто.
+    post("/api/class/me") {
+        val s = session() ?: return@post call.respondText("", status = HttpStatusCode.NotFound)
+        val req = call.body(QuestionIn.serializer()) ?: return@post call.respondText("", status = HttpStatusCode.BadRequest)
+        call.json(DeixisJson.encodeToString(MeOut.serializer(), s.me(req.deviceId, req.key)))
+    }
+    post("/api/class/nick") {
+        val s = session() ?: return@post call.respondText("", status = HttpStatusCode.NotFound)
+        val req = call.body(NickIn.serializer()) ?: return@post call.respondText("", status = HttpStatusCode.BadRequest)
+        call.json(DeixisJson.encodeToString(MeOut.serializer(), s.studentRename(req)))
+    }
+
+    // Учитель: правка класса — ник, исключение, возврат, запрет смены ников.
+    post("/api/class/rename") {
+        if (!call.authorized()) return@post call.respondText("", status = HttpStatusCode.Unauthorized)
+        val s = session() ?: return@post call.respondText("", status = HttpStatusCode.NotFound)
+        val req = call.body(RenameIn.serializer()) ?: return@post call.respondText("", status = HttpStatusCode.BadRequest)
+        val nick = s.rename(req.deviceId, req.name) ?: return@post call.respondText("", status = HttpStatusCode.UnprocessableEntity)
+        call.json(DeixisJson.encodeToString(MeOut.serializer(), MeOut(nick, byTeacher = true, namesLocked = s.namesAreLocked)))
+    }
+    post("/api/class/kick") {
+        if (!call.authorized()) return@post call.respondText("", status = HttpStatusCode.Unauthorized)
+        val s = session() ?: return@post call.respondText("", status = HttpStatusCode.NotFound)
+        val req = call.body(DeviceIn.serializer()) ?: return@post call.respondText("", status = HttpStatusCode.BadRequest)
+        call.respondText("", status = if (s.kick(req.deviceId)) HttpStatusCode.NoContent else HttpStatusCode.NotFound)
+    }
+    post("/api/class/allow") {
+        if (!call.authorized()) return@post call.respondText("", status = HttpStatusCode.Unauthorized)
+        val s = session() ?: return@post call.respondText("", status = HttpStatusCode.NotFound)
+        val req = call.body(DeviceIn.serializer()) ?: return@post call.respondText("", status = HttpStatusCode.BadRequest)
+        call.respondText("", status = if (s.allow(req.deviceId)) HttpStatusCode.NoContent else HttpStatusCode.NotFound)
+    }
+    post("/api/class/lock") {
+        if (!call.authorized()) return@post call.respondText("", status = HttpStatusCode.Unauthorized)
+        val s = session() ?: return@post call.respondText("", status = HttpStatusCode.NotFound)
+        val req = call.body(LockIn.serializer()) ?: return@post call.respondText("", status = HttpStatusCode.BadRequest)
+        s.lockNames(req.locked)
+        call.respondText("", status = HttpStatusCode.NoContent)
+    }
+    get("/api/class/students") {
+        if (!call.authorized()) return@get call.respondText("", status = HttpStatusCode.Unauthorized)
+        val s = session() ?: return@get call.respondText("", status = HttpStatusCode.NotFound)
+        call.json(DeixisJson.encodeToString(ListSerializer(RosterEntry.serializer()), s.students()))
+    }
+
     // Учитель: журнал (`?after=` — только новое, `?device=` — один ученик) и итоги.
     get("/api/class/events") {
         if (!call.authorized()) return@get call.respondText("", status = HttpStatusCode.Unauthorized)

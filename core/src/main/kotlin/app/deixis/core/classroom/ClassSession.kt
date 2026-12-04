@@ -20,13 +20,28 @@ import java.security.SecureRandom
 @Serializable data class QuestionIn(val deviceId: String, val key: String)
 @Serializable data class AnswerIn(val deviceId: String, val key: String, val token: String, val choices: List<String>)
 @Serializable data class EventIn(val deviceId: String, val key: String, val kind: String)
+@Serializable data class NickIn(val deviceId: String, val key: String, val name: String)
+/** Учитель: сменить ник ученика. */
+@Serializable data class RenameIn(val deviceId: String, val name: String)
+/** Учитель: исключить или вернуть ученика. */
+@Serializable data class DeviceIn(val deviceId: String)
+/** Учитель: закрыть или открыть смену ников самими учениками. */
+@Serializable data class LockIn(val locked: Boolean)
 
-/** Ответ на вход. Код ошибки: bad_code, locked, bad_name, bad_device, name_taken, full, closed. */
+/** Ник ученика для него самого. [byTeacher] — ник задан учителем и от ученика не зависит; [error] пуст, если всё принято. */
+@Serializable
+data class MeOut(val name: String = "", val byTeacher: Boolean = false, val namesLocked: Boolean = false, val error: String = "")
+
+/** Строка списка учеников для учителя. */
+@Serializable
+data class RosterEntry(val deviceId: String, val name: String, val byTeacher: Boolean, val kicked: Boolean)
+
+/** Ответ на вход. Код ошибки: bad_code, locked, bad_name, bad_device, name_taken, full, closed, kicked. */
 @Serializable
 sealed interface JoinOut {
     /** [key] — секрет этого входа: без него чужой ID устройства ничего не даёт. */
     @Serializable @SerialName("joined")
-    data class Joined(val key: String, val name: String, val room: String, val taskTitle: String?, val attempt: Int, val attemptsLeft: Int) : JoinOut
+    data class Joined(val key: String, val name: String, val room: String, val taskTitle: String?, val attempt: Int, val attemptsLeft: Int, val nameByTeacher: Boolean = false) : JoinOut
     @Serializable @SerialName("error") data class Error(val code: String) : JoinOut
 }
 
@@ -78,6 +93,8 @@ sealed interface AnswerOut {
 
 enum class ClassEventKind {
     JOINED, REJOINED, RESUMED, NAME_TAKEN, RENAME_IGNORED, BAD_CODE,
+    /** Учитель сменил ник (detail — прежний), исключил ученика, вернул его или открыл/закрыл смену ников. */
+    RENAMED, KICKED, ALLOWED, NAMES_LOCKED,
     TASK_ASSIGNED, QUESTION_ISSUED, ANSWERED, TIMEOUT, LATE_ANSWER, STALE_TOKEN, BAD_ANSWER, LEFT_APP, RETURNED,
     /** Попытка закрыта без завершения: ученик вошёл заново. */
     ABANDONED,
@@ -92,6 +109,7 @@ data class ClassEvent(
     /** Событие, на которое учителю стоит взглянуть. */
     val suspicious: Boolean get() = when (kind) {
         ClassEventKind.REJOINED, ClassEventKind.LATE_ANSWER, ClassEventKind.STALE_TOKEN, ClassEventKind.NAME_TAKEN -> true
+        ClassEventKind.KICKED -> detail.isNotEmpty()
         ClassEventKind.LEFT_APP -> duringQuestion
         else -> false
     }
@@ -119,7 +137,11 @@ internal class Attempt(val no: Int, val plan: AttemptPlan, val startedAt: Long) 
     val outcomes = ArrayList<Outcome>()
 }
 
-internal class Student(val deviceId: String, val name: String, var key: String, val joinedAt: Long) {
+internal class Student(val deviceId: String, var name: String, var key: String, val joinedAt: Long) {
+    /** Ник задан учителем: ученик его не меняет, повторный вход его не трогает. */
+    var byTeacher = false
+    /** Исключён: ключ мёртв, вход закрыт, пока учитель не вернёт. */
+    var kicked = false
     val attempts = HashMap<String, MutableList<Attempt>>()
 }
 
@@ -145,14 +167,83 @@ class ClassSession(
     private val taskList = LinkedHashMap<String, ClassTask>()
     private var currentTask: ClassTask? = null
     private var open = true
+    private var namesLocked = false
 
     val task: ClassTask? get() = synchronized(lock) { currentTask }
     val isOpen: Boolean get() = synchronized(lock) { open }
 
     /** Ученики в порядке входа: ID устройства и имя. */
-    fun roster(): List<Pair<String, String>> = synchronized(lock) { students.values.map { it.deviceId to it.name } }
+    fun roster(): List<Pair<String, String>> = synchronized(lock) { students.values.filter { !it.kicked }.map { it.deviceId to it.name } }
+
+    /** Ученики с признаками для учителя: в порядке входа, исключённые тоже (их можно вернуть). */
+    fun students(): List<RosterEntry> = synchronized(lock) { students.values.map { RosterEntry(it.deviceId, it.name, it.byTeacher, it.kicked) } }
+
+    val namesAreLocked: Boolean get() = synchronized(lock) { namesLocked }
 
     // ——— Учитель ———
+
+    /**
+     * Учитель задаёт ник ученику, в том числе против его воли. Ник «заперт»: ученик не меняет его сам, повторный вход
+     * его не трогает. Пусто, длиннее [MAX_NICK] или с управляющими знаками — отказ (null); дубль чужого ника получает
+     * суффикс. Возвращает итоговый ник.
+     */
+    fun rename(deviceId: String, nick: String): String? = synchronized(lock) {
+        val s = students[deviceId.trim()] ?: return null
+        val n = validNick(nick) ?: return null
+        val final = unique(n, s.deviceId)
+        val old = s.name
+        s.name = final
+        s.byTeacher = true
+        event(s.deviceId, final, ClassEventKind.RENAMED, detail = old)
+        final
+    }
+
+    /** Исключить: попытка закрывается, секрет умирает, вход по этому устройству закрыт до [allow]. */
+    fun kick(deviceId: String): Boolean = synchronized(lock) {
+        val s = students[deviceId.trim()] ?: return false
+        if (s.kicked) return false
+        currentTask?.let { t -> s.attempts[t.id]?.lastOrNull()?.let { a -> if (a.status == AttemptStatus.ACTIVE) abandon(s, a, t, ClassEventKind.ABANDONED, "исключён") } }
+        s.kicked = true
+        s.key = newKey()
+        event(s.deviceId, s.name, ClassEventKind.KICKED)
+        true
+    }
+
+    /** Вернуть исключённого: вход снова открыт (войти нужно заново). */
+    fun allow(deviceId: String): Boolean = synchronized(lock) {
+        val s = students[deviceId.trim()] ?: return false
+        if (!s.kicked) return false
+        s.kicked = false
+        event(s.deviceId, s.name, ClassEventKind.ALLOWED)
+        true
+    }
+
+    /** Закрыть или открыть смену ников самими учениками для всего класса; ники, заданные учителем, заперты всегда. */
+    fun lockNames(locked: Boolean) = synchronized(lock) {
+        if (namesLocked == locked) return@synchronized
+        namesLocked = locked
+        event("", "", ClassEventKind.NAMES_LOCKED, detail = locked.toString())
+    }
+
+    /** Ученик меняет ник сам — пока класс и сам ник не заперты. */
+    fun studentRename(req: NickIn): MeOut = synchronized(lock) {
+        val s = auth(req.deviceId, req.key) ?: return MeOut(error = "unknown_student")
+        if (namesLocked || s.byTeacher) {
+            event(s.deviceId, s.name, ClassEventKind.RENAME_IGNORED, detail = req.name.take(MAX_NICK))
+            return me(s, "locked")
+        }
+        val n = validNick(req.name) ?: return me(s, "bad_name")
+        s.name = unique(n, s.deviceId)
+        me(s)
+    }
+
+    /** Актуальный ник ученика (в том числе после правки учителя). */
+    fun me(deviceId: String, key: String): MeOut = synchronized(lock) {
+        val s = auth(deviceId, key) ?: return MeOut(error = "unknown_student")
+        me(s)
+    }
+
+    private fun me(s: Student, error: String = "") = MeOut(s.name, s.byTeacher, namesLocked, error)
 
     /** Выдать задание всем. Прежнее закрывается; его результаты остаются в [board]. */
     fun assign(task: ClassTask): Boolean = synchronized(lock) {
@@ -205,9 +296,13 @@ class ClassSession(
         }
         val name = cleanName(req.name) ?: return JoinOut.Error("bad_name")
         var s = students[device]
+        if (s != null && s.kicked) {
+            event(device, s.name, ClassEventKind.KICKED, detail = "вход закрыт")
+            return JoinOut.Error("kicked")
+        }
         if (s == null) {
             // Один ученик — одно устройство: чужое имя с другого устройства не занять.
-            if (students.values.any { it.name.equals(name, ignoreCase = true) }) {
+            if (students.values.any { !it.kicked && it.name.equals(name, ignoreCase = true) }) {
                 event(device, name, ClassEventKind.NAME_TAKEN)
                 return JoinOut.Error("name_taken")
             }
@@ -237,7 +332,7 @@ class ClassSession(
             attemptNo = cur.no
             left = (task.maxAttempts - list.size).coerceAtLeast(0)
         }
-        JoinOut.Joined(s.key, s.name, title, task?.title, attemptNo, left)
+        JoinOut.Joined(s.key, s.name, title, task?.title, attemptNo, left, s.byTeacher)
     }
 
     /** Текущий вопрос ученика: следующий, а если прежний ещё не отвечен и не просрочен — тот же с тем же токеном. */
@@ -415,6 +510,7 @@ class ClassSession(
 
     private fun auth(deviceId: String, key: String): Student? {
         val s = students[deviceId.trim()] ?: return null
+        if (s.kicked) return null
         return s.takeIf { MessageDigest.isEqual(it.key.toByteArray(), key.toByteArray()) }
     }
 
@@ -431,6 +527,26 @@ class ClassSession(
         return n.takeIf { it.isNotEmpty() }
     }
 
+    /** Ник: 1–[MAX_NICK] знаков без управляющих; null — не годится. */
+    private fun validNick(raw: String): String? {
+        val n = raw.trim().replace(Regex("\\s+"), " ")
+        if (n.isEmpty() || n.length > MAX_NICK || n.any { it.isISOControl() }) return null
+        return n
+    }
+
+    /** Свободный ник: дубль чужого получает суффикс « 2», « 3»… в пределах [MAX_NICK]. */
+    private fun unique(base: String, except: String): String {
+        val taken = students.values.filter { it.deviceId != except && !it.kicked }.map { it.name.lowercase() }.toSet()
+        if (base.lowercase() !in taken) return base
+        var i = 2
+        while (true) {
+            val suffix = " $i"
+            val c = base.take(MAX_NICK - suffix.length).trimEnd() + suffix
+            if (c.lowercase() !in taken) return c
+            i++
+        }
+    }
+
     private fun newToken(): String = hex(16)
     private fun newKey(): String = hex(16)
     private fun hex(bytes: Int) = ByteArray(bytes).also(random::nextBytes).joinToString("") { "%02x".format(it) }
@@ -440,6 +556,8 @@ class ClassSession(
     companion object {
         const val MAX_STUDENTS = 60
         const val MAX_NAME = 40
+        /** Ник, который задаёт учитель или ученик после входа. */
+        const val MAX_NICK = 24
         const val MAX_DEVICE_ID = 64
         const val MAX_LOG = 5000
         private const val MAX_CHOICES = 40

@@ -31,6 +31,7 @@ import app.deixis.core.classroom.ClassSession
 import app.deixis.core.classroom.ClassTask
 import app.deixis.core.classroom.JoinOut
 import app.deixis.core.classroom.QuestionOut
+import app.deixis.core.classroom.RosterEntry
 import app.deixis.core.quiz.QuizTypes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -76,7 +77,23 @@ private object CL {
         ClassEventKind.LEFT_APP -> if (e.duringQuestion) t("вышел из приложения во время вопроса", "savol vaqtida ilovadan chiqdi", "left the app during a question") else t("вышел из приложения", "ilovadan chiqdi", "left the app")
         ClassEventKind.RETURNED -> t("вернулся в приложение", "ilovaga qaytdi", "returned to the app")
         ClassEventKind.ABANDONED -> t("попытка закрыта", "urinish yopildi", "attempt closed")
+        ClassEventKind.RENAMED -> t("учитель сменил ник (было: ${e.detail})", "o‘qituvchi nikni almashtirdi (avval: ${e.detail})", "teacher changed the nick (was: ${e.detail})")
+        ClassEventKind.KICKED -> if (e.detail.isEmpty()) t("исключён из класса", "sinfdan chiqarildi", "removed from the class") else t("вход закрыт: исключён", "kirish yopiq: chiqarilgan", "entry refused: removed")
+        ClassEventKind.ALLOWED -> t("вход снова открыт", "kirish yana ochildi", "entry reopened")
+        ClassEventKind.NAMES_LOCKED -> if (e.detail == "true") t("смена ников закрыта", "nikni almashtirish yopildi", "nick changes locked") else t("смена ников открыта", "nikni almashtirish ochildi", "nick changes unlocked")
     }
+
+    val nickByTeacher get() = t("ник задан учителем", "nikni o‘qituvchi bergan", "nick set by teacher")
+    val nick get() = t("Ник", "Nik", "Nick")
+    val save get() = t("Сохранить", "Saqlash", "Save")
+    val kick get() = t("Исключить", "Chiqarish", "Remove")
+    val allow get() = t("Вернуть", "Qaytarish", "Allow back")
+    val kickedMark get() = t("исключён", "chiqarilgan", "removed")
+    val lockNames get() = t("Закрыть смену ников ученикам", "O‘quvchilarga nikni almashtirishni yopish", "Lock nick changes for students")
+    val unlockNames get() = t("Открыть смену ников ученикам", "O‘quvchilarga nikni almashtirishni ochish", "Unlock nick changes for students")
+    val nickRejected get() = t("Ник: от 1 до 24 знаков, без управляющих", "Nik: 1–24 belgi, boshqaruv belgilarisiz", "Nick: 1 to 24 characters, no control characters")
+    val kickedJoin get() = t("Учитель закрыл вход с этого устройства", "O‘qituvchi bu qurilmadan kirishni yopgan", "The teacher closed entry from this device")
+    val removedNow get() = t("Исключён из класса", "Sinfdan chiqarildi", "Removed from the class")
 
     val join get() = t("Войти в класс", "Sinfga kirish", "Join class")
     val name get() = t("Имя", "Ism", "Name")
@@ -122,7 +139,11 @@ private class TeacherModel(private val c: Controller) {
     var address by mutableStateOf("")
     var board by mutableStateOf<ClassBoard?>(null)
     var events by mutableStateOf<List<ClassEvent>>(emptyList())
-    var roster by mutableStateOf<List<Pair<String, String>>>(emptyList())
+    var roster by mutableStateOf<List<RosterEntry>>(emptyList())
+    var namesLocked by mutableStateOf(false)
+    var editing by mutableStateOf<String?>(null)
+    var draft by mutableStateOf("")
+    var nickError by mutableStateOf(false)
     private var host: ClassHost? = null
 
     suspend fun open() = withContext(Dispatchers.IO) {
@@ -136,7 +157,8 @@ private class TeacherModel(private val c: Controller) {
 
     fun refresh() {
         val s = session ?: return
-        roster = s.roster()
+        roster = s.students()
+        namesLocked = s.namesAreLocked
         board = s.board()
         events = s.events().takeLast(60).reversed()
     }
@@ -146,6 +168,18 @@ private class TeacherModel(private val c: Controller) {
         val task = ClassTask.fromQuiz(Store.newId(), file) ?: return false
         return session?.assign(task) == true
     }
+
+    fun startEdit(e: RosterEntry) { editing = e.deviceId; draft = e.name; nickError = false }
+
+    fun saveNick() {
+        val id = editing ?: return
+        if (session?.rename(id, draft) == null) { nickError = true; return }
+        editing = null; nickError = false; refresh()
+    }
+
+    fun kick(id: String) { session?.kick(id); if (editing == id) editing = null; refresh() }
+    fun allow(id: String) { session?.allow(id); refresh() }
+    fun toggleLock() { session?.lockNames(!namesLocked); refresh() }
 
     fun close() {
         session?.close()
@@ -203,7 +237,25 @@ fun ClassTeacherScreen(c: Controller) {
         }
         GHead(CL.students)
         if (m.roster.isEmpty()) Note(CL.noStudents)
-        else Group { m.roster.forEachIndexed { i, (_, name) -> if (i > 0) Sep(T.gutter); Cell(name, chevron = null) } }
+        else {
+            Group {
+                m.roster.forEachIndexed { i, e ->
+                    if (i > 0) Sep(T.gutter)
+                    val sub = listOfNotNull(CL.nickByTeacher.takeIf { e.byTeacher }, CL.kickedMark.takeIf { e.kicked }).joinToString(" · ").ifEmpty { null }
+                    Cell(e.name, sub, chevron = null, onClick = { if (!e.kicked) m.startEdit(e) })
+                    if (m.editing == e.deviceId) {
+                        Field(m.draft, CL.nick, modifier = Modifier.padding(horizontal = T.gutter, vertical = T.gap)) { m.draft = it; m.nickError = false }
+                        if (m.nickError) Txt(CL.nickRejected, T.fSub, P.current.red, modifier = Modifier.padding(horizontal = T.gutter))
+                        Row(Modifier.padding(horizontal = T.gutter, vertical = T.gap), horizontalArrangement = Arrangement.spacedBy(T.gap)) {
+                            Btn(CL.save, kind = BtnKind.TINT, modifier = Modifier.weight(1f), enabled = m.draft.isNotBlank()) { m.saveNick() }
+                            Btn(CL.kick, kind = BtnKind.DANGER, modifier = Modifier.weight(1f)) { m.kick(e.deviceId) }
+                        }
+                    }
+                    if (e.kicked) Btn(CL.allow, modifier = Modifier.padding(horizontal = T.gutter, vertical = T.gap)) { m.allow(e.deviceId) }
+                }
+            }
+            Btn(if (m.namesLocked) CL.unlockNames else CL.lockNames, modifier = Modifier.padding(vertical = T.gap)) { m.toggleLock() }
+        }
         GHead(CL.journal)
         if (m.events.isEmpty()) Note(CL.noEvents)
         else Group {
@@ -233,6 +285,7 @@ private class StudentModel(private val c: Controller) {
     var code by mutableStateOf("")
     var error by mutableStateOf<String?>(null)
     var joined by mutableStateOf(false)
+    var byTeacher by mutableStateOf(false)
     var shown by mutableStateOf<Shown>(Shown.Wait)
     private var client: ClassClient? = null
     private var key = ""
@@ -244,10 +297,10 @@ private class StudentModel(private val c: Controller) {
         val cl = ClassClient(host, port)
         when (val r = cl.join(code.trim(), deviceId, name)) {
             is JoinOut.Joined -> {
-                client?.close(); client = cl; key = r.key; joined = true; name = r.name
+                client?.close(); client = cl; key = r.key; joined = true; name = r.name; byTeacher = r.nameByTeacher
                 prefs.edit { putString("name", r.name); putString("address", address.trim()) }
             }
-            is JoinOut.Error -> { cl.close(); error = when (r.code) { "bad_code" -> CL.wrongCode; "locked" -> CL.locked; "name_taken" -> CL.nameTaken; "full" -> CL.full; "closed" -> CL.closed; else -> CL.noNet } }
+            is JoinOut.Error -> { cl.close(); error = when (r.code) { "bad_code" -> CL.wrongCode; "locked" -> CL.locked; "name_taken" -> CL.nameTaken; "full" -> CL.full; "closed" -> CL.closed; "kicked" -> CL.kickedJoin; else -> CL.noNet } }
             null -> { cl.close(); error = CL.noNet }
         }
     }
@@ -255,12 +308,14 @@ private class StudentModel(private val c: Controller) {
     /** Спросить учителя о текущем вопросе; без связи прежний экран остаётся как был. */
     suspend fun poll() {
         val cl = client ?: return
+        // Ник могла сменить учитель: подтягиваем актуальный. Нет связи — остаётся прежний.
+        cl.me(deviceId, key)?.takeIf { it.error.isEmpty() }?.let { me -> name = me.name; byTeacher = me.byTeacher; prefs.edit { putString("name", me.name) } }
         if (shown is Shown.Reply) return
         when (val r = cl.question(deviceId, key)) {
             is QuestionOut.Question -> { val cur = shown; if (!(cur is Shown.Ask && cur.q.token == r.token)) shown = Shown.Ask(r, System.currentTimeMillis()) }
             is QuestionOut.Done -> shown = Shown.End(r)
             QuestionOut.Waiting -> shown = Shown.Wait
-            is QuestionOut.Error -> { joined = false; error = if (r.code == "closed") CL.closed else CL.noNet }
+            is QuestionOut.Error -> { joined = false; error = when (r.code) { "closed" -> CL.closed; "unknown_student" -> CL.removedNow; else -> CL.noNet } }
             null -> Unit
         }
     }
@@ -292,6 +347,8 @@ fun ClassStudentScreen(c: Controller) {
             JoinForm(m) { scope.launch { m.join() } }
             return@Column
         }
+        Txt(m.name, T.fSub, P.current.l2, modifier = Modifier.padding(top = T.gutter))
+        if (m.byTeacher) Txt(CL.nickByTeacher, T.fLabel, P.current.l2)
         when (val s = m.shown) {
             Shown.Wait -> Txt(CL.waiting, color = P.current.l2, modifier = Modifier.padding(vertical = T.gutter))
             is Shown.Ask -> AskView(m, s) { choices -> scope.launch { m.answer(choices) } }
