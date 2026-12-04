@@ -469,6 +469,12 @@ class SenderClient(
         r.bodyAsText()
     }.getOrNull()
 
+    /** Отдать свою библиотеку компьютеру (текст `library.json`): он сольёт её со своей. false — не принял, старая версия или нет связи. */
+    suspend fun pushLibrary(text: String): Boolean = runCatching {
+        val t = token ?: return false
+        http.put("${base()}/api/library") { header("Authorization", "Bearer $t"); setBody(text) }.status == HttpStatusCode.NoContent
+    }.getOrDefault(false)
+
     /** Память экрана: занято, лимит, свободно, файлы; null — старая версия экрана или нет связи. */
     suspend fun storage(): StorageInfo? = storageCall { http.get("${base()}/api/storage") { header("Authorization", "Bearer $it") } }
     suspend fun setStorageLimit(bytes: Long): StorageInfo? = storageCall { http.put("${base()}/api/storage?limit=$bytes") { header("Authorization", "Bearer $it") } }

@@ -152,6 +152,12 @@ class ReceiverCore(
      * и вести сам (GET /api/library). null — на этом экране библиотеки нет (ТВ, телефон).
      */
     @Volatile var library: () -> String? = { null }
+
+    /**
+     * Входящая библиотека телефона (PUT /api/library, только администратору): текст `library.json`. Ядро формата не знает;
+     * площадка с пультом сливает её со своей. true — принято, false — этот экран библиотеку не принимает.
+     */
+    @Volatile var libraryInbox: suspend (String) -> Boolean = { false }
     @Volatile var diagChecks: () -> List<app.deixis.diag.Check> = { emptyList() }
 
     /** Кто подключён и кто ждёт подтверждения оператора. */

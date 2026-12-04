@@ -268,6 +268,26 @@ class Controller(val platform: Platform) {
         return true
     }
 
+    /**
+     * Слить присланную телефоном библиотеку (текст `library.json`) со своей: то же правило, что у [mergeComputerLibrary].
+     * Перед слиянием — копия текущей. false — не разобрать или копия не сохранилась (тогда ничего не меняется).
+     */
+    suspend fun mergeLibraryText(text: String): Boolean {
+        val read = withContext(Dispatchers.Default) { StoreRead.read(text) } ?: return false
+        return withContext(Dispatchers.Main) {
+            if (runCatching { backups.save(store.data, "before-merge") }.isFailure) return@withContext false
+            edit { LibraryMerge.merge(it, read.data.copy(localFiles = emptyMap())) }
+            true
+        }
+    }
+
+    /** Отдать библиотеку этого пульта компьютеру [t]: он сольёт её со своей. false — компьютер не принял. */
+    suspend fun pushLibraryToComputer(t: Target): Boolean {
+        val o = outs.value.firstOrNull { it.target.id == t.id } ?: return false
+        val text = libraryText()
+        return withContext(Dispatchers.IO) { o.client.pushLibrary(text) }
+    }
+
     /** Копия сейчас (кнопка в настройках или перед обновлением). */
     fun backupNow(reason: String = "manual"): String = backups.save(store.data, reason)
 

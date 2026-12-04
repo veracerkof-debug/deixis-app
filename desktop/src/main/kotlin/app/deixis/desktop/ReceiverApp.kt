@@ -169,6 +169,10 @@ class ReceiverApp(private val opts: ReceiverOptions) : OutputHost {
             pultController?.libraryText()
                 ?: File(File(opts.dataDir, "pult"), "library.json").takeIf { it.isFile }?.readText()
         }
+        // Телефон отдаёт свою библиотеку: сливаем в живой пульт, без него — в файл на диске (LibraryInbox).
+        core.libraryInbox = { text ->
+            pultController?.mergeLibraryText(text) ?: LibraryInbox.mergeFile(File(File(opts.dataDir, "pult"), "library.json"), text)
+        }
         core.diagChecks = { app.deixis.diag.Checks.common(opts.dataDir) + desktopChecks() }
     }
 
