@@ -502,6 +502,7 @@ private fun SettingsHelpPage(c: Controller) {
     if (c.can(RoleFeature.DIAGNOSTICS)) {
         Group { Cell(L.diagnostics, L.diagnosticsSub, kind = "info", onClick = { ui.push(L.diagnostics) { DiagnosticsSheet(c, ui) } }) }
     }
+    DevDevicesEntry(c)
     GHead(L.feedback)
     Group {
         Cell(L.reportProblem, L.reportProblemSub, onClick = { ui.sheet(L.reportProblem) { ReportSheet(c, ui, false) } })
