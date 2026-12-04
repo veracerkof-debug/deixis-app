@@ -145,7 +145,7 @@ fun LessonPlayer(c: Controller, ui: Ui) {
 
     // Тренажёр — живой урок для класса: ученики входят по QR и отвечают на телефонах.
     val quizzes = s.chapter.quizzes.filter { it.lesson == null || it.lesson == s.lesson.id }
-    if (quizzes.isNotEmpty()) {
+    if (quizzes.isNotEmpty() && c.can(RoleFeature.QUIZ_HOST)) {
         GHead(L.bookTrainer)
         Group {
             quizzes.forEachIndexed { i, q ->
