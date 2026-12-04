@@ -25,6 +25,8 @@ interface Platform {
     val airPlay: AirPlayControl? get() = null
     /** Какая это версия программы (сборка). */
     val edition: Edition get() = Edition.STANDARD
+    /** Своя точка доступа Wi-Fi (когда сети нет); null — устройство её не умеет (компьютер, ТВ). */
+    val hotspot: HotspotControl? get() = null
     /** Доступ к экрану этого устройства; null — у устройства нет своего экрана. */
     val access: AccessControl? get() = null
     /** Брандмауэр Windows; null — не Windows. */
@@ -131,6 +133,21 @@ data class Features(
     /** Трансляция экрана со звуком приложений (Android 10+). */
     val shareSound: Boolean = false,
 )
+
+/** Точка доступа этого устройства: сеть без роутера. Только по действию оператора; закрывается вместе с приложением. */
+interface HotspotControl {
+    /** Имя и пароль, пока точка работает; null — выключена. */
+    val info: kotlinx.coroutines.flow.StateFlow<HotspotInfo?>
+    /** Последняя ошибка (разрешение, запрет системы); null — нет. */
+    val error: kotlinx.coroutines.flow.StateFlow<String?>
+    fun set(on: Boolean)
+}
+
+data class HotspotInfo(val ssid: String, val password: String) {
+    /** Строка для QR: камера телефона предлагает войти в сеть. */
+    val wifiQr: String get() = "WIFI:T:WPA;S:${esc(ssid)};P:${esc(password)};;"
+    private fun esc(s: String) = s.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace(":", "\\:").replace("\"", "\\\"")
+}
 
 /** Приём AirPlay (iPhone, iPad, Mac) на этом устройстве. Есть только у компьютера; по умолчанию выключен. */
 interface AirPlayControl {

@@ -218,6 +218,10 @@ fun DevicesScreen(c: Controller, h: HolyricsSource, ui: Ui) {
                         onClick = { if (sharing) host.platform.stopScreenShare() else ui.sheet(L.screenShare) { MirrorSheet(c, ui) } })
                     Sep()
                 }
+                host.platform.hotspot?.let { hs ->
+                    HotspotCell(hs, ui)
+                    Sep()
+                }
                 Cell(L.connectScreen, kind = "plus", onClick = { ui.sheet(L.connect) { ConnectSheet(c, ui) } })
                 Sep()
                 Cell(L.preflight, kind = "show", onClick = { ui.toast(c.check()) })
