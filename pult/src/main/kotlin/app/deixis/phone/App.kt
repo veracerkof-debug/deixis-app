@@ -130,6 +130,8 @@ class Ui {
     private val stack = mutableStateListOf<SheetSpec>()
     val sheet: SheetSpec? get() = stack.lastOrNull()
     var full by mutableStateOf<FullSpec?>(null)
+    /** Чтение урока книги на весь экран ([BookReaderScreen]). */
+    var reader by mutableStateOf(false)
     internal val toasts = mutableStateListOf<ToastMsg>()
     private var toastId = 0L
 
@@ -221,13 +223,14 @@ private fun Root(c: Controller, h: HolyricsSource, ui: Ui) {
             }
         }
         FullHost(c, ui)
+        if (ui.reader) BookReaderScreen(c, ui)
         SheetHost(ui)
         Toasts(ui)
         ThemeGhost(ui.themeDrag)
     }
     if (ui.holyrics) HolyricsDialog(h) { ui.holyrics = false }
-    BackHandlerOn(enabled = ui.sheet != null || ui.full != null) {
-        if (ui.sheet != null) ui.close() else ui.full = null
+    BackHandlerOn(enabled = ui.sheet != null || ui.full != null || ui.reader) {
+        if (ui.sheet != null) ui.close() else if (ui.full != null) ui.full = null else ui.reader = false
     }
 }
 

@@ -139,6 +139,12 @@ object V {
 
 object T {
     val gutter = 16.dp
+    /** Чтение урока: ширина превью зала (доля), полоска «этот отрывок идёт на экран», маркер, ширина колонки таблицы и значка списка. */
+    const val readerPreview = 0.72f
+    val readerBar = 4.dp
+    val markDot = 28.dp
+    val readerBullet = 24.dp
+    val readerCell = 120.dp
     /** Кружок со значком нейросети. */
     val brandDot = 24.dp
     val gap = 10.dp

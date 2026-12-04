@@ -54,6 +54,7 @@ object BookPalette {
         "term" to 0xFF1F1C17L, "ok" to 0xFF2E7D4FL, "warn" to 0xFFB8392BL,
         "panel" to 0xFFEDE6D6L, "panelKey" to 0xFFE4EEDCL, "panelNorm" to 0xFFE2EAF5L, "panelTip" to 0xFFF6E9C8L, "panelWarn" to 0xFFF4DDD7L,
         "barKey" to 0xFF4C8B3FL, "barNorm" to 0xFF3C6FB0L, "barTip" to 0xFFC9962AL, "barWarn" to 0xFFB8392BL, "barNote" to 0xFF8A5A24L,
+        "hlY" to 0x99FFD84DL, "hlG" to 0x9966D17AL, "hlB" to 0x996FB6FFL, "hlR" to 0x99FF7A6BL, "pointer" to 0xFFE5352BL, "pointerHalo" to 0x55E5352BL,
         "head" to 0xFFDCD3BEL, "stripe" to 0xFFEFE9DAL, "line" to 0xFFC9BFA6L,
     )
     private val DARK = mapOf(
@@ -61,6 +62,7 @@ object BookPalette {
         "term" to 0xFFEFE9DCL, "ok" to 0xFF6FCB94L, "warn" to 0xFFFF8A78L,
         "panel" to 0xFF22262DL, "panelKey" to 0xFF1E2E22L, "panelNorm" to 0xFF1D2A3AL, "panelTip" to 0xFF352D1BL, "panelWarn" to 0xFF3A2320L,
         "barKey" to 0xFF5FAE50L, "barNorm" to 0xFF5B97D8L, "barTip" to 0xFFE0AE3CL, "barWarn" to 0xFFE0705DL, "barNote" to 0xFFD9A35DL,
+        "hlY" to 0x99FFD84DL, "hlG" to 0x9966D17AL, "hlB" to 0x996FB6FFL, "hlR" to 0x99FF7A6BL, "pointer" to 0xFFE5352BL, "pointerHalo" to 0x55E5352BL,
         "head" to 0xFF2F343DL, "stripe" to 0xFF1B1F25L, "line" to 0xFF3B414BL,
     )
 }

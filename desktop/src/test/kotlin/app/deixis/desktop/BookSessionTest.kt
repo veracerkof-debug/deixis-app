@@ -57,6 +57,31 @@ class BookSessionTest {
     }
 
     @Test
+    fun aTappedPassageGoesToTheHallWithMarksAndPointer() = runBlocking {
+        val st = store()
+        val book = st.read(st.installSample()!!)!!
+        val shown = ArrayList<Content>()
+        val session = BookSession({ shown += it }, { 16f / 9f })
+        val lesson = book.chapters[0].lessons[0]
+        session.open(book, book.chapters[0].id, lesson.id, dark = false)
+        val blockAt = lesson.sections.first().blocks.indexOfFirst { it is app.deixis.core.book.BParagraph }
+        assertTrue(blockAt >= 0)
+        val para = lesson.sections.first().blocks[blockAt] as app.deixis.core.book.BParagraph
+        session.showFragment("0:$blockAt", para)
+        assertEquals("0:$blockAt", session.state.value!!.frag)
+        val plainOps = (shown.last() as BookContent).ops
+        val word = app.deixis.core.book.BookInline.plain(para.text).split(' ').first { it.length > 3 }
+        session.addMark("0:$blockAt", word, "hlG")
+        val marked = (shown.last() as BookContent).ops
+        assertTrue(marked.size > plainOps.size, "маркер добавил полосу")
+        session.setPointer(0.5f to 0.5f)
+        assertTrue((shown.last() as BookContent).ops.size > marked.size, "указка добавила точку")
+        session.setPointer(null)
+        session.leaveFragment()
+        assertEquals(null, session.state.value!!.frag)
+    }
+
+    @Test
     fun theLiveLessonOfTheSampleIsAValidQuizWithManyTypes() {
         val st = store()
         val book = st.read(st.installSample()!!)!!

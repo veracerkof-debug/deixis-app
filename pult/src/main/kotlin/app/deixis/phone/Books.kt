@@ -3,7 +3,12 @@ package app.deixis.phone
 import app.deixis.core.BookContent
 import app.deixis.core.Content
 import app.deixis.core.DeixisJson
+import app.deixis.core.book.BookAnnotate
+import app.deixis.core.book.BookBlock
 import app.deixis.core.book.BookChapter
+import app.deixis.core.book.BookMark
+import app.deixis.core.book.BookOp
+import app.deixis.core.book.BookSection
 import app.deixis.core.book.BookFile
 import app.deixis.core.book.BookJson
 import app.deixis.core.book.BookKinds
@@ -84,10 +89,12 @@ class BookSession(private val show: (Content) -> Unit, private val ratio: () -> 
     data class State(
         val book: BookFile, val chapter: BookChapter, val lesson: BookLesson,
         val kinds: Set<String>, val mode: Mode, val pages: List<BookPage>, val index: Int, val answers: Boolean, val dark: Boolean, val ratio: Float,
+        /** Режим чтения: ключ показанного отрывка (блока урока) и его страницы для зала; null — идёт листание страниц. */
+        val frag: String? = null, val fragPages: List<BookPage> = emptyList(), val fragIndex: Int = 0,
     ) {
         /** Страницы, которые сейчас видны: «только ответы» скрыты, пока ответы закрыты. */
         val visible: List<Int> get() = pages.indices.filter { answers || !pages[it].answersOnly }
-        val page: BookPage? get() = pages.getOrNull(index)
+        val page: BookPage? get() = if (frag != null) fragPages.getOrNull(fragIndex) else pages.getOrNull(index)
         val position: Int get() = visible.indexOf(index).coerceAtLeast(0)
     }
 
@@ -118,7 +125,7 @@ class BookSession(private val show: (Content) -> Unit, private val ratio: () -> 
         val s = change(_state.value ?: return)
         val pages = paginate(s.book, s.chapter, s.lesson, s.kinds, s.mode, s.dark, s.ratio)
         val keep = if (pages.size == _state.value?.pages?.size) s.index.coerceIn(0, pages.lastIndex.coerceAtLeast(0)) else 0
-        _state.value = s.copy(pages = pages, index = keep, answers = false)
+        _state.value = s.copy(pages = pages, index = keep, answers = false, frag = null, fragPages = emptyList(), fragIndex = 0)
         publish()
     }
 
@@ -126,11 +133,11 @@ class BookSession(private val show: (Content) -> Unit, private val ratio: () -> 
         val s = _state.value ?: return
         val v = s.visible
         val next = (s.position + delta).coerceIn(0, (v.size - 1).coerceAtLeast(0))
-        _state.value = s.copy(index = v.getOrElse(next) { s.index })
+        _state.value = s.copy(index = v.getOrElse(next) { s.index }, frag = null, fragPages = emptyList(), fragIndex = 0)
         publish()
     }
 
-    fun jump(pageIndex: Int) { val s = _state.value ?: return; if (pageIndex in s.pages.indices) { _state.value = s.copy(index = pageIndex); publish() } }
+    fun jump(pageIndex: Int) { val s = _state.value ?: return; if (pageIndex in s.pages.indices) { _state.value = s.copy(index = pageIndex, frag = null, fragPages = emptyList(), fragIndex = 0); publish() } }
 
     fun toggleAnswers() {
         val s = _state.value ?: return
@@ -141,13 +148,67 @@ class BookSession(private val show: (Content) -> Unit, private val ratio: () -> 
         publish()
     }
 
-    fun close() { _state.value = null }
+    // ——— Чтение: отрывок на экран одним касанием, маркер и указка ———
+
+    private val _marks = MutableStateFlow<Map<String, List<BookMark>>>(emptyMap())
+    /** Выделенные отрывки по ключу блока урока. */
+    val marks: StateFlow<Map<String, List<BookMark>>> get() = _marks
+    private val _pointer = MutableStateFlow<Pair<Float, Float>?>(null)
+    val pointer: StateFlow<Pair<Float, Float>?> get() = _pointer
+    private var lastPointerPublish = 0L
+
+    /**
+     * Показать отрывок (блок урока) в зале. Повторное касание того же отрывка листает его страницы, если он не поместился
+     * на одну (длинная таблица).
+     */
+    suspend fun showFragment(key: String, block: BookBlock) {
+        val s = _state.value ?: return
+        if (s.frag == key && s.fragPages.size > 1) { _state.value = s.copy(fragIndex = (s.fragIndex + 1) % s.fragPages.size); publish(); return }
+        val one = BookLesson(s.lesson.id, s.lesson.title, "", listOf(BookSection(BookKinds.FULL, "", listOf(block))))
+        val pages = withContext(Dispatchers.Default) { BookPaginator.lesson(s.book, s.chapter, one, setOf(BookKinds.FULL), BookProfile(s.ratio, dark = s.dark)) }
+            .drop(1).ifEmpty { return }   // первая страница — титульная, нужна только сам отрывок
+        _state.value = (_state.value ?: return).copy(frag = key, fragPages = pages, fragIndex = 0)
+        _pointer.value = null
+        publish()
+    }
+
+    /** Вернуться к листанию страниц (после отрывка). */
+    fun leaveFragment() { _state.value = _state.value?.copy(frag = null, fragPages = emptyList(), fragIndex = 0); publish() }
+
+    fun addMark(key: String, text: String, role: String) {
+        if (text.isBlank()) return
+        _marks.value = _marks.value + (key to ((_marks.value[key].orEmpty().filter { it.text != text }) + BookMark(text, role)))
+        if (_state.value?.frag == key) publish()
+    }
+
+    fun removeMark(key: String, text: String) {
+        _marks.value = _marks.value + (key to _marks.value[key].orEmpty().filter { it.text != text })
+        if (_state.value?.frag == key) publish()
+    }
+
+    fun clearMarks() { _marks.value = emptyMap(); publish() }
+
+    /** Указка: точка на странице в зале (доли страницы 0…1); null — убрать. Посылается не чаще 15 раз в секунду. */
+    fun setPointer(p: Pair<Float, Float>?) {
+        _pointer.value = p
+        val now = System.currentTimeMillis()
+        if (p == null || now - lastPointerPublish >= 65) { lastPointerPublish = now; publish() }
+    }
+
+    fun close() { _state.value = null; _pointer.value = null }
 
     /** Заново отправить текущую страницу (переподключился экран). */
     fun publish() {
         val s = _state.value ?: return
         val p = s.page ?: return
-        show(BookContent(if (s.answers && p.answerOps.isNotEmpty()) p.answerOps else p.ops, s.ratio, s.dark, p.title))
+        show(BookContent(decorated(s, p), s.ratio, s.dark, p.title))
+    }
+
+    /** Страница с пометками ведущего: маркер и указка. Отрывки подсвечиваются на странице, где идёт показ отрывка. */
+    fun decorated(s: State, p: BookPage): List<BookOp> {
+        val base = if (s.answers && p.answerOps.isNotEmpty()) p.answerOps else p.ops
+        val marks = (if (s.frag != null) _marks.value[s.frag].orEmpty() else _marks.value.values.flatten())
+        return BookAnnotate.decorate(base, marks, _pointer.value, s.ratio)
     }
 
     companion object {
