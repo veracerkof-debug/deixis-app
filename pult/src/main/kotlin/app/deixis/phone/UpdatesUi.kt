@@ -124,6 +124,7 @@ fun ScreenUpdateSheet(c: Controller, t: Target) {
     }
     fun send(req: UpdateRequest) { scope.launch { c.screenUpdate(t, req)?.let { s = it } } }
     ScreenIdentity(c, t)
+    ScreenStorage(c, t)
     ScreenLibrary(c, t)
     ScreenInputs(c, t)
     val st = s

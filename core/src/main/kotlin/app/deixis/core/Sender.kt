@@ -7,6 +7,7 @@ import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.plugins.websocket.webSocket
 import io.ktor.client.request.get
+import io.ktor.client.request.delete
 import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.put
@@ -466,6 +467,19 @@ class SenderClient(
         val r = http.get("${base()}/api/library") { header("Authorization", "Bearer $t") }
         if (r.status != HttpStatusCode.OK) return null
         r.bodyAsText()
+    }.getOrNull()
+
+    /** Память экрана: занято, лимит, свободно, файлы; null — старая версия экрана или нет связи. */
+    suspend fun storage(): StorageInfo? = storageCall { http.get("${base()}/api/storage") { header("Authorization", "Bearer $it") } }
+    suspend fun setStorageLimit(bytes: Long): StorageInfo? = storageCall { http.put("${base()}/api/storage?limit=$bytes") { header("Authorization", "Bearer $it") } }
+    suspend fun clearStorage(): StorageInfo? = storageCall { http.post("${base()}/api/storage/clear") { header("Authorization", "Bearer $it") } }
+    suspend fun deleteStored(sha: String): StorageInfo? = storageCall { http.delete("${base()}/api/storage?sha=$sha") { header("Authorization", "Bearer $it") } }
+
+    private suspend fun storageCall(call: suspend (String) -> io.ktor.client.statement.HttpResponse): StorageInfo? = runCatching {
+        val t = token ?: return null
+        val r = call(t)
+        if (r.status != HttpStatusCode.OK) return null
+        DeixisJson.decodeFromString(StorageInfo.serializer(), r.bodyAsText())
     }.getOrNull()
 
     /** Диагностика экрана на языке [lang]; null — старая версия экрана. */

@@ -59,6 +59,15 @@ class ReceiverCore(
     val state: StateFlow<ReceiverState> = _state.asStateFlow()
 
     /** Область показа хранится на экране: её видит и меняет любой пульт, и перезапуск её не стирает. */
+    private val limitFile = File(files.root.parentFile ?: files.root, "storage-limit.txt")
+    init { runCatching { limitFile.takeIf { it.isFile }?.readText()?.trim()?.toLongOrNull()?.let { files.limitBytes = it } } }
+
+    /** Лимит памяти под файлы Deixis на этом экране; хранится и после перезапуска. */
+    fun setStorageLimit(bytes: Long) {
+        files.limitBytes = bytes
+        runCatching { if (bytes == FileStore.DEFAULT_LIMIT) limitFile.delete() else limitFile.writeText(bytes.toString()) }
+    }
+
     private val areaFile = File(files.root.parentFile ?: files.root, "area.json")
     init {
         runCatching {
@@ -429,6 +438,7 @@ class ReceiverServer(
                 captureRoutes(core) { authorized() }
                 diagRoutes(core) { authorized() }
                 libraryRoutes(core) { authorized() }
+                storageRoutes(core) { authorized() }
             }
         }
         s.start(wait = false)

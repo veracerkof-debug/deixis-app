@@ -10,7 +10,7 @@ import java.util.concurrent.ConcurrentHashMap
  * Кэш файлов приёмника. Файл лежит под именем своего SHA-256, недокачанный — с суффиксом `.part`.
  * Готовым файл становится только после проверки хэша. Старые файлы удаляются первыми, когда кэш переполнен.
  */
-class FileStore(private val dir: File, private val limitBytes: Long = 10L * 1024 * 1024 * 1024) {
+class FileStore(private val dir: File, @Volatile var limitBytes: Long = DEFAULT_LIMIT) {
 
     /** Папка хранилища (в ней же лежат загрузки из браузера). */
     val root: File get() = dir
@@ -120,6 +120,29 @@ class FileStore(private val dir: File, private val limitBytes: Long = 10L * 1024
         if (used + needed > limitBytes) throw StoreException("space", "Не хватает места в кэше приёмника")
     }
 
+    /** Файл кэша для списка «Хранилище»: хэш, размер, когда последний раз показывали. */
+    data class Entry(val sha: String, val size: Long, val usedAt: Long, val onScreen: Boolean)
+
+    /** Занято готовыми файлами (без недокачек). */
+    fun used(): Long = dir.listFiles { f -> f.isFile && !f.name.endsWith(".part") }?.sumOf { it.length() } ?: 0L
+
+    fun entries(): List<Entry> {
+        val keep = runCatching { protect() }.getOrDefault(emptySet()).map { it.lowercase() }.toSet()
+        return dir.listFiles { f -> f.isFile && !f.name.endsWith(".part") && isSha(f.name) }.orEmpty()
+            .map { Entry(it.name, it.length(), it.lastModified(), it.name in keep) }.sortedByDescending { it.size }
+    }
+
+    /** Удаляет один файл кэша; то, что на экране или пишется сейчас, не трогает. */
+    fun delete(sha256: String): Boolean {
+        if (!isSha(sha256) || sha256.lowercase() in writing) return false
+        val keep = runCatching { protect() }.getOrDefault(emptySet()).map { it.lowercase() }
+        if (sha256.lowercase() in keep) return false
+        return complete(sha256).delete()
+    }
+
+    /** Очищает кэш, кроме того, что на экране; возвращает освобождённые байты. */
+    fun clear(): Long = entries().filter { !it.onScreen }.sumOf { e -> if (delete(e.sha)) e.size else 0L }
+
     private fun complete(sha256: String) = File(dir, sha256.lowercase())
     private fun part(sha256: String) = File(dir, sha256.lowercase() + ".part")
 
@@ -130,6 +153,7 @@ class FileStore(private val dir: File, private val limitBytes: Long = 10L * 1024
     }
 
     companion object {
+        const val DEFAULT_LIMIT = 10L * 1024 * 1024 * 1024
         private val SHA_RE = Regex("^[0-9a-fA-F]{64}$")
     }
 }

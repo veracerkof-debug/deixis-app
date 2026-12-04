@@ -126,3 +126,21 @@ class FileStoreTest {
         assertFalse(File(dir.parentFile, "x.part").exists())
     }
 }
+
+class FileStoreManageTest {
+    @org.junit.jupiter.api.Test
+    fun clearKeepsWhatIsOnScreenAndDeleteWorks() {
+        val dir = kotlin.io.path.createTempDirectory().toFile()
+        val fs = FileStore(dir)
+        val a = "a".repeat(64); val b = "b".repeat(64)
+        java.io.File(dir, a).writeBytes(ByteArray(10)); java.io.File(dir, b).writeBytes(ByteArray(30))
+        fs.protect = { setOf(a) }
+        kotlin.test.assertEquals(40, fs.used())
+        kotlin.test.assertEquals(listOf(b, a), fs.entries().map { it.sha })
+        kotlin.test.assertFalse(fs.delete(a), "показываемое не удаляется")
+        kotlin.test.assertEquals(30, fs.clear())
+        kotlin.test.assertEquals(10, fs.used())
+        fs.limitBytes = 5
+        kotlin.test.assertEquals(5, fs.limitBytes)
+    }
+}

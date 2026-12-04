@@ -653,6 +653,13 @@ class Controller(val platform: Platform) {
         return listOfNotNull(p?.name?.trim()?.takeIf { it.isNotEmpty() }, deviceName).joinToString(" · ")
     }
 
+    /** Память экрана: операция по цели; null — нет связи или экран старый. [op] получает клиент экрана. */
+    suspend fun screenStorage(t: Target, op: suspend (SenderClient) -> app.deixis.core.StorageInfo?): app.deixis.core.StorageInfo? =
+        outs.value.firstOrNull { it.target.id == t.id }?.client?.let { withContext(Dispatchers.IO) { runCatching { op(it) }.getOrNull() } }
+
+    /** Название файла в библиотеке по хэшу (на экране лежат только хэши); null — файла нет в библиотеке. */
+    fun titleOfHash(sha: String): String? = data.value.items.firstOrNull { data.value.hashes[it.id]?.sha256.equals(sha, ignoreCase = true) }?.title
+
     fun pair(t: Target, pin: String) = scope.launch {
         val c = client(t)
         try {
