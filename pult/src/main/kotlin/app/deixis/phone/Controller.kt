@@ -479,7 +479,19 @@ class Controller(val platform: Platform) {
             return
         }
         val token = prefs.getString(key(t), null)
-        if (token == null) needPin.value = t else open(t, token)
+        if (token != null) { open(t, token); return }
+        // Свои устройства с общим ключом входят без PIN; не вышло (у экрана другой ключ) — обычный запрос PIN.
+        val eco = settings.value.ecosystemKey
+        if (eco.isEmpty() || t.kind == Target.Kind.LOCAL) { needPin.value = t; return }
+        scope.launch {
+            val c = client(t)
+            try {
+                val tk = c.pair(app.deixis.core.Ecosystem.proof(eco, senderName()))
+                prefs.edit { putString(key(t), tk) }
+                open(t, tk)
+                messages.emit(L.connectedTo(t.name))
+            } catch (e: Exception) { needPin.value = t } finally { c.close() }
+        }
     }
 
     /** Обновление подключённого экрана (ТВ, проектор, компьютер). null — этот экран так не обновляется. */

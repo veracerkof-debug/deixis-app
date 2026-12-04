@@ -30,12 +30,17 @@ class Pairing(
     var pin: String = policy.fixedPin ?: newPin()
         private set
 
+    /** Токен, выданный по ключу экосистемы: вход «своих» устройств не ждёт «Разрешить» оператора. */
+    @Volatile var lastEco: String? = null
+        private set
+
     /** Меняет режим и свой PIN (4–8 цифр; null — PIN каждый раз новый). Неверный PIN отклоняется. */
     @Synchronized
     fun setPolicy(p: AccessPolicy): Boolean {
         val fixed = p.fixedPin?.takeIf { it.isNotEmpty() }
         if (fixed != null && !FIXED_PIN.matches(fixed)) return false
-        val next = AccessPolicy(p.mode, fixed)
+        val eco = p.ecosystemKey?.takeIf { Ecosystem.valid(it) }
+        val next = AccessPolicy(p.mode, fixed, eco)
         // Ужесточение режима не оставляет ранее выданных токенов: каждому придётся войти по новым правилам.
         if (next.mode == AccessMode.PIN_ALWAYS && policy.mode != AccessMode.PIN_ALWAYS) forgetAll()
         policy = next
@@ -62,7 +67,8 @@ class Pairing(
         val a = if (local) null else { if (from!! !in attempts) trimAttempts(); attempts.getOrPut(from) { Attempts() } }
         if (a != null && now < a.lockedUntil) return Result.Denied(DenyReason.TOO_MANY_ATTEMPTS)
         val open = policy.mode == AccessMode.OPEN
-        if (!open && !constantTimeEquals(pin, this.pin)) {
+        val eco = policy.ecosystemKey?.let { Ecosystem.verify(it, sender, pin, now) } == true
+        if (!open && !eco && !constantTimeEquals(pin, this.pin)) {
             if (a == null) return Result.Denied(DenyReason.WRONG_PIN)
             a.failures++
             if (a.failures >= MAX_FAILURES) {
@@ -76,8 +82,9 @@ class Pairing(
         }
         val token = ByteArray(32).also(random::nextBytes).joinToString("") { "%02x".format(it) }
         tokens.add(PairedSender(token, sender, now, secure))
+        if (eco) lastEco = token
         from?.let { attempts.remove(it) }
-        rotate()
+        if (!eco) rotate()
         return Result.Ok(token)
     }
 
@@ -220,4 +227,9 @@ enum class AccessMode { PIN_ONCE, PIN_ALWAYS, OPEN }
 
 /** Политика доступа экрана; [fixedPin] — PIN, который поставил оператор (4–8 цифр), иначе код новый после каждого входа. */
 @Serializable
-data class AccessPolicy(val mode: AccessMode = AccessMode.PIN_ONCE, val fixedPin: String? = null)
+data class AccessPolicy(
+    val mode: AccessMode = AccessMode.PIN_ONCE,
+    val fixedPin: String? = null,
+    /** Ключ экосистемы «моих устройств»: устройства с ним входят без PIN ([Ecosystem]). */
+    val ecosystemKey: String? = null,
+)

@@ -534,7 +534,7 @@ class ReceiverServer(
             is PairRequest -> when {
                 first.version != PROTOCOL_VERSION -> deny(DenyReason.INCOMPATIBLE_VERSION)
                 else -> when (val r = core.pairing.pair(first.pin, first.sender, call.clientAddress(), call.secure())) {
-                    is Pairing.Result.Ok -> if (core.pairing.policy.mode == AccessMode.OPEN || approved(first.sender)) { pairedToken = r.token; send(Frame.Text(Paired(r.token).encode())); true }
+                    is Pairing.Result.Ok -> if (core.pairing.policy.mode == AccessMode.OPEN || r.token == core.pairing.lastEco || approved(first.sender)) { pairedToken = r.token; send(Frame.Text(Paired(r.token).encode())); true }
                         else { core.pairing.forget(r.token); deny(DenyReason.NOT_APPROVED) }
                     is Pairing.Result.Denied -> deny(r.reason)
                 }

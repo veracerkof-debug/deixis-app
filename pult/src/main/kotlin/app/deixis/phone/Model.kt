@@ -146,6 +146,8 @@ data class AppSettings(
     val education: Boolean = false,
     /** Первая регистрация пройдена (или отложена). Имя, никнейм и имя устройства; внутренний ID нужен для синхронизации устройств одного человека. */
     val registered: Boolean = false,
+    /** Общий ключ «моих устройств»: устройства с одним ключом входят друг в друга без PIN. Пусто — не используется. */
+    val ecosystemKey: String = "",
     val ownerName: String = "",
     val nickname: String = "",
     val deviceLabel: String = "",

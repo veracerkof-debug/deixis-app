@@ -283,6 +283,7 @@ private fun SettingsShowPage(c: Controller) {
         }
     }
     c.platform.access?.let { ac -> AccessBlock(ac, ui) }
+    EcosystemBlock(c, ui)
     // Приём AirPlay — только на компьютере; раньше включался лишь в меню значка, и найти его было нечем.
     c.platform.airPlay?.let { ap ->
         var on by remember { mutableStateOf(ap.enabled()) }
@@ -827,4 +828,24 @@ private fun AccessBlock(ac: AccessControl, ui: Ui) {
         }
         Note(L.accessPinNote)
     }
+}
+
+/** «Мои устройства»: один ключ на всех своих устройствах — они входят друг в друга без PIN. Ключ по сети не ходит. */
+@Composable
+private fun EcosystemBlock(c: Controller, ui: Ui) {
+    val st by c.settings.collectAsState()
+    var key by remember(st.ecosystemKey) { mutableStateOf(st.ecosystemKey) }
+    fun save(k: String) {
+        if (k.isNotEmpty() && !app.deixis.core.Ecosystem.valid(k)) { ui.toast(L.ecoBad); return }
+        c.setSettings { it.copy(ecosystemKey = k) }
+        c.platform.access?.let { ac -> ac.set(ac.policy().copy(ecosystemKey = k.ifEmpty { null })) }
+        ui.toast(L.saved)
+    }
+    GHead(L.ecoTitle)
+    Group { Field(key, L.ecoHint) { key = it.trim() } }
+    Row(Modifier.padding(top = T.gapS), horizontalArrangement = Arrangement.spacedBy(T.gapS)) {
+        Btn(L.ecoCreate, Modifier.weight(1f)) { key = app.deixis.core.Ecosystem.newKey(); save(key) }
+        Btn(L.save, Modifier.weight(1f), kind = BtnKind.TINT) { save(key) }
+    }
+    Note(L.ecoNote)
 }
