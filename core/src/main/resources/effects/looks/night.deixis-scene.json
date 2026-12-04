@@ -1,0 +1,103 @@
+{
+ "format": "deixis-scene",
+ "version": 1,
+ "id": "night",
+ "title": "Ночь в горах",
+ "about": "Звёздное небо над тёмными горными хребтами.",
+ "seed": 25,
+ "bpm": 0,
+ "speed": 0.3,
+ "quiet": 0.4,
+ "palette": [
+  "#DCE6FF",
+  "#9FB4E8",
+  "#6C7FC0",
+  "#F2E6C8",
+  "#4A5A90"
+ ],
+ "mods": [],
+ "layers": [
+  {
+   "id": "bg",
+   "type": "gradient",
+   "name": "Небо",
+   "prio": 5,
+   "p": {
+    "kind": "linear",
+    "c1": "#0a1226",
+    "c2": "#03050c",
+    "angle": 90
+   },
+   "blend": "source-over"
+  },
+  {
+   "id": "stars",
+   "type": "emitter",
+   "name": "Звёзды",
+   "prio": 1,
+   "p": {
+    "count": 90,
+    "kind": "star",
+    "size": 0.006,
+    "speed": 0.02,
+    "dir": 270,
+    "spread": 180,
+    "c": 0,
+    "cspread": 0.6,
+    "twinkle": 0.45,
+    "alpha": 0.75
+   }
+  },
+  {
+   "id": "far",
+   "type": "thread",
+   "name": "Дальний хребет",
+   "prio": 3,
+   "p": {
+    "kind": "wave",
+    "lines": 1,
+    "amp": 0.07,
+    "freq": 1.1,
+    "speed": 0.0,
+    "y": 0.8,
+    "thick": 6,
+    "c": 4,
+    "cspread": 0,
+    "glow": 4,
+    "alpha": 0.6
+   }
+  },
+  {
+   "id": "near",
+   "type": "thread",
+   "name": "Ближний хребет",
+   "prio": 3,
+   "p": {
+    "kind": "wave",
+    "lines": 1,
+    "amp": 0.09,
+    "freq": 1.8,
+    "speed": 0.0,
+    "y": 0.9,
+    "thick": 14,
+    "c": 4,
+    "cspread": 0,
+    "glow": 2,
+    "alpha": 0.8
+   }
+  },
+  {
+   "id": "lyr",
+   "type": "text",
+   "name": "Текст",
+   "prio": 5,
+   "p": {
+    "text": "Слава в вышних Богу,\nи на земли мир,\nв человецех благоволение",
+    "x": 0.5,
+    "y": 0.45,
+    "size": 4.4
+   },
+   "blend": "source-over"
+  }
+ ]
+}

@@ -534,7 +534,7 @@ class ReceiverServer(
             is PairRequest -> when {
                 first.version != PROTOCOL_VERSION -> deny(DenyReason.INCOMPATIBLE_VERSION)
                 else -> when (val r = core.pairing.pair(first.pin, first.sender, call.clientAddress(), call.secure())) {
-                    is Pairing.Result.Ok -> if (approved(first.sender)) { pairedToken = r.token; send(Frame.Text(Paired(r.token).encode())); true }
+                    is Pairing.Result.Ok -> if (core.pairing.policy.mode == AccessMode.OPEN || approved(first.sender)) { pairedToken = r.token; send(Frame.Text(Paired(r.token).encode())); true }
                         else { core.pairing.forget(r.token); deny(DenyReason.NOT_APPROVED) }
                     is Pairing.Result.Denied -> deny(r.reason)
                 }
@@ -553,6 +553,8 @@ class ReceiverServer(
             serve(ws, here)
         } finally {
             core.peers.left(peerId)
+            // «PIN каждый раз»: сопряжение живёт только пока идёт это подключение.
+            if (core.pairing.policy.mode == AccessMode.PIN_ALWAYS) token?.let { core.pairing.forget(it) }
         }
     }
 

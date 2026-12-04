@@ -140,7 +140,7 @@ class ReceiverApp(private val opts: ReceiverOptions) : OutputHost {
             id, name, "desktop-" + System.getProperty("os.name").lowercase(), APP_VERSION, screen.width, screen.height,
             holyrics = true, convert = true, documents = engines.any { it.accepts(File("document.docx")) },
         )
-        val pairing = Pairing(FileTokenStore(File(opts.dataDir, "tokens.json")))
+        val pairing = Pairing(FileTokenStore(File(opts.dataDir, "tokens.json")), policyFile = File(opts.dataDir, "access.json"))
         core = ReceiverCore(info, FileStore(File(opts.dataDir, "files")), pairing, loadViewKey(File(opts.dataDir, "view-key")))
         pinFlow = MutableStateFlow(pairing.pin)
         pairing.onPinChanged = { pinFlow.value = it }
@@ -613,7 +613,12 @@ class ReceiverApp(private val opts: ReceiverOptions) : OutputHost {
             if (WindowsFirewall.isWindows) object : app.deixis.phone.FirewallControl {
                 override fun allowed() = WindowsFirewall.allowed()
                 override fun allow() = WindowsFirewall.allow()
-            } else null)
+            } else null,
+            object : app.deixis.phone.AccessControl {
+                override fun policy() = core.pairing.policy
+                override fun set(p: app.deixis.core.AccessPolicy) = core.pairing.setPolicy(p).also { if (it) updateApproval() }
+                override fun pin() = core.pairing.pin
+            })
         app.deixis.phone.Controller(platform).also { pultController = it }
     }
 

@@ -23,6 +23,8 @@ interface Platform {
     val features: Features
     /** Переключатель приёма AirPlay; null — на этом устройстве его нет (телефон). */
     val airPlay: AirPlayControl? get() = null
+    /** Доступ к экрану этого устройства; null — у устройства нет своего экрана. */
+    val access: AccessControl? get() = null
     /** Брандмауэр Windows; null — не Windows. */
     val firewall: FirewallControl? get() = null
     /** Ролики из живых фонов для слабых экранов; null — это устройство их не считает (телефон). */
@@ -134,6 +136,15 @@ interface AirPlayControl {
     fun set(on: Boolean)
     /** Имя, под которым устройство видно в «Повторе экрана» на iPhone. */
     val name: String
+}
+
+/** Кто может подключаться к экрану этого устройства: режим и свой PIN (политика хранится на самом экране). */
+interface AccessControl {
+    fun policy(): app.deixis.core.AccessPolicy
+    /** Ложь — PIN не принят (нужно 4–8 цифр). */
+    fun set(p: app.deixis.core.AccessPolicy): Boolean
+    /** Текущий PIN: его видит только оператор в настройках, в зале он не показывается. */
+    fun pin(): String
 }
 
 /** Доступ программы в сеть через брандмауэр Windows (только компьютер на Windows). */

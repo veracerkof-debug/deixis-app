@@ -17,11 +17,36 @@ class Pairing(
     private val tokens: TokenStore,
     private val random: SecureRandom = SecureRandom(),
     private val clock: () -> Long = System::currentTimeMillis,
+    /** Где хранится политика доступа (режим и свой PIN); null — только в памяти. */
+    private val policyFile: File? = null,
 ) {
 
+    /** Кто и как может подключиться к этому экрану: см. [AccessPolicy]. */
     @Volatile
-    var pin: String = newPin()
+    var policy: AccessPolicy = loadPolicy()
         private set
+
+    @Volatile
+    var pin: String = policy.fixedPin ?: newPin()
+        private set
+
+    /** Меняет режим и свой PIN (4–8 цифр; null — PIN каждый раз новый). Неверный PIN отклоняется. */
+    @Synchronized
+    fun setPolicy(p: AccessPolicy): Boolean {
+        val fixed = p.fixedPin?.takeIf { it.isNotEmpty() }
+        if (fixed != null && !FIXED_PIN.matches(fixed)) return false
+        val next = AccessPolicy(p.mode, fixed)
+        // Ужесточение режима не оставляет ранее выданных токенов: каждому придётся войти по новым правилам.
+        if (next.mode == AccessMode.PIN_ALWAYS && policy.mode != AccessMode.PIN_ALWAYS) forgetAll()
+        policy = next
+        runCatching { policyFile?.writeText(DeixisJson.encodeToString(AccessPolicy.serializer(), next)) }
+        if (fixed != null) { pin = fixed; onPinChanged(pin) } else rotate()
+        return true
+    }
+
+    private fun loadPolicy(): AccessPolicy = try {
+        if (policyFile?.isFile == true) DeixisJson.decodeFromString(AccessPolicy.serializer(), policyFile.readText()) else AccessPolicy()
+    } catch (e: Exception) { AccessPolicy() }
 
     /** Попытки одного адреса: сколько ошибок подряд, до какого времени закрыт, следующая пауза. */
     private class Attempts(var failures: Int = 0, var lockedUntil: Long = 0L, var lockMs: Long = LOCK_FIRST_MS)
@@ -36,7 +61,8 @@ class Pairing(
         val local = from == null || from in LOOPBACK_ADDRESSES
         val a = if (local) null else { if (from!! !in attempts) trimAttempts(); attempts.getOrPut(from) { Attempts() } }
         if (a != null && now < a.lockedUntil) return Result.Denied(DenyReason.TOO_MANY_ATTEMPTS)
-        if (!constantTimeEquals(pin, this.pin)) {
+        val open = policy.mode == AccessMode.OPEN
+        if (!open && !constantTimeEquals(pin, this.pin)) {
             if (a == null) return Result.Denied(DenyReason.WRONG_PIN)
             a.failures++
             if (a.failures >= MAX_FAILURES) {
@@ -87,7 +113,8 @@ class Pairing(
 
     @Synchronized
     private fun rotate() {
-        pin = newPin()
+        // Свой PIN оператора не меняется после входа; перебор по-прежнему закрывает пауза по адресу.
+        pin = policy.fixedPin ?: newPin()
         onPinChanged(pin)
     }
 
@@ -108,6 +135,7 @@ class Pairing(
         private const val TOUCH_EVERY_MS = 24L * 60 * 60_000L
         /** Сколько адресов помнится: старые забываются, память не растёт от перебора адресов. */
         private const val MAX_TRACKED = 256
+        private val FIXED_PIN = Regex("[0-9]{4,8}")
         private val LOOPBACK_ADDRESSES = setOf("127.0.0.1", "::1", "0:0:0:0:0:0:0:1", "localhost")
     }
 }
@@ -181,3 +209,15 @@ class FileTokenStore(private val file: File) : TokenStore {
 
 private fun constantTimeEquals(a: String, b: String): Boolean =
     MessageDigest.isEqual(a.toByteArray(), b.toByteArray())
+
+/**
+ * Как экран пускает новые устройства. [PIN_ONCE] — PIN один раз, дальше устройство помнится; [PIN_ALWAYS] — PIN при каждом
+ * подключении (устройство не запоминается); [OPEN] — без PIN: подключиться и показывать может любой, кто видит экран в сети
+ * (данных экрана он не получает). Новое устройство по-прежнему может ждать «Разрешить» оператора ([Peers]), кроме [OPEN].
+ */
+@Serializable
+enum class AccessMode { PIN_ONCE, PIN_ALWAYS, OPEN }
+
+/** Политика доступа экрана; [fixedPin] — PIN, который поставил оператор (4–8 цифр), иначе код новый после каждого входа. */
+@Serializable
+data class AccessPolicy(val mode: AccessMode = AccessMode.PIN_ONCE, val fixedPin: String? = null)

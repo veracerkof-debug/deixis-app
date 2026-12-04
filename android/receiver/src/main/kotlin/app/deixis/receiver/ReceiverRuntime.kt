@@ -80,7 +80,7 @@ class ReceiverRuntime(
         // Презентации PPTX и документы DOCX экран переводит сам (встроенный перевод), без компьютера.
         val (w, h) = screen ?: (metrics.widthPixels to metrics.heightPixels)
         val info = ReceiverInfo(id, name, platform, ApkUpdates.currentVersion(appContext), w, h, convert = true, documents = true)
-        val pairing = Pairing(FileTokenStore(File(dataDir, "tokens.json")))
+        val pairing = Pairing(FileTokenStore(File(dataDir, "tokens.json")), policyFile = File(dataDir, "access.json"))
         core = ReceiverCore(info, FileStore(File(dataDir, "files"), limitBytes = cacheLimit(dataDir)), pairing, loadViewKey(File(dataDir, "view-key")))
         _pin = MutableStateFlow(pairing.pin)
         pin = _pin.asStateFlow()

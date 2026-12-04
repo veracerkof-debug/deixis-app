@@ -38,11 +38,6 @@ import kotlinx.coroutines.launch
 /** Встроенные темы: спокойные, читаемые с последнего ряда. Свои создаются на их основе. */
 val BUILT_IN_THEMES: List<Theme> get() = listOf(
     Theme("classic", L.thClassic, TextStyle(name = L.thClassic), builtIn = true),
-    Theme("night", L.thNight, TextStyle(background = 0xFF18233A, name = L.thNight), builtIn = true),
-    Theme("warm", L.thWarm, TextStyle(background = 0xFF4A3420, color = 0xFFF4EFE6, name = L.thWarm), builtIn = true),
-    Theme("forest", L.thForest, TextStyle(background = 0xFF20443A, name = L.thForest), builtIn = true),
-    Theme("gold", L.thGold, TextStyle(color = 0xFFFFD43B, outline = true, name = L.thGold), builtIn = true),
-    Theme("paper", L.paper, TextStyle(background = 0xFFF4EFE6, color = 0xFF2B2620, shadow = false, name = L.paper), builtIn = true),
     Theme("lower", L.thLower, TextStyle(background = 0xFF000000, sizePercent = 12f, valign = VAlign.BOTTOM, box = 0xB4000000, name = L.thLower), builtIn = true),
 ) + app.deixis.core.effects.SceneLooks.IDS.map { id ->
     // Живые фоны — темы для презентаций: рисуются на экране сами, текст уходит от образа.

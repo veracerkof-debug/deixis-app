@@ -7,10 +7,10 @@ package app.deixis.core.effects
  */
 object SceneLooks {
     /** Что видно в интерфейсе: три главных живых фона (крест, сердце, звезда) и чистый (2026-12-02, слово автора: меньше, спокойнее). */
-    val IDS: List<String> = listOf("cross", "heart", "star", "plain")
+    val IDS: List<String> = listOf("plain", "night", "aurora", "amber", "tide", "dusk", "cross")
 
     /** Прежние готовые сцены: из интерфейса убраны, но темы и песни, где они выбраны, продолжают играть. */
-    val LEGACY: List<String> = listOf("evening", "dawn", "deep", "joy", "glass", "bethlehem", "easter", "fire", "water", "word")
+    val LEGACY: List<String> = listOf("heart", "star", "evening", "dawn", "deep", "joy", "glass", "bethlehem", "easter", "fire", "water", "word")
 
     /** Все известные готовые сцены — для разбора сохранённого и для ИИ. */
     val ALL: List<String> = IDS + LEGACY

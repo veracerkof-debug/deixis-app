@@ -29,6 +29,7 @@ class DesktopPlatform(
     private val checks: () -> List<app.deixis.diag.Check> = { emptyList() },
     override val airPlay: AirPlayControl? = null,
     override val firewall: FirewallControl? = null,
+    override val access: AccessControl? = null,
 ) : Platform {
     override val filesDir: File = File(dataDir, "pult").apply { mkdirs() }
     override val cacheDir: File = File(dataDir, "pult-cache").apply { mkdirs() }
