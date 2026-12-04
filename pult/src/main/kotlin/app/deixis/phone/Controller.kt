@@ -9,6 +9,7 @@ import app.deixis.core.CountdownContent
 import app.deixis.core.SetTimer
 import app.deixis.core.SetOverlays
 import app.deixis.core.Overlays
+import app.deixis.core.QrTargets
 import app.deixis.core.LowerThird
 import app.deixis.core.OverlaySample
 import app.deixis.core.OverlaySamples
@@ -448,6 +449,15 @@ class Controller(val platform: Platform) {
     val viewLocalUrl: StateFlow<String?> = primary.flatMapLatest { o ->
         o?.client?.viewKey?.map { k -> if (k != null && o.target.kind == Target.Kind.NETWORK) o.client.viewLocalUrl() else null } ?: flowOf(null)
     }.stateIn(scope, SharingStarted.Eagerly, null)
+
+    /** Код открытого класса, если он есть: подставляется в QR «Войти в класс». Заполняет раздел «Класс» при открытии комнаты. */
+    val classCode = MutableStateFlow<String?>(null)
+
+    /** Адрес главного экрана без пути (`http://ip:порт`): от него строятся ссылки QR на класс и учебник. */
+    fun qrBase(): String? = QrTargets.baseOf(viewUrl.value)
+
+    /** Одноразовая ссылка входа учителя администратором со второго устройства; null — экран не выдал. Только для пульта. */
+    suspend fun teacherCode(): app.deixis.core.AdminCodeInfo? = primary.value?.client?.let { withContext(Dispatchers.IO) { it.adminCode() } }
 
     /** Формат экрана в зале для проверки интерфейса без экрана (только отладочная сборка). */
     val testRatio = MutableStateFlow<Float?>(null)

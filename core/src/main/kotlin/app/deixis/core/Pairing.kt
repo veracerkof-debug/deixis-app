@@ -35,6 +35,75 @@ class Pairing(
     @Volatile var lastEco: String? = null
         private set
 
+    /** Токен, выданный по коду учителя ([redeemAdminCode]): сам оператор вошёл со второго устройства, «Разрешить» не ждёт. */
+    @Volatile var lastAdmin: String? = null
+        private set
+
+    /** Одноразовый код входа администратором: десять цифр и срок. Один действующий за раз. */
+    private class AdminCodeState(val code: String, val expiresAt: Long)
+    private var adminCode: AdminCodeState? = null
+
+    /**
+     * Выдаёт код входа администратором (учитель со второго устройства). Прежний код гаснет. Код живёт [ADMIN_CODE_TTL_MS]
+     * и гаснет после первого входа. Его знает только оператор, показывает его только пульт, в зал он не попадает.
+     */
+    @Synchronized
+    fun issueAdminCode(): IssuedAdminCode {
+        val code = (0 until ADMIN_CODE_LENGTH).joinToString("") { random.nextInt(10).toString() }
+        val until = clock() + ADMIN_CODE_TTL_MS
+        adminCode = AdminCodeState(code, until)
+        Log.i(Log.Tag.PAIR, "Выдан одноразовый код входа администратором (на ${ADMIN_CODE_TTL_MS / 60_000} мин)")
+        return IssuedAdminCode(code, until)
+    }
+
+    /** Код входа администратором ещё действует (для проверки и экрана оператора; сам код не отдаёт). */
+    @Synchronized
+    fun adminCodeActive(): Boolean = adminCode?.let { clock() <= it.expiresAt } == true
+
+    /** Отозвать выданный код, не дожидаясь срока. */
+    @Synchronized
+    fun revokeAdminCode() { adminCode = null }
+
+    /** [text] содержит действующий код администратора: такой текст нельзя выводить в зал. */
+    @Synchronized
+    fun leaksAdminCode(text: String): Boolean = adminCode?.let { text.contains(it.code) } == true
+
+    /**
+     * Вход по коду администратора: даёт настоящий токен администратора (не гостя) даже на «открытом» экране.
+     * Просроченный и повторный код отклоняется; код после входа гаснет. Неверные коды считаются, как неверные PIN:
+     * после пяти с одного адреса — пауза.
+     */
+    @Synchronized
+    fun redeemAdminCode(code: String, sender: String, from: String? = null, secure: Boolean = false): Result {
+        val now = clock()
+        val local = from == null || from in LOOPBACK_ADDRESSES
+        val a = if (local) null else { if (from!! !in attempts) trimAttempts(); attempts.getOrPut(from) { Attempts() } }
+        if (a != null && now < a.lockedUntil) return Result.Denied(DenyReason.TOO_MANY_ATTEMPTS)
+        val live = adminCode?.takeIf { now <= it.expiresAt }
+        if (adminCode != null && live == null) adminCode = null
+        if (live == null || !constantTimeEquals(code, live.code)) {
+            if (a != null) {
+                a.failures++
+                if (a.failures >= MAX_FAILURES) {
+                    a.failures = 0
+                    a.lockedUntil = now + a.lockMs
+                    a.lockMs = (a.lockMs * 2).coerceAtMost(LOCK_MAX_MS)
+                    Log.w(Log.Tag.PAIR, "Код администратора: $MAX_FAILURES неверных подряд с $from, пауза")
+                    return Result.Denied(DenyReason.TOO_MANY_ATTEMPTS)
+                }
+            }
+            Log.w(Log.Tag.PAIR, "Код администратора отклонён: «$sender»${from?.let { ", адрес $it" }.orEmpty()}")
+            return Result.Denied(DenyReason.WRONG_PIN)
+        }
+        adminCode = null
+        val token = ByteArray(32).also(random::nextBytes).joinToString("") { "%02x".format(it) }
+        tokens.add(PairedSender(token, sender, now, secure, guest = false, dev = false))
+        lastAdmin = token
+        from?.let { attempts.remove(it) }
+        Log.i(Log.Tag.PAIR, "Вход администратором по одноразовому коду: «$sender»${from?.let { ", адрес $it" }.orEmpty()}")
+        return Result.Ok(token)
+    }
+
     /** Меняет режим и свой PIN (4–8 цифр; null — PIN каждый раз новый). Неверный PIN отклоняется. */
     @Synchronized
     fun setPolicy(p: AccessPolicy): Boolean {
@@ -63,6 +132,8 @@ class Pairing(
 
     @Synchronized
     fun pair(pin: String, sender: String, from: String? = null, secure: Boolean = false, edition: String = ""): Result {
+        // Десять цифр — код входа администратором из QR учителя: свой путь, свой срок, права не гостя.
+        if (pin.length == ADMIN_CODE_LENGTH && pin.all { it in '0'..'9' }) return redeemAdminCode(pin, sender, from, secure)
         val now = clock()
         val local = from == null || from in LOOPBACK_ADDRESSES
         val a = if (local) null else { if (from!! !in attempts) trimAttempts(); attempts.getOrPut(from) { Attempts() } }
@@ -157,10 +228,17 @@ class Pairing(
         private const val MAX_TRACKED = 256
         /** Как Deixis Dev называет себя в запросе сопряжения ([app.deixis.phone.Edition.DEV] — `dev`). */
         const val DEV_EDITION = "dev"
+        /** Код входа администратором: десять цифр (PIN — 4–8, не пересекается). */
+        const val ADMIN_CODE_LENGTH = 10
+        /** Срок кода входа администратором: 5 минут. */
+        const val ADMIN_CODE_TTL_MS = 5L * 60_000L
         private val FIXED_PIN = Regex("[0-9]{4,8}")
         private val LOOPBACK_ADDRESSES = setOf("127.0.0.1", "::1", "0:0:0:0:0:0:0:1", "localhost")
     }
 }
+
+/** Выданный код администратора и когда он гаснет (миллисекунды с 1970). */
+data class IssuedAdminCode(val code: String, val expiresAt: Long)
 
 @Serializable
 data class PairedSender(

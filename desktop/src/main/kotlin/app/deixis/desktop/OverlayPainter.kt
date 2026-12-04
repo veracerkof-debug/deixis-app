@@ -5,6 +5,12 @@ import app.deixis.core.Corner
 import app.deixis.core.OverlayBox
 import app.deixis.core.OverlayFrame
 import app.deixis.core.tickerHeight
+import app.deixis.core.qrCards
+import app.deixis.core.qrCaptionFont
+import app.deixis.core.qrCardRadius
+import app.deixis.core.qrCell
+import app.deixis.core.qrInset
+import app.deixis.core.qrMatrix
 import app.deixis.core.clockFont
 import app.deixis.core.clockText
 import app.deixis.core.cornerBox
@@ -120,6 +126,7 @@ class OverlayPainter(private val files: FileStore) {
                 layout.draw(g, box.left, base)
             }
         }
+        f.qr?.let { (layer, p) -> paintQr(g, w, h, layer.items, lift, p) }
         f.logo?.let { (l, p) ->
             val img = logoImage(l.file.sha256) ?: return@let
             val box = logoBox(w, h, img.width.toFloat(), img.height.toFloat(), l, aboveTicker = false).lifted(l.corner, lift)
@@ -129,6 +136,52 @@ class OverlayPainter(private val files: FileStore) {
             val bh = box.height * k
             faded(g, p * l.opacity.coerceIn(0f, 1f)) {
                 g.drawImage(img, (box.left + (box.width - bw) / 2).toInt(), (box.top + (box.height - bh) / 2).toInt(), bw.toInt(), bh.toInt(), null)
+            }
+        }
+    }
+
+    /**
+     * QR на светлой плашке: чёрные модули на белом с тихой зоной — читается любой камерой с места зрителя.
+     * Подпись под QR — тёмным по белому, сжимается, чтобы уместиться.
+     */
+    private fun paintQr(g: Graphics2D, w: Float, h: Float, items: List<app.deixis.core.QrOverlay>, lift: Float, presence: Float) {
+        // Модули рисуются точно по пикселям: сглаживание размыло бы края.
+        val smooth = g.getRenderingHint(RenderingHints.KEY_ANTIALIASING)
+        for (c in qrCards(w, h, items, lift)) {
+            val m = qrMatrix(c.item.text)
+            val side = c.qr.width
+            // Рост от 0,9 до полного размера вместе с проявлением.
+            val k = QR_GROW + (1f - QR_GROW) * presence
+            val cx = c.card.left + c.card.width / 2
+            val cy = c.card.top + c.card.height / 2
+            faded(g, presence) {
+                val old = g.transform
+                g.translate(cx.toDouble(), cy.toDouble()); g.scale(k.toDouble(), k.toDouble()); g.translate(-cx.toDouble(), -cy.toDouble())
+                g.color = Color.WHITE
+                val r = qrCardRadius(side)
+                g.fill(RoundRectangle2D.Float(c.card.left, c.card.top, c.card.width, c.card.height, r * 2, r * 2))
+                g.color = Color.BLACK
+                g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF)
+                val cell = qrCell(side, m.size)
+                val inset = qrInset(side, m.size)
+                for (y in m.indices) for (x in m[y].indices) if (m[y][x]) {
+                    g.fill(java.awt.geom.Rectangle2D.Float(c.qr.left + inset + x * cell, c.qr.top + inset + y * cell, cell + QR_BLEED, cell + QR_BLEED))
+                }
+                g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, smooth ?: RenderingHints.VALUE_ANTIALIAS_ON)
+                val cap = c.caption
+                val text = c.item.captionText
+                if (cap != null && text != null) {
+                    var font = Fonts.slide.deriveFont(qrCaptionFont(side))
+                    var layout = TextLayout(text, font, g.fontRenderContext)
+                    val avail = cap.width * CAPTION_FILL
+                    if (layout.advance > avail) {
+                        font = font.deriveFont(font.size2D * avail / layout.advance)
+                        layout = TextLayout(text, font, g.fontRenderContext)
+                    }
+                    g.color = CAPTION_INK
+                    layout.draw(g, cap.left + (cap.width - layout.advance) / 2, cap.top + (cap.height + layout.ascent - layout.descent) / 2)
+                }
+                g.transform = old
             }
         }
     }
@@ -158,6 +211,12 @@ class OverlayPainter(private val files: FileStore) {
         /** С какой доли размера логотип вырастает при появлении. */
         const val LOGO_GROW = 0.85f
         const val CLOCK_TICK_MS = 500
+        const val QR_GROW = 0.9f
+        /** Модуль чуть шире шага: между модулями не остаётся светлых щелей. */
+        const val QR_BLEED = 0.4f
+        /** Какую долю ширины плашки может занять подпись. */
+        const val CAPTION_FILL = 0.92f
+        val CAPTION_INK = Color(0xFF111418.toInt(), true)
         const val SUBTITLE_ALPHA = 0.8f
         const val SHADOW_ALPHA = 150
         /** Сдвиг тени — доля высоты экрана. */

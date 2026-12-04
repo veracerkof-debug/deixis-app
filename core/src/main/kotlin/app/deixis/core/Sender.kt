@@ -581,6 +581,14 @@ class SenderClient(
         DeixisJson.decodeFromString(PairingInfo.serializer(), r.bodyAsText())
     }.getOrNull()
 
+    /** Одноразовая ссылка входа администратором (QR учителя); null — экран не выдал (старая версия, нет прав). */
+    suspend fun adminCode(): AdminCodeInfo? = runCatching {
+        val t = token ?: return null
+        val r = http.post("${base()}/api/pairing/admin-code") { header("Authorization", "Bearer $t") }
+        if (r.status != HttpStatusCode.OK) return null
+        DeixisJson.decodeFromString(AdminCodeInfo.serializer(), r.bodyAsText())
+    }.getOrNull()
+
     /** QR и код подключения на экран этого приёмника (или убрать). false — экран не принял (старая версия). */
     suspend fun connectCard(on: Boolean, kind: String = "web"): Boolean = runCatching {
         val t = token ?: return false

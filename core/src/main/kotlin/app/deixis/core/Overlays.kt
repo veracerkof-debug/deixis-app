@@ -18,8 +18,10 @@ data class Overlays(
     val lowerThird: LowerThird? = null,
     val ticker: Ticker? = null,
     val clock: ClockOverlay? = null,
+    /** QR-коды (до [QR_MAX]): вход в веб-версию для тех, у кого нет приложения. */
+    val qrs: List<QrOverlay> = emptyList(),
 ) {
-    val isEmpty: Boolean get() = logo == null && lowerThird == null && ticker == null && clock == null
+    val isEmpty: Boolean get() = logo == null && lowerThird == null && ticker == null && clock == null && qrs.isEmpty()
 
     /** Файлы слоя, которые должны быть на экране до показа. */
     val files: List<FileRef> get() = listOfNotNull(logo?.file)
@@ -159,10 +161,11 @@ data class OverlayFrame(
     val lowerThird: Shown<LowerThird>? = null,
     val ticker: Shown<Ticker>? = null,
     val clock: Shown<ClockOverlay>? = null,
+    val qr: Shown<QrLayer>? = null,
     /** Кто-то ещё появляется или уходит: кадры нужны чаще. */
     val moving: Boolean = false,
 ) {
-    val isEmpty: Boolean get() = logo == null && lowerThird == null && ticker == null && clock == null
+    val isEmpty: Boolean get() = logo == null && lowerThird == null && ticker == null && clock == null && qr == null
 }
 
 /**
@@ -209,6 +212,7 @@ class OverlayMotion(private val durationMs: Long = OVERLAY_MOTION_MS) {
     private val lowerThird = Track<LowerThird>()
     private val ticker = Track<Ticker>()
     private val clock = Track<ClockOverlay>()
+    private val qr = Track<QrLayer>()
 
     @Synchronized
     fun update(o: Overlays, now: Long, instant: Boolean = false) {
@@ -216,6 +220,7 @@ class OverlayMotion(private val durationMs: Long = OVERLAY_MOTION_MS) {
         lowerThird.set(o.lowerThird, now, durationMs, instant)
         ticker.set(o.ticker, now, durationMs, instant)
         clock.set(o.clock, now, durationMs, instant)
+        qr.set(o.qrs.takeIf { it.isNotEmpty() }?.let(::QrLayer), now, durationMs, instant)
     }
 
     @Synchronized
@@ -224,7 +229,8 @@ class OverlayMotion(private val durationMs: Long = OVERLAY_MOTION_MS) {
         lowerThird.shown(now, durationMs),
         ticker.shown(now, durationMs),
         clock.shown(now, durationMs),
-        moving = listOf(logo, lowerThird, ticker, clock).any { it.moving(now, durationMs) },
+        qr.shown(now, durationMs),
+        moving = listOf(logo, lowerThird, ticker, clock, qr).any { it.moving(now, durationMs) },
     )
 }
 

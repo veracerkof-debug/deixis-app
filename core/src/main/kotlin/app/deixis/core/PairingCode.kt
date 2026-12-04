@@ -36,7 +36,7 @@ data class PairingCode(
                     if (i <= 0) null else it.substring(0, i) to URLDecoder.decode(it.substring(i + 1), "UTF-8")
                 }.toMap()
                 val pin = q["pin"]
-                if (pin == null || !pin.matches(Regex("\\d{4}"))) null
+                if (pin == null || !pin.matches(Regex("\\d{4}|\\d{${Pairing.ADMIN_CODE_LENGTH}}"))) null
                 else PairingCode(
                     u.host, u.port, pin, q["id"].orEmpty(), q["name"].orEmpty(),
                     q["tp"]?.toIntOrNull()?.takeIf { it in 1..65535 } ?: 0,

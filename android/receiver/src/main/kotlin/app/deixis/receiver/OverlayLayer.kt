@@ -31,6 +31,12 @@ import app.deixis.core.lowerThirdPad
 import app.deixis.core.lowerThirdSubtitleFont
 import app.deixis.core.lowerThirdTitleFont
 import app.deixis.core.tickerBox
+import app.deixis.core.qrCards
+import app.deixis.core.qrCaptionFont
+import app.deixis.core.qrCardRadius
+import app.deixis.core.qrCell
+import app.deixis.core.qrInset
+import app.deixis.core.qrMatrix
 import app.deixis.core.tickerFont
 import app.deixis.core.tickerX
 import kotlinx.coroutines.Dispatchers
@@ -150,6 +156,42 @@ fun OverlayLayer(runtime: ReceiverRuntime, o: Overlays, visible: Boolean) {
                 nc.drawText(text, box.left, box.top - fm.ascent, paint)
                 paint.clearShadowLayer()
             }
+            frame.qr?.let { (layer, p) ->
+                // QR: чёрные модули на белой плашке с тихой зоной; подпись тёмным, сжимается до ширины плашки.
+                val ink = Paint().apply { color = QR_INK }
+                for (c in qrCards(w, h, layer.items, lift)) {
+                    val m = qrMatrix(c.item.text)
+                    val side = c.qr.width
+                    val grow = QR_GROW + (1f - QR_GROW) * p
+                    nc.save()
+                    nc.scale(grow, grow, c.card.left + c.card.width / 2, c.card.top + c.card.height / 2)
+                    fill.color = QR_PAPER; fill.alpha = (255 * p).toInt().coerceIn(0, 255)
+                    val r = qrCardRadius(side)
+                    nc.drawRoundRect(c.card.left, c.card.top, c.card.right, c.card.bottom, r, r, fill)
+                    ink.alpha = (255 * p).toInt().coerceIn(0, 255)
+                    val cell = qrCell(side, m.size)
+                    val inset = qrInset(side, m.size)
+                    for (y in m.indices) for (x in m[y].indices) if (m[y][x]) {
+                        val left = c.qr.left + inset + x * cell
+                        val top = c.qr.top + inset + y * cell
+                        nc.drawRect(left, top, left + cell + QR_BLEED, top + cell + QR_BLEED, ink)
+                    }
+                    val cap = c.caption
+                    val text = c.item.captionText
+                    if (cap != null && text != null) {
+                        paint.textSize = qrCaptionFont(side)
+                        val tw = paint.measureText(text)
+                        val avail = cap.width * CAPTION_FILL
+                        if (tw > avail) paint.textSize = paint.textSize * avail / tw
+                        val fm = paint.fontMetrics
+                        paint.color = QR_INK; paint.alpha = (255 * p).toInt().coerceIn(0, 255)
+                        paint.textAlign = Paint.Align.CENTER
+                        nc.drawText(text, cap.left + cap.width / 2, cap.top + (cap.height - fm.ascent - fm.descent) / 2, paint)
+                        paint.textAlign = Paint.Align.LEFT
+                    }
+                    nc.restore()
+                }
+            }
             val img = logo
             frame.logo?.let { (l, p) ->
                 if (img == null) return@let
@@ -171,6 +213,12 @@ private fun OverlayBox.lifted(corner: Corner, lift: Float) =
     if (corner == Corner.BOTTOM_LEFT || corner == Corner.BOTTOM_RIGHT) copy(top = top - lift) else this
 
 private const val LOGO_GROW = 0.85f
+private const val QR_GROW = 0.9f
+/** Модуль чуть шире шага: между модулями не остаётся светлых щелей. */
+private const val QR_BLEED = 0.4f
+private const val CAPTION_FILL = 0.92f
+private const val QR_INK = 0xFF111418.toInt()
+private const val QR_PAPER = 0xFFFFFFFF.toInt()
 private const val CLOCK_TICK_MS = 500L
 private const val SUBTITLE_ALPHA = 0.8f
 /** Размытие тени часов — доля высоты экрана. */
