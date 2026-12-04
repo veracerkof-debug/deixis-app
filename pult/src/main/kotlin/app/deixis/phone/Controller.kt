@@ -863,7 +863,35 @@ class Controller(val platform: Platform) {
                 var last: String? = null
                 c.state.collect { s -> s?.error?.takeIf { it != last }?.let { messages.emit(it) }; last = s?.error }
             },
-        )
+        ) + listOfNotNull(if (platform.edition == Edition.DEV) scope.launch(Dispatchers.IO) { watchForLedger(o) } else null)
+    }
+
+    /** Журнал устройств Deixis Dev: что известно об устройствах, в том числе сейчас не подключённых (страница «Устройства (Dev)»). */
+    val ledger: DeviceLedger by lazy { DeviceLedger(File(platform.filesDir, "device-ledger")) }
+
+    /**
+     * Пока Dev-пульт подключён к экрану: запись о подключении, затем раз в [LEDGER_EVERY_MS] снимок `/api/dev/info` и новые
+     * записи журнала `/api/dev/log` (дописываются к хвосту у пульта). При отключении остаётся всё, что получено в последний раз.
+     */
+    private suspend fun watchForLedger(o: Output) {
+        val id = o.target.id
+        try {
+            o.client.connection.collectLatest { cn ->
+                if (cn !is Connection.Connected) { ledger.disconnected(id); return@collectLatest }
+                val r = cn.receiver
+                ledger.connected(id, nameOf(o.target, r), r.platform.ifBlank { o.target.platform }, r.appVersion, o.target.host)
+                while (true) {
+                    runCatching {
+                        o.client.devInfo()?.let { ledger.recordInfo(id, it) }
+                        val since = ledger.device(id)?.logSince?.let { if (it > 0) it + 1 else 0L } ?: 0L
+                        o.client.devLog(since = since, limit = LEDGER_LOG_BATCH)?.let { l ->
+                            ledger.appendLog(id, l.entries.joinToString("\n") { e -> e.toString() }, l.entries.maxOfOrNull { e -> e.at } ?: 0L)
+                        }
+                    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+                    delay(LEDGER_EVERY_MS)
+                }
+            }
+        } finally { ledger.disconnected(id) }
     }
 
     private fun close(o: Output) {
@@ -2305,6 +2333,7 @@ class Controller(val platform: Platform) {
         val waiting = ok.flatMap { it.waiting }.distinctBy { it.entry.id to it.direction }
         synchronized(syncApproved) { syncApproved.retainAll(waiting.map { it.entry.id }.toSet()) }
         syncWaiting.value = waiting
+        if (platform.edition == Edition.DEV) ok.forEach { ledger.synced(it.peer) }
         syncState.value = SyncState(false, System.currentTimeMillis(), ok.sumOf { it.pulled }, ok.sumOf { it.pushed }, ok.sumOf { it.failed }, ok.sumOf { it.conflicts }, syncPeers.count { it.id != uid })
     }
 
@@ -2314,6 +2343,8 @@ class Controller(val platform: Platform) {
 
 private const val SYNC_EVERY_MS = 5 * 60_000L
 private const val SYNC_RETRY_MS = 30_000L
+private const val LEDGER_EVERY_MS = 60_000L
+private const val LEDGER_LOG_BATCH = 5_000
 
 /** Журнал экрана в отчёте — последние полмегабайта: начало дня обычно не нужно. */
 private const val MAX_SCREEN_LOG = 512 * 1024
