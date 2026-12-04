@@ -50,6 +50,12 @@ fun LessonsScreen(c: Controller, ui: Ui) {
             IconBtn("gear", L.settings) { ui.sheet(L.settings, big = c.platform.features.desktop) { SettingsSheet(c) } }
         }
         Column(wideCol.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = T.gutter)) {
+            // Класс: учитель открывает комнату и раздаёт задания, ученик входит по адресу и коду (сеть по действию, без экрана).
+            GHead(L.classTitle)
+            Group {
+                if (c.isTeacher) Cell(L.classOpen, L.classOpenSub, kind = "quiz", onClick = { ui.sheet(L.classTitle, big = true) { ClassTeacherScreen(c) } })
+                else Cell(L.classJoin, L.classJoinSub, kind = "quiz", onClick = { ui.sheet(L.classTitle, big = true) { ClassStudentScreen(c) } })
+            }
             BooksSection(c, ui)
             // Ученик читает книги и участвует в играх по QR; свои уроки и загрузка файлов — у учителя.
             if (!c.can(RoleFeature.LESSON_EDIT)) return@Column
