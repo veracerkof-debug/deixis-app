@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Deixis</title>
+<style>
+/* Единая палитра страницы класса: все цвета, размеры и времена — только отсюда. Тёмная тема — по настройке телефона. */
+:root { --bg: #FFFFFF; --ink: #1C1C1E; --l2: #6B6B70; --cell: #F2F2F7; --line: #D8D8DE; --tint: #8A6A3D; --on-tint: #FFFFFF;
+        --ok: #2E7D4F; --bad: #B3433A; --warn: #A87B1E; --sel: #EADFCB;
+        --r: 14px; --gap: 12px; --pad: 16px; --btn: 48px; --fs: 17px; --fs-sm: 14px; --fs-big: 22px; --w: 34rem; --t: 160ms; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #000000; --ink: #F2F2F7; --l2: #8D8D93; --cell: #1C1C1E; --line: #38383A; --tint: #BC9361; --on-tint: #000000;
+          --ok: #5DBB85; --bad: #E0877E; --warn: #D9B35C; --sel: #3A2F1E; }
+}
+* { box-sizing: border-box; }
+html { background: var(--bg); color: var(--ink); -webkit-text-size-adjust: 100%; }
+body { margin: 0; font: var(--fs)/1.4 -apple-system, "SF Pro Text", Roboto, system-ui, sans-serif; }
+#app { max-width: var(--w); margin: 0 auto; padding: var(--pad) max(var(--pad), env(safe-area-inset-right)) calc(var(--pad) + env(safe-area-inset-bottom)) max(var(--pad), env(safe-area-inset-left)); min-height: 100vh; }
+h1 { font-size: var(--fs-big); margin: var(--pad) 0 var(--gap); } h2 { font-size: 19px; margin: var(--pad) 0 var(--gap); }
+p { margin: 0 0 var(--gap); } .l2 { color: var(--l2); } .sm { font-size: var(--fs-sm); }
+.row { display: flex; justify-content: space-between; align-items: center; gap: var(--gap); }
+label { display: block; font-size: var(--fs-sm); color: var(--l2); margin: var(--gap) 0 4px; }
+input[type=text], input[type=tel], input[type=number] { width: 100%; min-height: var(--btn); padding: 0 var(--pad); font: inherit; color: var(--ink); background: var(--cell); border: 1px solid var(--line); border-radius: var(--r); }
+input:focus { outline: 2px solid var(--tint); }
+button { font: inherit; min-height: var(--btn); padding: 0 var(--pad); border-radius: var(--r); border: 1px solid var(--line); background: var(--cell); color: var(--ink); cursor: pointer; transition: opacity var(--t); }
+button:active { opacity: .7; } button:disabled { opacity: .4; cursor: default; }
+button.primary { background: var(--tint); color: var(--on-tint); border-color: var(--tint); font-weight: 600; width: 100%; margin-top: var(--gap); }
+.opt { display: flex; width: 100%; text-align: left; align-items: center; gap: var(--gap); margin: 0 0 8px; padding: 10px var(--pad); min-height: var(--btn); }
+.opt .mk { min-width: 1.6em; color: var(--l2); font-weight: 600; }
+.opt.on { background: var(--sel); border-color: var(--tint); }
+.opt.good { border-color: var(--ok); } .opt.bad { border-color: var(--bad); }
+.q { font-size: var(--fs-big); font-weight: 600; margin: var(--gap) 0; white-space: pre-line; overflow-wrap: anywhere; }
+.bar { height: 6px; background: var(--cell); border-radius: 3px; overflow: hidden; margin: 6px 0 var(--gap); } .bar i { display: block; height: 100%; background: var(--tint); transition: width 250ms linear; }
+.bar.low i { background: var(--bad); }
+.msg { padding: var(--pad); background: var(--cell); border-radius: var(--r); margin: var(--gap) 0; }
+.verdict { font-size: var(--fs-big); font-weight: 600; } .verdict.ok { color: var(--ok); } .verdict.bad { color: var(--bad); }
+.err { color: var(--bad); margin: var(--gap) 0; }
+.links { margin-top: calc(var(--pad) * 2); display: flex; flex-wrap: wrap; gap: var(--gap); } .links a { color: var(--tint); }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--gap); } .pair h3 { font-size: var(--fs-sm); color: var(--l2); margin: 0 0 6px; }
+.blank { margin-bottom: 8px; }
+</style>
+</head>
+<body>
+<div id="app"><noscript>JavaScript</noscript></div>
+<script src="/class/app.js"></script>
+</body>
+</html>

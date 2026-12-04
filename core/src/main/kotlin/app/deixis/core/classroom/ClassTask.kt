@@ -23,6 +23,10 @@ class ClassTask(
     val defaultLimitSec: Int = DEFAULT_LIMIT_SEC,
     /** Сколько попыток у ученика на задание (первая и повторные входы). */
     val maxAttempts: Int = 3,
+    /**
+     * Античит, два независимых переключателя учителя (по умолчанию оба включены): свой порядок вопросов у каждого ученика
+     * и свой порядок вариантов ответа. Срок, одноразовый токен и журнал от них не зависят и работают всегда.
+     */
     val shuffleQuestions: Boolean = true,
     val shuffleOptions: Boolean = true,
     /** Показывать ученику верный ответ и пояснение сразу после его ответа. */
@@ -49,13 +53,17 @@ class ClassTask(
         )
 
         /** Слоты из вопросов файла по правилу `id#вариант`. Null — в файле нечего раздавать. */
-        fun fromQuiz(id: String, quiz: QuizFile, maxAttempts: Int = 3, showResult: Boolean = true): ClassTask? {
+        fun fromQuiz(
+            id: String, quiz: QuizFile, maxAttempts: Int = 3, showResult: Boolean = true,
+            shuffleQuestions: Boolean = true, shuffleOptions: Boolean = true,
+        ): ClassTask? {
             val slots = LinkedHashMap<String, MutableList<QuizQuestion>>()
             for (q in quiz.questions) if (q.type in SUPPORTED) slots.getOrPut(q.id.substringBefore('#')) { ArrayList() }.add(q)
             if (slots.isEmpty()) return null
             return ClassTask(
                 id = id, title = quiz.title, slots = slots.values.map { it.toList() }, lang = quiz.language,
                 defaultLimitSec = quiz.settings.defaultTimeLimitSec ?: DEFAULT_LIMIT_SEC, maxAttempts = maxAttempts,
+                shuffleQuestions = shuffleQuestions, shuffleOptions = shuffleOptions,
                 showResult = showResult && quiz.settings.showExplanations, passPercent = quiz.settings.passPercent,
             )
         }
@@ -116,7 +124,9 @@ internal object ClassPlanner {
         for (si in task.slots.indices) {
             val q = task.slots[si][variant[si]]
             fun mix(ids: List<String>, mustDiffer: Boolean): List<String> {
-                if (!task.shuffleOptions && !mustDiffer) return ids
+                // Перемешивание выключено: у всех учеников один порядок. «Порядок» и правая часть «соответствия» всё равно
+                // не показываются в файловом (верном) порядке — их сдвигает одинаково для всех.
+                if (!task.shuffleOptions) return if (mustDiffer && ids.size > 1) ids.drop(1) + ids.first() else ids
                 var r = ids.shuffled(rnd)
                 if (mustDiffer && ids.size > 1 && r == ids) r = ids.drop(1) + ids.first()
                 return r

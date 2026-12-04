@@ -23,10 +23,14 @@ class ClassHost(val session: ClassSession, private val port: Int = 0, private va
     val adminToken: String = ClassSession.newCode(java.security.SecureRandom()) + java.util.UUID.randomUUID().toString().replace("-", "")
     private var server: EmbeddedServer<*, *>? = null
 
+    /** Книга для чтения учениками в браузере (`/class/book`) и ссылка на идущую трансляцию (`/view`); ставит учитель. */
+    @Volatile var book: app.deixis.core.book.BookFile? = null
+    @Volatile var viewUrl: String? = null
+
     /** Запускает и возвращает фактический порт. */
     fun start(): Int {
         val s = embeddedServer(io.ktor.server.cio.CIO, port = port, host = host) {
-            routing { classRoutes({ session }, { request.headers["Authorization"] == "Bearer $adminToken" }) }
+            routing { classRoutes({ session }, { request.headers["Authorization"] == "Bearer $adminToken" }, { book }, { viewUrl }) }
         }
         s.start(wait = false)
         server = s

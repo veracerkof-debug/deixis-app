@@ -1,16 +1,20 @@
 package app.deixis.core.classroom
 
 import app.deixis.core.DeixisJson
+import app.deixis.core.book.BookFile
+import app.deixis.core.book.BookHtml
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.request.receiveText
+import io.ktor.server.request.header
 import io.ktor.server.response.header
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import kotlinx.serialization.KSerializer
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.ListSerializer
 
@@ -23,7 +27,14 @@ private const val CLASS_BODY_CHARS = 4096
  * для учителя — с токеном оператора (`authorized`). [session] отдаёт текущую комнату; нет комнаты — 404, сеть без
  * действия учителя «Класс» не открывает.
  */
-internal fun Route.classRoutes(session: () -> ClassSession?, authorized: ApplicationCall.() -> Boolean) {
+internal fun Route.classRoutes(
+    session: () -> ClassSession?,
+    authorized: ApplicationCall.() -> Boolean,
+    /** Книга, открытая учителем для чтения учениками (`/class/book`); null — раздела нет. */
+    book: () -> BookFile? = { null },
+    /** Адрес страницы зрителя (`/view?k=…`) уже идущей трансляции; null — ссылки нет. */
+    viewUrl: () -> String? = { null },
+) {
     suspend fun <I> ApplicationCall.body(ser: KSerializer<I>): I? {
         val text = receiveText()
         if (text.length > CLASS_BODY_CHARS) return null
@@ -32,6 +43,30 @@ internal fun Route.classRoutes(session: () -> ClassSession?, authorized: Applica
     suspend fun ApplicationCall.json(text: String, status: HttpStatusCode = HttpStatusCode.OK) {
         response.header("Cache-Control", "no-store")
         respondText(text, ContentType.Application.Json, status)
+    }
+
+    // Веб-клиент для учеников без приложения (iPhone): страница, скрипт, сведения о комнате. Всё своё, без внешних адресов.
+    get("/class") {
+        call.response.header("Cache-Control", "no-store")
+        call.response.header("Referrer-Policy", "no-referrer")
+        call.response.header("Content-Security-Policy", CLASS_CSP)
+        call.respondText(ClassWeb.html, ContentType.Text.Html)
+    }
+    get("/class/app.js") {
+        call.response.header("Cache-Control", "no-store")
+        call.respondText(ClassWeb.js, ContentType.Application.JavaScript)
+    }
+    get("/class/book") {
+        val b = book() ?: return@get call.respondText("", status = HttpStatusCode.NotFound)
+        val lang = (call.request.queryParameters["lang"] ?: call.request.header("Accept-Language").orEmpty()).take(2).lowercase()
+        call.response.header("Cache-Control", "no-store")
+        call.response.header("Referrer-Policy", "no-referrer")
+        call.response.header("Content-Security-Policy", CLASS_CSP)
+        call.respondText(BookHtml.render(b, lang), ContentType.Text.Html)
+    }
+    get("/api/class/info") {
+        val s = session() ?: return@get call.respondText("", status = HttpStatusCode.NotFound)
+        call.json(DeixisJson.encodeToString(ClassInfo.serializer(), ClassInfo(s.title, book() != null, viewUrl())))
     }
 
     post("/api/class/join") {
@@ -114,4 +149,19 @@ internal fun Route.classRoutes(session: () -> ClassSession?, authorized: Applica
         val b = s.board(call.request.queryParameters["task"]) ?: return@get call.respondText("", status = HttpStatusCode.NoContent)
         call.json(DeixisJson.encodeToString(ClassBoard.serializer(), b))
     }
+}
+
+/** Что страница ученика узнаёт о комнате: название, есть ли книга для чтения, ссылка на трансляцию. Секретов нет. */
+@Serializable
+internal data class ClassInfo(val room: String, val book: Boolean, val view: String? = null)
+
+/** Страница класса грузит только свои файлы и говорит только со своим сервером. */
+private const val CLASS_CSP = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"
+
+/** Файлы веб-клиента лежат в ресурсах ядра (`/web/class.html`, `/web/class.js`) и читаются один раз. */
+internal object ClassWeb {
+    val html: String by lazy { read("/web/class.html") }
+    val js: String by lazy { read("/web/class.js") }
+    private fun read(path: String): String =
+        ClassWeb::class.java.getResourceAsStream(path)?.use { it.readBytes().decodeToString() } ?: error("Нет ресурса $path")
 }

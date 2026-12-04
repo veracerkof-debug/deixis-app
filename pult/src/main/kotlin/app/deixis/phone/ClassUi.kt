@@ -48,6 +48,12 @@ private object CL {
     val code get() = t("Код", "Kod", "Code")
     val address get() = t("Адрес", "Manzil", "Address")
     val openNote get() = t("Ученики входят по адресу и коду. Сеть открыта, пока класс не закрыт.", "O‘quvchilar manzil va kod orqali kiradi. Sinf yopilguncha tarmoq ochiq.", "Students join by address and code. The network stays open until the class is closed.")
+    val anticheat get() = t("Античит", "Antichit", "Anti-cheat")
+    val shuffleQ get() = t("Свой порядок вопросов у каждого", "Har kimda savollar tartibi o‘zgacha", "Own question order for each student")
+    val shuffleO get() = t("Свой порядок вариантов у каждого", "Har kimda variantlar tartibi o‘zgacha", "Own answer order for each student")
+    val shuffleNote get() = t("Срок, одноразовый токен и журнал работают всегда. Ученик видит только факт перемешивания.", "Muddat, bir martalik token va jurnal doim ishlaydi. O‘quvchi faqat aralashtirilganini ko‘radi.", "The time limit, one-time token and log always work. Students only see that answers are shuffled.")
+    val book get() = t("Учебник для чтения в браузере", "Brauzerda o‘qish uchun darslik", "Textbook to read in the browser")
+    val webNote get() = t("iPhone: открыть в Safari адрес класса с /class", "iPhone: Safari’da sinf manzilini /class bilan ochish", "iPhone: open the class address with /class in Safari")
     val lessons get() = t("Выдать урок", "Dars berish", "Give a lesson")
     val noLessons get() = t("Нет уроков для раздачи: в урок нужны вопросы с вариантами или вводом.", "Berish uchun dars yo‘q: darsda variantli yoki kiritiladigan savollar kerak.", "No lessons to give: a lesson needs choice or input questions.")
     val students get() = t("Ученики", "O‘quvchilar", "Students")
@@ -144,12 +150,17 @@ private class TeacherModel(private val c: Controller) {
     var editing by mutableStateOf<String?>(null)
     var draft by mutableStateOf("")
     var nickError by mutableStateOf(false)
+    /** Античит: два отдельных переключателя, оба включены по умолчанию. */
+    var shuffleQuestions by mutableStateOf(true)
+    var shuffleOptions by mutableStateOf(true)
+    var bookId by mutableStateOf<String?>(null)
     private var host: ClassHost? = null
 
     suspend fun open() = withContext(Dispatchers.IO) {
         val s = ClassSession(L.tabLessons)
         val h = ClassHost(s)
         val port = h.start()
+        h.viewUrl = c.viewUrl.value
         host = h
         address = "${Discovery.localAddress()?.hostAddress ?: "?"}:$port"
         session = s
@@ -161,11 +172,18 @@ private class TeacherModel(private val c: Controller) {
         namesLocked = s.namesAreLocked
         board = s.board()
         events = s.events().takeLast(60).reversed()
+        host?.viewUrl = c.viewUrl.value
+    }
+
+    /** Книга для чтения учениками в браузере (`/class/book`); null — не показывать. */
+    fun shareBook(id: String?) {
+        bookId = id
+        host?.book = id?.let { c.books.read(it) }
     }
 
     fun give(lessonId: String): Boolean {
         val file = c.lessons.read(lessonId) ?: return false
-        val task = ClassTask.fromQuiz(Store.newId(), file) ?: return false
+        val task = ClassTask.fromQuiz(Store.newId(), file, shuffleQuestions = shuffleQuestions, shuffleOptions = shuffleOptions) ?: return false
         return session?.assign(task) == true
     }
 
@@ -208,6 +226,24 @@ fun ClassTeacherScreen(c: Controller) {
             Cell(CL.address, m.address, kind = null, chevron = null)
             Sep(T.gutter)
             Cell(CL.code, s.code, kind = null, chevron = null)
+        }
+        Note(CL.webNote)
+        GHead(CL.anticheat)
+        Group {
+            SwitchRow(CL.shuffleQ, m.shuffleQuestions) { m.shuffleQuestions = it }
+            Sep(T.gutter)
+            SwitchRow(CL.shuffleO, m.shuffleOptions) { m.shuffleOptions = it }
+        }
+        Note(CL.shuffleNote)
+        val books by c.books.list.collectAsState()
+        if (books.isNotEmpty()) {
+            GHead(CL.book)
+            Group {
+                books.forEachIndexed { i, b ->
+                    if (i > 0) Sep(T.gutter)
+                    Cell(b.title, if (m.bookId == b.id) "✓" else null, chevron = null, onClick = { m.shareBook(if (m.bookId == b.id) null else b.id) })
+                }
+            }
         }
         GHead(CL.lessons)
         val lessons by c.lessons.list.collectAsState()
