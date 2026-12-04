@@ -797,7 +797,7 @@ object L {
     val edAcceptedHead: String get() = t("Принимаемые ответы", "Qabul qilinadigan javoblar", "Accepted answers")
     val edAcceptedHint: String get() = t("Ответ", "Javob", "Answer")
     val edAddAccepted: String get() = t("Ещё написание", "Yana yozilishi", "Another spelling")
-    val edAcceptedNote: String get() = t("Регистр, пробелы по краям и «ё» не важны.", "Katta-kichik harf, chetdagi bo‘shliqlar va «ё» ahamiyatsiz.", "Case, surrounding spaces and “ё” do not matter.")
+    val edAcceptedNote: String get() = t("Регистр, пробелы по краям и «ё» не важны.", "Katta-kichik harf va chetdagi bo‘shliqlar ahamiyatsiz.", "Case and surrounding spaces do not matter.")
     val edMaxWords: String get() = t("Сколько слов от одного игрока", "Bir o‘yinchidan nechta so‘z", "Words per player")
     val setTabLook: String get() = t("Вид", "Ko‘rinish", "Look")
     val setTabData: String get() = t("Данные и ИИ", "Ma’lumot va AI", "Data & AI")
