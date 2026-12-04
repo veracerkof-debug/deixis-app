@@ -88,7 +88,8 @@ fun ReceiverScreen(
     val state by runtime.core.state.collectAsState()
     val pin by runtime.pin.collectAsState()
     val address by runtime.address.collectAsState()
-    val content = state.content
+    // Светильник (только Deixis Dev) перекрывает показ целиком: слайд и видео при нём не идут (видео стоит, звука нет).
+    val content = if (state.light != null) null else state.content
     val mode = state.mode
     val video = content as? VideoContent
 
@@ -151,6 +152,8 @@ fun ReceiverScreen(
         }
         // Слой поверх показа — над всем, включая видео; «Чёрный» и «Заставка» убирают и его.
         OverlayLayer(runtime, state.overlays, visible = app.deixis.core.overlaysVisible(mode))
+        // Светильник — самый верхний слой: цвет на весь экран, ни слоя, ни заставки.
+        state.light?.let { LightLayer(it) }
     }
 }
 

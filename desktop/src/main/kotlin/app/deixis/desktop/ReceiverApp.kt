@@ -152,6 +152,8 @@ class ReceiverApp(private val opts: ReceiverOptions) : OutputHost {
         // Для веб-пульта: модули Библии хранятся здесь, страницы PDF считаются здесь.
         core.bible = BibleStore(File(opts.dataDir, "bible")) { JdbcSql(it) }
         core.pageCounter = { f -> PdfPages.count(f) }
+        // Светильник есть только в версии Dev (задаётся сборкой, как и остальное по редакции).
+        if (app.deixis.phone.Edition.of(ReceiverApp::class.java.getResourceAsStream("/deixis-edition.txt")?.use { it.readBytes().decodeToString().trim() }) == app.deixis.phone.Edition.DEV) core.enableLight()
         pdfConverter = OfficeConverter(engines)
         pdfEngines = engines
         core.conversions = Conversions(core, pdfConverter, File(opts.dataDir, "convert"))
@@ -522,6 +524,8 @@ class ReceiverApp(private val opts: ReceiverOptions) : OutputHost {
         )
         // «QR и код на экран»: заставка подключения вместо слайда, пока оператор её не убрал.
         if (st.connectCard) return FrameState(null, app.deixis.core.Mode.NORMAL, st.next, null, core.showStartedAt, System.currentTimeMillis(), idle, st.timer, st.overlays, st.logo, st.logoImage, st.area)
+        // Светильник: весь зал — цвет, ни слайда, ни QR (свет выключает оператор командой).
+        st.light?.let { return FrameState(null, app.deixis.core.Mode.NORMAL, null, null, core.showStartedAt, System.currentTimeMillis(), null, st.timer, app.deixis.core.Overlays(), st.logo, st.logoImage, st.area, light = it) }
         return FrameState(st.content, st.mode, st.next, st.video, core.showStartedAt, System.currentTimeMillis(), idle.takeIf { idleInHall() }, st.timer, st.overlays, st.logo, st.logoImage, st.area)
     }
 

@@ -87,9 +87,9 @@ import kotlinx.coroutines.delay
 import kotlin.math.abs
 
 enum class AppTab(val icon: String) {
-    SHOW("show"), BIBLE("bible"), LIBRARY("lib"), LESSONS("quiz"), SETLISTS("list"), DEVICES("devs");
+    SHOW("show"), BIBLE("bible"), LIBRARY("lib"), LESSONS("quiz"), SETLISTS("list"), DEVICES("devs"), LIGHTS("light");
 
-    val title: String get() = when (this) { SHOW -> L.tabShow; BIBLE -> L.tabBible; LIBRARY -> L.tabLibrary; LESSONS -> L.tabLessons; SETLISTS -> L.tabSets; DEVICES -> L.tabDevices }
+    val title: String get() = when (this) { SHOW -> L.tabShow; BIBLE -> L.tabBible; LIBRARY -> L.tabLibrary; LESSONS -> L.tabLessons; SETLISTS -> L.tabSets; DEVICES -> L.tabDevices; LIGHTS -> L.tabLight }
 }
 
 /** Шторка: заголовок и содержимое. */
@@ -204,7 +204,7 @@ private fun Root(c: Controller, h: HolyricsSource, ui: Ui) {
     // Education: учебник первым («в центре»); ученик не ведёт сетлисты — это дело учителя.
     val textbookFirst = c.platform.edition.textbookFixed
     val tabs = remember(settings.church, settings.education, settings.role) {
-        AppTab.entries.filter { (settings.church || it != AppTab.BIBLE) && (settings.education || it != AppTab.LESSONS) && (c.isTeacher || it != AppTab.SETLISTS) }
+        AppTab.entries.filter { (settings.church || it != AppTab.BIBLE) && (settings.education || it != AppTab.LESSONS) && (c.isTeacher || it != AppTab.SETLISTS) && (lightTabVisible(c.platform.edition) || it != AppTab.LIGHTS) }
             .let { l -> if (textbookFirst) l.sortedBy { if (it == AppTab.LESSONS) 0 else 1 } else l }
     }
     // Education открывается на учебнике один раз при запуске.
@@ -349,6 +349,7 @@ private fun Screen(c: Controller, h: HolyricsSource, ui: Ui, tab: AppTab) {
         AppTab.LESSONS -> LessonsScreen(c, ui)
         AppTab.SETLISTS -> if (holyricsMode(c)) HolyricsPlaylistsScreen(h, ui) else SetlistsScreen(c, ui)
         AppTab.DEVICES -> DevicesScreen(c, h, ui)
+        AppTab.LIGHTS -> LightScreen(c)
     }
 }
 

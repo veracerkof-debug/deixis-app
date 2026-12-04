@@ -44,6 +44,7 @@ class ScreenActivity : ComponentActivity() {
         val runtime = ScreenRuntime.get(this)
         if (BuildConfig.EDITION == "dev") AndroidPower.current = java.lang.ref.WeakReference(this)
         ScreenRole.mark(this, true)
+        LuminaireLaunch.markExited(this, false)
         player = VlcPlayer(this) { runtime.core.reportError(it) }
         setContent { ReceiverScreen(runtime, player, overscan = isTelevision(this)) }
         // «Уйти с экранов»: Deixis уходит назад, на экране — то, что под ним.
@@ -65,7 +66,7 @@ class ScreenActivity : ComponentActivity() {
     override fun onDestroy() {
         player.release()
         // Выход из режима экрана закрывает приёмник: телефон больше не ждёт подключений.
-        if (isFinishing) { ScreenRuntime.stop(); ScreenRole.mark(this, false) }
+        if (isFinishing) { ScreenRuntime.stop(); ScreenRole.mark(this, false); LuminaireLaunch.markExited(this, true) }
         super.onDestroy()
     }
 
@@ -110,6 +111,8 @@ private object ScreenRuntime {
         val platform = if (ScreenActivity.isTelevision(app)) "android-tv" else "android-screen"
         ReceiverRuntime(app, name, platform, File(app.filesDir, "screen")).also { rt ->
             runtime = rt
+            // Светильник есть только в Deixis Dev; экран, назначенный светильником, сразу светит последнее состояние.
+            if (BuildConfig.EDITION == "dev") rt.core.enableLight()
             // Пульт может обновить этот экран, как Deixis TV.
             if (BuildConfig.EDITION == "dev") rt.core.power = AndroidPower()
             val phone = app as PhoneApp

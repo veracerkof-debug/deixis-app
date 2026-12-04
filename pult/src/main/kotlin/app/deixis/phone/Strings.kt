@@ -1738,4 +1738,38 @@ object L {
     fun playlistOpened(name: Any?): String = t("В Holyrics открыт плейлист «$name»", "Holyrics da «$name» pleylisti ochildi", "Playlist “$name” is open in Holyrics")
     fun noModulesFor(list: Any?): String = t("Для переводов Holyrics ($list) в Deixis нет модулей: они добавляются в «Переводы Библии»", "Holyrics tarjimalari ($list) uchun Deixis da modullar yo‘q: ular «Bibliya tarjimalari»da qo‘shiladi", "Deixis has no modules for the Holyrics translations ($list): they are added in “Bible translations”")
     fun translationsLikeHolyrics(list: Any?): String = t("Переводы как в Holyrics: $list", "Tarjimalar Holyrics dagidek: $list", "Translations as in Holyrics: $list")
+
+    // ——— Свет (только Deixis Dev) ———
+
+    val tabLight: String get() = t("Свет", "Yorug‘lik", "Light")
+    val lightNone: String get() = t("Нет устройств со светом: он работает на экранах Deixis Dev, подключённых к пульту.", "Yorug‘lik qurilmalari yo‘q: u pultga ulangan Deixis Dev ekranlarida ishlaydi.", "No devices with light: it works on Deixis Dev screens connected to the remote.")
+    val lightSearching: String get() = t("Поиск устройств…", "Qurilmalar qidirilmoqda…", "Looking for devices…")
+    val lightAll: String get() = t("Все сразу", "Hammasi birdan", "All at once")
+    val lightAllSub: String get() = t("Управление всеми устройствами", "Barcha qurilmalarni boshqarish", "Controls every device")
+    val lightOff: String get() = t("Выключен", "O‘chiq", "Off")
+    val lightModes: String get() = t("Режим", "Rejim", "Mode")
+    val lightColor: String get() = t("Цвет", "Rang", "Color")
+    val lightTemp: String get() = t("Температура", "Harorat", "Temperature")
+    val lightBrightness: String get() = t("Яркость", "Yorqinlik", "Brightness")
+    val lightSpeed: String get() = t("Скорость", "Tezlik", "Speed")
+    val lightLuminaire: String get() = t("Светильник", "Chiroq", "Lamp")
+    val lightLuminaireSub: String get() = t("Устройство светит само: после запуска включается сразу, слайды его не гасят", "Qurilma o‘zi yoritadi: ishga tushganda darrov yonadi, slaydlar uni o‘chirmaydi", "The device lights on its own: it turns on at launch and slides do not turn it off")
+    val lightNote: String get() = t("Свет не гаснет сам: выключает только переключатель. На устройстве светильника «Назад» дважды открывает обычный экран.", "Yorug‘lik o‘zi o‘chmaydi: faqat almashtirgich o‘chiradi. Chiroq qurilmasida «Orqaga» ikki marta oddiy ekranni ochadi.", "The light never goes out by itself: only the switch turns it off. On a lamp device, Back twice opens the normal screen.")
+    fun lightMode(m: app.deixis.core.light.LightMode): String = when (m) {
+        app.deixis.core.light.LightMode.COLOR -> t("Цвет", "Rang", "Color")
+        app.deixis.core.light.LightMode.WHITE -> t("Белый", "Oq", "White")
+        app.deixis.core.light.LightMode.CANDLE -> t("Свеча", "Sham", "Candle")
+        app.deixis.core.light.LightMode.SUNSET -> t("Закат", "Quyosh botishi", "Sunset")
+        app.deixis.core.light.LightMode.BREATH -> t("Дыхание", "Nafas", "Breathing")
+        app.deixis.core.light.LightMode.AURORA -> t("Аврора", "Aurora", "Aurora")
+        app.deixis.core.light.LightMode.RAINBOW -> t("Радуга", "Kamalak", "Rainbow")
+        app.deixis.core.light.LightMode.SOFT -> t("Мягкая смена", "Yumshoq almashinuv", "Soft shift")
+        app.deixis.core.light.LightMode.NIGHT -> t("Ночник", "Tungi chiroq", "Night light")
+    }
+    fun lightKelvin(n: Int): String = t("$n К", "$n K", "$n K")
+    fun lightPercent(n: Int): String = "$n %"
+    fun lightDeviceSub(mode: String, pct: Int): String = t("$mode · $pct %", "$mode · $pct %", "$mode · $pct%")
+    fun lightControlsFor(name: String): String = t("Управление: $name", "Boshqaruv: $name", "Controls: $name")
+    val lightWheelLabel: String get() = t("Цветовой круг: оттенок и насыщенность", "Rang doirasi: tus va to‘yinganlik", "Color wheel: hue and saturation")
+    val lightTempLabel: String get() = t("Температура белого", "Oq harorati", "White temperature")
 }

@@ -99,6 +99,12 @@ class MainActivity : ComponentActivity() {
             finish()
             return
         }
+        // Телефон-светильник (Deixis Dev): после запуска сразу светит, как и перед закрытием; выход из светильника — «Назад» дважды.
+        if (savedInstanceState == null && intent?.data == null && LuminaireLaunch.shouldResume(this)) {
+            startActivity(Intent(this, ScreenActivity::class.java))
+            finish()
+            return
+        }
         val controller = (application as PhoneApp).controller
         // Проверка интерфейса на эмуляторе (только отладочная сборка): формат экрана в зале без самого экрана.
         if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {

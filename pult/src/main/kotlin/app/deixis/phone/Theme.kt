@@ -234,6 +234,14 @@ object T {
     /** Пустой «Предпросмотр» уже окна «Сейчас»: место отдаётся тому, что в зале. */
     const val emptyPreview = 0.62f
 
+    /** Страница «Свет»: цветовой круг, высота полосы, ручка, плитка режима, колонки плиток; пауза между командами при движении ползунка, мс. */
+    val lightWheel = 220.dp
+    val lightBar = 36.dp
+    val lightKnob = 22.dp
+    val lightTile = 64.dp
+    const val lightCols = 3
+    const val lightSendMs = 80L
+
     val rCard = 12.dp
     val rBtn = 14.dp
     val rSeg = 9.dp
@@ -330,6 +338,8 @@ private val paths: Map<String, List<Part>> = mapOf(
     "pres" to listOf(Part(rect(3f, 4f, 18f, 12f, 1.5f)), Part("M12 16v4M8 20h8M7 12l3-3 2 2 4-4")),
     "photo" to listOf(Part(rect(3f, 5f, 18f, 14f, 2f)), Part(circle(9f, 10f, 2f)), Part("M21 16l-5-5-8 8")),
     "phone" to listOf(Part(rect(7f, 2f, 10f, 20f, 2f)), Part("M11 18h2")),
+    // Лампочка: страница «Свет» (только Deixis Dev).
+    "light" to listOf(Part("M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"), Part("M9.5 18.5h5M10.5 21h3")),
     "board" to listOf(Part(rect(2f, 3f, 20f, 13f, 1.5f)), Part("M7 21l2-5M17 21l-2-5M6 8h6M6 11h9")),
     "laptop" to listOf(Part(rect(4f, 5f, 16f, 10f, 1.5f)), Part("M2 19h20")),
     "prev" to listOf(Part("M15 6l-6 6 6 6")),

@@ -733,6 +733,10 @@ class Controller(val platform: Platform) {
     suspend fun screenStorage(t: Target, op: suspend (SenderClient) -> app.deixis.core.StorageInfo?): app.deixis.core.StorageInfo? =
         outs.value.firstOrNull { it.target.id == t.id }?.client?.let { withContext(Dispatchers.IO) { runCatching { op(it) }.getOrNull() } }
 
+    /** Светильник экрана (только Deixis Dev): без [put] — прочитать, с ним — записать. null — экран не светильник (не Dev, старая версия) или нет связи. */
+    suspend fun screenLight(t: Target, put: app.deixis.core.light.LightPut? = null): app.deixis.core.light.LightInfo? =
+        outs.value.firstOrNull { it.target.id == t.id }?.client?.let { withContext(Dispatchers.IO) { runCatching { it.light(put) }.getOrNull() } }
+
     /** Название файла в библиотеке по хэшу (на экране лежат только хэши); null — файла нет в библиотеке. */
     fun titleOfHash(sha: String): String? = data.value.items.firstOrNull { data.value.hashes[it.id]?.sha256.equals(sha, ignoreCase = true) }?.title
 
