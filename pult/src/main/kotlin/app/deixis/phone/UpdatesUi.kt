@@ -157,6 +157,7 @@ fun ScreenLibrary(c: Controller, t: Target) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<Boolean?>(null) }
+    var pushed by remember { mutableStateOf<Boolean?>(null) }
     GHead(L.computerLibrary)
     Group {
         Cell(L.computerLibraryTake, L.computerLibrarySub, chevron = null) {
@@ -177,6 +178,21 @@ fun ScreenLibrary(c: Controller, t: Target) {
                 }
             }
         }
+    }
+    Group {
+        Cell(L.computerLibraryPush, L.computerLibraryPushSub, chevron = null) {
+            Pill(L.computerLibraryPushBtn) {
+                if (!busy) scope.launch {
+                    busy = true
+                    try { pushed = c.pushLibraryToComputer(t) } finally { busy = false }
+                }
+            }
+        }
+    }
+    when (pushed) {
+        true -> Note(L.computerLibraryPushDone)
+        false -> Note(L.computerLibraryPushFail)
+        null -> Unit
     }
     when (result) {
         true -> Note(L.computerLibraryDone)
