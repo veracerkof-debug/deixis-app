@@ -36,15 +36,3 @@ object Feedback {
     )
 }
 
-/** Раздел «Отзыв» в настройках. */
-@Composable
-fun PhoneFeedbackSection() {
-    val context = LocalContext.current
-    GHead(L.feedback)
-    Group {
-        Cell(L.reportProblem, L.reportProblemSub, onClick = { Feedback.problem(context) })
-        Sep(T.gutter)
-        Cell(L.idea, L.ideaSub, onClick = { Feedback.idea(context) })
-    }
-    Note(L.feedbackNote)
-}

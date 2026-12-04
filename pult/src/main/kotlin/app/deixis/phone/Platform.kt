@@ -259,7 +259,6 @@ interface PultHost {
     var autoInstallTried: String?
 
     /** «Сообщить о проблеме», «Есть идея» в настройках. */
-    @androidx.compose.runtime.Composable fun FeedbackSection()
 
     /** Системные настройки трансляции (Миракаст). */
     fun openCastSettings()

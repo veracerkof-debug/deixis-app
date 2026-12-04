@@ -22,24 +22,6 @@ class DesktopHost(
     override val canInstallUpdates = true
     override var autoInstallTried: String? = null
 
-    /** Отзыв: текст с версией и системой — в буфер обмена, его можно вставить в письмо или сообщение. */
-    @Composable
-    override fun FeedbackSection() {
-        GHead(L.feedback)
-        Group {
-            Cell(L.reportProblem, L.reportProblemSub, onClick = { copy(L.problemBody) })
-            Sep(T.gutter)
-            Cell(L.idea, L.ideaSub, onClick = { copy(L.ideaBody) })
-        }
-        Note(L.feedbackNoteDesktop)
-    }
-
-    private fun copy(body: String) {
-        val text = body + "— Deixis $version · ${System.getProperty("os.name")} ${System.getProperty("os.version")}"
-        runCatching { Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(text), null) }
-        say(L.copied)
-    }
-
     override fun openCastSettings() = Unit
     override fun becomeScreen() = Unit
 }

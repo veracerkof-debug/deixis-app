@@ -435,7 +435,13 @@ private fun SettingsHelpPage(c: Controller) {
     UpdatesSection()
     GHead(L.diagnostics)
     Group { Cell(L.diagnostics, L.diagnosticsSub, kind = "info", onClick = { ui.push(L.diagnostics) { DiagnosticsSheet(c, ui) } }) }
-    host.FeedbackSection()
+    GHead(L.feedback)
+    Group {
+        Cell(L.reportProblem, L.reportProblemSub, onClick = { ui.sheet(L.reportProblem) { ReportSheet(c, ui, false) } })
+        Sep(T.gutter)
+        Cell(L.idea, L.ideaSub, onClick = { ui.sheet(L.idea) { ReportSheet(c, ui, true) } })
+    }
+    Note(L.reportNote)
     val version = host.version
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp, top = T.gapS)) {
         Mark(T.fPill, P.current.l2)

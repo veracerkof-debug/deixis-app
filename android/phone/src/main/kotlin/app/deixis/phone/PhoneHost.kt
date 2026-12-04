@@ -19,7 +19,6 @@ class PhoneHost(private val app: PhoneApp) : PultHost {
         get() = app.autoInstallTried
         set(v) { app.autoInstallTried = v }
 
-    @Composable override fun FeedbackSection() = PhoneFeedbackSection()
 
     override fun openCastSettings() {
         val flags = Intent.FLAG_ACTIVITY_NEW_TASK
