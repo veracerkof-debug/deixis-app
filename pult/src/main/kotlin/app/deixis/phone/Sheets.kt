@@ -441,11 +441,11 @@ private fun SettingsProfilePage(c: Controller) {
     }
     val ed = c.platform.edition
     // В Deixis нет учебника, в Education нет церковного раздела: лишнего переключателя нет вовсе.
-    if (ed.church || (ed.textbook && ed != Edition.EDUCATION)) {
+    if (ed.church || (ed.textbook && !ed.textbookFixed)) {
         Group {
             if (ed.church) SwitchRow(L.church, st.church, L.churchSub, "bible") { v -> c.setSettings { it.copy(church = v) } }
-            if (ed.church && ed.textbook && ed != Edition.EDUCATION) Sep()
-            if (ed.textbook && ed != Edition.EDUCATION) SwitchRow(L.education, st.education, L.educationSub, "lib") { v -> c.setSettings { it.copy(education = v); } ; if (!v) { c.book.close() } }
+            if (ed.church && ed.textbook && !ed.textbookFixed) Sep()
+            if (ed.textbook && !ed.textbookFixed) SwitchRow(L.education, st.education, L.educationSub, "lib") { v -> c.setSettings { it.copy(education = v); } ; if (!v) { c.book.close() } }
         }
     }
     if (ed.roles) {

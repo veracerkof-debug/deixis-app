@@ -313,9 +313,9 @@ class Controller(val platform: Platform) {
     fun forEdition(s: AppSettings): AppSettings {
         val e = platform.edition
         return s.copy(
-            education = if (!e.textbook) false else if (e == Edition.EDUCATION) true else s.education,
+            education = if (!e.textbook) false else if (e.textbookFixed) true else s.education,
             church = if (!e.church) false else s.church,
-            role = if (e.roles) s.role else UserRole.TEACHER,
+            role = e.fixedRole ?: if (e.roles) s.role else UserRole.TEACHER,
         )
     }
 

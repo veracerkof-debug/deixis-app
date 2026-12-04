@@ -36,12 +36,12 @@ fun ColumnScope.RegisterSheet(c: Controller, ui: Ui, onLater: () -> Unit) {
             Cell(L.roleStudent, L.roleStudentSub, if (role == UserRole.STUDENT) "check" else null, chevron = null, onClick = { role = UserRole.STUDENT })
         }
     }
-    if (ed.church || (ed.textbook && ed != Edition.EDUCATION)) {
+    if (ed.church || (ed.textbook && !ed.textbookFixed)) {
         GHead(L.regModes)
         Group {
             if (ed.church) SwitchRow(L.church, church, L.churchSub) { church = it }
-            if (ed.church && ed.textbook && ed != Edition.EDUCATION) Sep()
-            if (ed.textbook && ed != Edition.EDUCATION) SwitchRow(L.education, education, L.educationSub) { education = it }
+            if (ed.church && ed.textbook && !ed.textbookFixed) Sep()
+            if (ed.textbook && !ed.textbookFixed) SwitchRow(L.education, education, L.educationSub) { education = it }
         }
     }
     Btn(L.regDone, kind = BtnKind.TINT) {

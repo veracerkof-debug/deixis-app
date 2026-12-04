@@ -2,18 +2,22 @@ package app.deixis.phone
 
 /**
  * Версия программы. [STANDARD] — Deixis: показ, библиотека, Библия (по желанию), без учебника. [EDUCATION] — Deixis Education: учебник
- * в центре, без церковного раздела, роли учителя и ученика. [DEV] — версия автора: всё включено, для проверок и откатов.
+ * в центре, без церковного раздела, роли учителя и ученика. [TEACHER] и [STUDENT] — раздача учебника и класс: роль задана программой. [DEV] — версия автора: всё включено, для проверок и откатов.
  * Определяется сборкой (Android — `-Pdeixis.edition`, компьютер — `-Ddeixis.edition`), в самой программе не переключается.
  */
 enum class Edition(val id: String, val appName: String) {
-    STANDARD("standard", "Deixis"), EDUCATION("education", "Deixis Education"), DEV("dev", "Deixis Dev");
+    STANDARD("standard", "Deixis"), EDUCATION("education", "Deixis Education"), TEACHER("teacher", "Deixis Teacher"), STUDENT("student", "Deixis Student"), DEV("dev", "Deixis Dev");
 
     /** Учебник, уроки и живые викторины. */
     val textbook: Boolean get() = this != STANDARD
     /** Церковный раздел (Библия, Holyrics). */
-    val church: Boolean get() = this != EDUCATION
-    /** Роли «учитель» и «ученик». */
+    val church: Boolean get() = this == STANDARD || this == DEV
+    /** Учебник включён всегда и не выключается (умная доска, учитель, ученик). */
+    val textbookFixed: Boolean get() = this == EDUCATION || this == TEACHER || this == STUDENT
+    /** Роль выбирается при регистрации и переключается в настройках (Education и Dev). */
     val roles: Boolean get() = this == EDUCATION || this == DEV
+    /** Роль задана самой программой: Deixis Teacher — учитель, Deixis Student — ученик. */
+    val fixedRole: UserRole? get() = when (this) { TEACHER -> UserRole.TEACHER; STUDENT -> UserRole.STUDENT; else -> null }
 
     companion object {
         fun of(id: String?): Edition = entries.firstOrNull { it.id == id?.lowercase() } ?: STANDARD

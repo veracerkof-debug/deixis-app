@@ -202,7 +202,7 @@ private fun Root(c: Controller, h: HolyricsSource, ui: Ui) {
     // «Библия» — церковный раздел: без него вкладки нет. В режиме пульта Holyrics она остаётся: стихи идут в Holyrics.
     val holyricsMode = settings.workMode == WorkMode.HOLYRICS
     // Education: учебник первым («в центре»); ученик не ведёт сетлисты — это дело учителя.
-    val textbookFirst = c.platform.edition == Edition.EDUCATION
+    val textbookFirst = c.platform.edition.textbookFixed
     val tabs = remember(settings.church, settings.education, settings.role) {
         AppTab.entries.filter { (settings.church || it != AppTab.BIBLE) && (settings.education || it != AppTab.LESSONS) && (c.isTeacher || it != AppTab.SETLISTS) }
             .let { l -> if (textbookFirst) l.sortedBy { if (it == AppTab.LESSONS) 0 else 1 } else l }
