@@ -8,7 +8,7 @@ status=0
 
 apk_for() {
   if [ -n "$APK_DIR" ]; then
-    if [ "$1" = tv ]; then ls "$APK_DIR"/Deixis-TV-*-all.apk | head -1; else ls "$APK_DIR"/Deixis-[0-9]*-all.apk | head -1; fi
+    if [ "$1" = tv ]; then ls "$APK_DIR"/Deixis-TV-*-all.apk | head -1; else ls "$APK_DIR"/Deixis-[0-9]*-all.apk "$APK_DIR"/Deixis-Education-*-all.apk "$APK_DIR"/Deixis-Teacher-*-all.apk "$APK_DIR"/Deixis-Student-*-all.apk "$APK_DIR"/Deixis-Dev-*-all.apk 2>/dev/null | head -1; fi
   else
     ls android/$1/build/outputs/apk/release/*universal*.apk | head -1
   fi
