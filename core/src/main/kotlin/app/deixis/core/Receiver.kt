@@ -293,7 +293,8 @@ class ReceiverCore(
         is SetOverlays -> {
             val missing = msg.overlays.files.firstOrNull { files.file(it.sha256) == null }
             if (missing != null) ErrorMsg("missing_file", "На приёмнике нет файла «${missing.name}»")
-            else { _state.update { it.copy(overlays = msg.overlays) }; null }
+            // QR слоя — только открытые адреса: действующий код администратора в зал не выводится никогда.
+            else { _state.update { it.copy(overlays = msg.overlays.sanitized { text -> pairing.leaksAdminCode(text) }) }; null }
         }
         is VideoCommand -> {
             if (_state.value.content !is VideoContent) ErrorMsg("no_video", "Сейчас не идёт видео")
@@ -357,6 +358,10 @@ fun newViewKey(): String {
     val r = SecureRandom()
     return (1..12).map { alphabet[r.nextInt(alphabet.length)] }.joinToString("")
 }
+
+/** Одноразовая ссылка входа администратором (QR учителя) и когда она гаснет. Только пульту, в зал не уходит. */
+@kotlinx.serialization.Serializable
+data class AdminCodeInfo(val uri: String, val expiresAt: Long)
 
 /** Сетевой сервер приёмника: WebSocket для команд, HTTP для файлов и страница для зрителей. */
 /** [host] = "127.0.0.1" — только для этого устройства (вывод по кабелю с телефона), иначе вся локальная сеть. */
@@ -467,6 +472,17 @@ class ReceiverServer(
                 get("/api/pairing") {
                     if (!call.admin()) return@get call.respondText("", status = HttpStatusCode.Unauthorized)
                     val body = DeixisJson.encodeToString(PairingInfo.serializer(), PairingInfo(core.pairing.pin, core.pairingUri?.invoke(), core.peers.approvalNeeded, core.pairingAppUri?.invoke()))
+                    call.response.header("Cache-Control", "no-store")
+                    call.respondText(body, ContentType.Application.Json)
+                }
+                // Секретный вход учителя: одноразовая ссылка администратора (5 минут). Только администратору, только в ответе
+                // пульту; на экран зала не передаётся (слой QR её не принимает).
+                post("/api/pairing/admin-code") {
+                    if (!call.admin()) return@post call.respondText("", status = HttpStatusCode.Unauthorized)
+                    val base = core.pairingUri?.invoke()?.let { PairingCode.parse(it) }
+                        ?: return@post call.respondText("", status = HttpStatusCode.NotImplemented)
+                    val issued = core.pairing.issueAdminCode()
+                    val body = DeixisJson.encodeToString(AdminCodeInfo.serializer(), AdminCodeInfo(base.copy(pin = issued.code).toUri(), issued.expiresAt))
                     call.response.header("Cache-Control", "no-store")
                     call.respondText(body, ContentType.Application.Json)
                 }
@@ -618,7 +634,7 @@ class ReceiverServer(
             is PairRequest -> when {
                 first.version != PROTOCOL_VERSION -> deny(DenyReason.INCOMPATIBLE_VERSION)
                 else -> when (val r = core.pairing.pair(first.pin, first.sender, call.clientAddress(), call.secure(), first.edition)) {
-                    is Pairing.Result.Ok -> if (core.pairing.policy.mode == AccessMode.OPEN || r.token == core.pairing.lastEco || approved(first.sender)) { pairedToken = r.token; send(Frame.Text(Paired(r.token).encode())); true }
+                    is Pairing.Result.Ok -> if (core.pairing.policy.mode == AccessMode.OPEN || r.token == core.pairing.lastEco || r.token == core.pairing.lastAdmin || approved(first.sender)) { pairedToken = r.token; send(Frame.Text(Paired(r.token).encode())); true }
                         else { core.pairing.forget(r.token); deny(DenyReason.NOT_APPROVED) }
                     is Pairing.Result.Denied -> deny(r.reason)
                 }

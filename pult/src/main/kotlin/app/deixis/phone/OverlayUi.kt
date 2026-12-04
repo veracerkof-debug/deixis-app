@@ -146,6 +146,7 @@ fun OverlaySheet(c: Controller, ui: Ui) {
                 }
             }
         }
+        QrOverlaySection(c, ui)
         if (!o.isEmpty) Pill(L.removeAll) { c.setOverlays(Overlays()) }
         Note(L.overlayNote)
     }
