@@ -1,5 +1,6 @@
 package app.deixis.desktop
 
+import app.deixis.core.editionSuffix
 import app.deixis.core.ChangelogEntry
 import app.deixis.core.UpdateHost
 import app.deixis.core.UpdateMode
@@ -53,7 +54,7 @@ class DesktopUpdates(
         else -> UpdateTarget.LINUX
     }
     @Volatile private var relaunch = true
-    val updater = Updater(version, target, File(dataDir, "updates"), scope, edition = app.deixis.core.editionSuffix(DesktopUpdates::class.java.getResourceAsStream("/deixis-edition.txt")?.use { it.readBytes().decodeToString().trim() }.orEmpty())) { file, _ -> runInstaller(file, relaunch) }
+    val updater = Updater(version, target, File(dataDir, "updates"), scope, edition = editionSuffix(DesktopUpdates::class.java.getResourceAsStream("/deixis-edition.txt")?.use { it.readBytes().decodeToString().trim() }.orEmpty())) { file, _ -> runInstaller(file, relaunch) }
 
     override val state: StateFlow<app.deixis.core.UpdateState> get() = updater.state
     override fun check() = updater.check()
