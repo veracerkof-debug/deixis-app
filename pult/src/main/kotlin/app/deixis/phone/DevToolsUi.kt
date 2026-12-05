@@ -38,6 +38,7 @@ fun DevToolsEntry(c: Controller, t: Target) {
         Cell(L.devTitle, L.devEntrySub, kind = "info", onClick = { ui.push(L.devTitle) { DevToolsSheet(c, t) } })
         // i18n:off
         Cell("Лицензии", "Выдать код, продлить, отозвать", kind = "info", onClick = { ui.push("Лицензии") { LicenseIssueSheet(c, t) } })
+        Cell("Учебник с GitHub", "Обновить «Интерактивный русский»", kind = "info", onClick = { ui.push("Учебник с GitHub") { TextbookSyncSheet(c) } })
         // i18n:on
     }
 }

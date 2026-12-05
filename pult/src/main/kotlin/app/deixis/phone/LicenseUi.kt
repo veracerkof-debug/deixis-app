@@ -205,3 +205,39 @@ fun LicenseIssueSheet(c: Controller, t: Target?) {
     } ?: Note("Подключите экран, чтобы отозвать лицензию досрочно. Без подключения лицензия кончится в свой срок.")
 }
 // i18n:on
+
+// i18n:off
+/** Deixis Dev: учебник «Интерактивный русский» с GitHub одной кнопкой (версия сверяется, новая скачивается и ставится в библиотеку). */
+@Composable
+fun TextbookSyncSheet(c: Controller) {
+    val ui = LocalUi.current
+    val prefs = remember { c.platform.prefs("textbook-sync") }
+    val scope = rememberCoroutineScope()
+    var have by remember { mutableStateOf(prefs.getString("version", "") ?: "") }
+    var status by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    Note("Учебник «Интерактивный русский» берётся с GitHub (сайт учебника, без ответов к упражнениям). Сеть — только по этой кнопке.")
+    Group { Cell("На этом устройстве", if (have.isBlank()) "ещё не загружен" else "версия $have", chevron = null, kind = "info") }
+    Btn(if (busy) "Идёт загрузка…" else "Проверить и обновить", kind = BtnKind.TINT, enabled = !busy, modifier = Modifier.padding(top = T.gapS)) {
+        busy = true
+        status = "Проверка версии…"
+        scope.launch {
+            val r = runCatching {
+                withContext(Dispatchers.IO) {
+                    val meta = app.deixis.core.book.BookSync.remote()
+                    if (meta.version == have && c.books.list.value.isNotEmpty()) return@withContext "Уже последняя версия ($have)"
+                    status = "Загрузка учебника…"
+                    val text = app.deixis.core.book.BookSync.fetch(java.io.File(c.platform.cacheDir, "textbook.part")) { n -> status = "Загружено ${n / 1_048_576} МБ" }
+                    val (id, report) = c.books.import(text)
+                    if (id == null) "Файл учебника не прошёл проверку: ${report.errors.size} ошибок"
+                    else { prefs.edit { putString("version", meta.version) }; have = meta.version; "Готово: версия ${meta.version}" }
+                }
+            }.getOrElse { "Не вышло: ${it.message ?: "нет связи"}" }
+            status = r
+            busy = false
+            ui.toast(r)
+        }
+    }
+    if (status.isNotBlank()) Note(status)
+}
+// i18n:on
