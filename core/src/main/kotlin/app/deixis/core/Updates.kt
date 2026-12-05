@@ -41,7 +41,7 @@ enum class UpdateChannel { STABLE, TEST }
 enum class UpdateMode { MANUAL, AUTO }
 
 @Serializable
-data class UpdateSettings(val mode: UpdateMode = UpdateMode.MANUAL, val channel: UpdateChannel = UpdateChannel.STABLE)
+data class UpdateSettings(val mode: UpdateMode = UpdateMode.AUTO, val channel: UpdateChannel = UpdateChannel.STABLE)
 
 /** Что обновляется: от этого зависит, какой файл выпуска нужен. */
 enum class UpdateTarget { PHONE, TV, WINDOWS, MAC, LINUX }

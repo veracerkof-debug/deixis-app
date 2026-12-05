@@ -556,6 +556,18 @@ class SenderClient(
         DeixisJson.decodeFromString(DevInfo.serializer(), r.bodyAsText())
     }.getOrNull()
 
+    /** Deixis Dev ставит код лицензии на экран (продление). true — экран принял. */
+    suspend fun licenseInstall(token: String): Boolean = runCatching {
+        val t = this.token ?: return false
+        http.put("${base()}/api/license") { header("Authorization", "Bearer $t"); setBody(token) }.status == HttpStatusCode.Accepted
+    }.getOrDefault(false)
+
+    /** Deixis Dev досрочно отзывает лицензию [id] на экране. true — экран принял. */
+    suspend fun licenseRevoke(id: String): Boolean = runCatching {
+        val t = this.token ?: return false
+        http.post("${base()}/api/license/revoke") { header("Authorization", "Bearer $t"); setBody(id) }.status == HttpStatusCode.Accepted
+    }.getOrDefault(false)
+
     /** Журнал устройства для Deixis Dev: с момента [since] (мс), не ниже [level], с [text], до [limit] записей. */
     suspend fun devLog(since: Long = 0L, level: app.deixis.diag.Log.Level = app.deixis.diag.Log.Level.DEBUG, limit: Int = 500, text: String? = null): DevLog? = runCatching {
         val t = token ?: return null

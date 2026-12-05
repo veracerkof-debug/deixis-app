@@ -88,7 +88,7 @@ class DesktopUpdates(
     private fun appPath(): File? {
         val cmd = ProcessHandle.current().info().command().orElse(null)?.let(::File) ?: return null
         return when (target) {
-            UpdateTarget.WINDOWS -> cmd.takeIf { it.name.equals("Deixis.exe", true) }
+            UpdateTarget.WINDOWS -> cmd.takeIf { it.name.startsWith("Deixis", true) && it.name.endsWith(".exe", true) }
             UpdateTarget.MAC -> cmd.parentFile?.parentFile?.parentFile?.takeIf { it.name.endsWith(".app") }
             else -> null
         }

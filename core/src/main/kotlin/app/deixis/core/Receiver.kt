@@ -529,6 +529,7 @@ class ReceiverServer(
                 accessRoutes(core) { admin() }
                 powerRoutes(core) { dev() }
                 lightRoutes(core) { dev() }
+                licenseRoutes { dev() }
             }
         }
         s.start(wait = false)

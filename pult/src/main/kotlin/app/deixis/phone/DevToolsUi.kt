@@ -34,7 +34,12 @@ fun DevToolsEntry(c: Controller, t: Target) {
     if (c.platform.edition != Edition.DEV) return
     val ui = LocalUi.current
     GHead(L.devTitle)
-    Group { Cell(L.devTitle, L.devEntrySub, kind = "info", onClick = { ui.push(L.devTitle) { DevToolsSheet(c, t) } }) }
+    Group {
+        Cell(L.devTitle, L.devEntrySub, kind = "info", onClick = { ui.push(L.devTitle) { DevToolsSheet(c, t) } })
+        // i18n:off
+        Cell("Лицензии", "Выдать код, продлить, отозвать", kind = "info", onClick = { ui.push("Лицензии") { LicenseIssueSheet(c, t) } })
+        // i18n:on
+    }
 }
 
 @Composable

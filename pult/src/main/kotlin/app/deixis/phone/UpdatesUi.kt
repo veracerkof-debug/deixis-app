@@ -44,6 +44,7 @@ fun updateAction(s: UpdateState): Pair<String, String>? = when (s.phase) {
 /** Раздел «Обновления» в настройках телефона. */
 @Composable
 fun UpdatesSection() {
+    LicenseSettings()
     val host = LocalHost.current
     val u = host.updates
     val s by u.state.collectAsState()

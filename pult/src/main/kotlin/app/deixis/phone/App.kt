@@ -198,6 +198,11 @@ private fun Root(c: Controller, h: HolyricsSource, ui: Ui) {
     val asking = approvals.firstOrNull()
     LaunchedEffect(asking?.request?.id) { asking?.let { a -> ui.push(L.newConnect) { ApproveSheet(c, a) } } }
     UpdatesEffects(c, ui)
+    // Education/Teacher/Student: лицензия со сроком (без неё после пробного срока программа не работает).
+    val edId = c.platform.edition.id
+    val licenseGate = remember { if (app.deixis.core.License.required(edId)) LicenseGate(c.platform.prefs("license"), edId) else null }
+    LicenseHolder.gate = licenseGate
+    licenseGate?.let { LicenseEffects(it) }
 
     // «Библия» — церковный раздел: без него вкладки нет. В режиме пульта Holyrics она остаётся: стихи идут в Holyrics.
     val holyricsMode = settings.workMode == WorkMode.HOLYRICS
@@ -234,6 +239,7 @@ private fun Root(c: Controller, h: HolyricsSource, ui: Ui) {
         SheetHost(ui)
         Toasts(ui)
         ThemeGhost(ui.themeDrag)
+        licenseGate?.let { LicenseBar(it); LicenseWall(it, c.platform.edition.appName) }
     }
     if (ui.holyrics) HolyricsDialog(h) { ui.holyrics = false }
     BackHandlerOn(enabled = ui.sheet != null || ui.full != null || ui.reader) {
