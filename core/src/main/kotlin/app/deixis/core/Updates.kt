@@ -34,6 +34,9 @@ import java.security.MessageDigest
 
 /** Канал выпусков. Версия одна для всех — приложения берут только стабильные; поле осталось ради старых настроек и пультов. */
 @Serializable
+/** Версия сборок разработчика и проверок: сами не обновляются. */
+const val DEV_BUILD_VERSION = "0.1.0"
+
 enum class UpdateChannel { STABLE, TEST }
 
 /** По кнопке — сеть только когда оператор нажал «Проверить»; автоматически — проверка при запуске и раз в сутки. */
@@ -362,6 +365,8 @@ class Updater(
     fun start() {
         auto?.cancel()
         if (_state.value.settings.mode != UpdateMode.AUTO) return
+        // Сборка разработчика и проверок (версия 0.1.0) сама не обновляется: установщик перекрыл бы проверяемую программу.
+        if (current == DEV_BUILD_VERSION) return
         auto = scope.launch {
             while (isActive) {
                 runCheck(download = true)
