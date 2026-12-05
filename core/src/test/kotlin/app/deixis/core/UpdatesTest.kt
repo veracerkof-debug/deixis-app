@@ -112,6 +112,7 @@ class UpdatesTest {
         val src = FakeSource(json(), mapOf("mem://arm64" to apk))
         val installed = mutableListOf<File>()
         val u = updater(src, dir, installed)
+        u.setSettings(UpdateSettings(UpdateMode.MANUAL, UpdateChannel.STABLE))
         u.start()
         assertEquals(0, src.fetches, "по кнопке: без нажатия в сеть не ходит")
         u.check()
@@ -142,7 +143,9 @@ class UpdatesTest {
         val src = FakeSource(json(), mapOf("mem://arm64" to apk))
         val installed = mutableListOf<File>()
         val u = updater(src, dir, installed)
-        u.setSettings(UpdateSettings(UpdateMode.AUTO, UpdateChannel.STABLE))
+        // Автоматически — по умолчанию: запуск сам проверяет и скачивает.
+        assertEquals(UpdateMode.AUTO, u.state.value.settings.mode)
+        u.start()
         waitPhase(u, "ready", "error")
         assertEquals("ready", u.state.value.phase, u.state.value.error)
         assertTrue(installed.isEmpty(), "посреди показа само не ставится — решает платформа")
