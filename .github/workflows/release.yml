@@ -101,6 +101,8 @@ jobs:
             for f in android/$app/build/outputs/apk/release/*.apk; do
               abi=$(basename "$f" .apk | sed -E "s/^$app-//; s/-release(-unsigned)?$//")
               [ "$abi" = universal ] && abi="all"
+              # Для ТВ — один файл (all), остальные не нужны (решение автора 2026-12-05).
+              [ "$app" = tv ] && [ "$abi" != all ] && continue
               cp "$f" "out/$name-$v-$abi.apk"
             done
           done
@@ -158,7 +160,7 @@ jobs:
         include:
           # windows-2022: на нём есть Driver Kit для драйвера виртуального монитора Deixis Display.
           - { name: Windows, os: windows-2022, type: msi }
-          - { name: macOS, os: macos-latest, type: dmg }
+          # macOS пока не собираем (решение автора 2026-12-05): нужны Windows, Linux, Android и ТВ.
           - { name: Linux, os: ubuntu-latest, type: deb }
     runs-on: ${{ matrix.os }}
     defaults:
