@@ -338,6 +338,19 @@ private fun SettingsScreensPage(c: Controller) {
         Group { SwitchRow(L.airPlayTitle, on, L.airPlaySub(ap.name), "cast") { v -> ap.set(v); on = v } }
         Note(L.airPlayLocalNote)
     }
+    // Куда выводить звук трансляции на этом компьютере: колонки проектора часто плохие, нужен другой выход.
+    c.platform.audioOut?.let { ao ->
+        var sel by remember { mutableStateOf(ao.selected()) }
+        val devs = remember { ao.devices() }
+        // i18n:off
+        GHead("Звуковой выход")
+        Group {
+            Cell("По умолчанию", "Выход, выбранный в системе", if (sel == null) "check" else null, chevron = null, onClick = { ao.select(null); sel = null })
+            devs.forEach { d -> Sep(); Cell(d, null, if (sel == d) "check" else null, chevron = null, onClick = { ao.select(d); sel = d }) }
+        }
+        Note("Звук трансляции экрана и видео играет на выбранном устройстве: другая колонка, Bluetooth, USB-карта, наушники. Отключили устройство — играет выход по умолчанию. Применяется к следующей трансляции.")
+        // i18n:on
+    }
     // Брандмауэр Windows: окно «Разрешить доступ» часто закрывают, а общедоступная сеть по умолчанию закрыта — телефон не подключается.
     c.platform.firewall?.let { fw ->
         var ok by remember { mutableStateOf<Boolean?>(null) }
@@ -621,6 +634,14 @@ fun MirrorSheet(c: Controller, ui: Ui) {
     Group(Modifier.padding(top = T.gap)) {
         if (LocalHost.current.platform.features.shareSound) {
             SwitchRow(L.withSound, st.shareSound, L.withSoundSub) { v -> c.setSettings { it.copy(shareSound = v) } }
+            // i18n:off
+            if (st.shareSound) {
+                Sep()
+                Cell("Звук в зале", "Колонки экрана, куда идёт трансляция", if (!st.soundOnPhone) "check" else null, chevron = null, onClick = { c.setSettings { it.copy(soundOnPhone = false) } })
+                Sep()
+                Cell("Звук на телефоне", "Динамик, наушники, Bluetooth или USB-выход — как выбрано в системе телефона; в зал звук не идёт", if (st.soundOnPhone) "check" else null, chevron = null, onClick = { c.setSettings { it.copy(soundOnPhone = true) } })
+            }
+            // i18n:on
         } else {
             Cell(L.noSound, L.noSoundSub, "vol", chevron = null)
         }

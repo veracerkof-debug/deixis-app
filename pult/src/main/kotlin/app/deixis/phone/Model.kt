@@ -141,6 +141,8 @@ data class AppSettings(
     val workMode: WorkMode = WorkMode.DEIXIS,
     /** Трансляция экрана со звуком приложений телефона (Android 10+). */
     val shareSound: Boolean = true,
+    /** Звук трансляции остаётся на телефоне (динамик, Bluetooth, наушники, USB — как выбрано в системе) и в зал не идёт. */
+    val soundOnPhone: Boolean = false,
     /** Свои имена и значки устройств (id цели): модели бывают похожими, а подключений много. */
     val deviceNames: Map<String, String> = emptyMap(),
     val deviceIcons: Map<String, String> = emptyMap(),

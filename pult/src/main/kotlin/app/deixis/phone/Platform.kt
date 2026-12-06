@@ -23,6 +23,8 @@ interface Platform {
     val features: Features
     /** Переключатель приёма AirPlay; null — на этом устройстве его нет (телефон). */
     val airPlay: AirPlayControl? get() = null
+    /** Выбор звукового выхода этого устройства для звука трансляции (есть у компьютера). */
+    val audioOut: AudioOutControl? get() = null
     /** Какая это версия программы (сборка). */
     val edition: Edition get() = Edition.STANDARD
     /** Своя точка доступа Wi-Fi (когда сети нет); null — устройство её не умеет (компьютер, ТВ). */
@@ -157,6 +159,13 @@ interface AirPlayControl {
     fun set(on: Boolean)
     /** Имя, под которым устройство видно в «Повторе экрана» на iPhone. */
     val name: String
+}
+
+/** Звуковые выходы устройства: колонки проектора, Bluetooth, USB. null в [selected] — выход по умолчанию. */
+interface AudioOutControl {
+    fun devices(): List<String>
+    fun selected(): String?
+    fun select(name: String?)
 }
 
 /** Кто может подключаться к экрану этого устройства: режим и свой PIN (политика хранится на самом экране). */

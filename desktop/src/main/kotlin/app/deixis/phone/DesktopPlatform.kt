@@ -36,6 +36,12 @@ class DesktopPlatform(
     }
     override val edition: Edition = Edition.of(DesktopPlatform::class.java.getResourceAsStream("/deixis-edition.txt")?.use { it.readBytes().decodeToString().trim() })
     override val filesDir: File = File(dataDir, "pult").apply { mkdirs() }
+    override val audioOut: AudioOutControl = object : AudioOutControl {
+        init { app.deixis.desktop.AudioOutputs.file = File(dataDir, "audio-out.txt") }
+        override fun devices() = app.deixis.desktop.AudioOutputs.names(javax.sound.sampled.AudioFormat(app.deixis.core.AudioFormat.RATE.toFloat(), 16, app.deixis.core.AudioFormat.CHANNELS, true, false))
+        override fun selected() = app.deixis.desktop.AudioOutputs.preferred()
+        override fun select(name: String?) = app.deixis.desktop.AudioOutputs.set(name)
+    }
     override val cacheDir: File = File(dataDir, "pult-cache").apply { mkdirs() }
     override val deviceName: String = runCatching { java.net.InetAddress.getLocalHost().hostName }.getOrNull()?.takeIf { it.isNotBlank() } ?: "Deixis"
     override val features = Features(desktop = true, screenShare = false, becomeScreen = false, cable = false)

@@ -50,7 +50,7 @@ class ScreenAudio {
 
     private fun openLine(): SourceDataLine {
         val fmt = JAudioFormat(AudioFormat.RATE.toFloat(), 16, AudioFormat.CHANNELS, true, false)
-        val line = AudioSystem.getSourceDataLine(fmt)
+        val line = AudioOutputs.line(fmt) ?: AudioSystem.getSourceDataLine(fmt)
         // Буфер вывода чуть больше предела запаса: запись не блокируется, а лишнее отсекает AudioPacer.
         line.open(fmt, AudioFormat.bytes(AudioFormat.MAX_BUFFER_MS + 40))
         return line

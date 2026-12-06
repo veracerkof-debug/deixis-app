@@ -73,7 +73,7 @@ fun rememberActs(c: Controller, ui: Ui): Acts {
     val capture = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val data = r.data
         if (r.resultCode == Activity.RESULT_OK && data != null) {
-            ScreenShareService.start(context, r.resultCode, data, sound = c.settings.value.shareSound)
+            ScreenShareService.start(context, r.resultCode, data, sound = c.settings.value.shareSound && !c.settings.value.soundOnPhone)
             // Большой файл открывается в проигрывателе телефона, а в зал идёт экран.
             openAfter?.let { f ->
                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(f.uri), f.mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }
@@ -109,7 +109,7 @@ fun rememberActs(c: Controller, ui: Ui): Acts {
                 if (c.outputs.value.none { it.state == OutState.ONLINE && it.target.kind != Target.Kind.DLNA }) ui.toast(L.needScreenFirst)
                 else {
                     openAfter = f
-                    val wantSound = c.settings.value.shareSound && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                    val wantSound = c.settings.value.shareSound && !c.settings.value.soundOnPhone && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
                     if (wantSound && context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                         soundPermission.launch(Manifest.permission.RECORD_AUDIO)
                     } else afterSound()
