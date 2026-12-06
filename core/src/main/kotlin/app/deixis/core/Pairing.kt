@@ -155,11 +155,12 @@ class Pairing(
             return Result.Denied(DenyReason.WRONG_PIN)
         }
         val token = ByteArray(32).also(random::nextBytes).joinToString("") { "%02x".format(it) }
-        // Права Deixis Dev — только тому, кто доказал ключ экосистемы: само объявление edition без ключа ничего не даёт.
-        val dev = eco && edition == DEV_EDITION
         val guest = open && !eco && !constantTimeEquals(pin, this.pin)
+        // Deixis Dev — инструмент разработчика, он управляет всеми версиями по умолчанию: права Dev получает тот, кто объявил
+        // Dev и доказал доступ (ключ экосистемы или верный PIN экрана). Гость открытого экрана без PIN прав Dev не получает.
+        val dev = edition == DEV_EDITION && !guest
         tokens.add(PairedSender(token, sender, now, secure, guest = guest, dev = dev))
-        Log.i(Log.Tag.PAIR, "Сопряжение выдано: «$sender»${from?.let { ", адрес $it" }.orEmpty()}${if (eco) ", по ключу экосистемы" else ""}${if (guest) ", гость" else ""}${if (dev) ", права Dev" else ""}${if (edition == DEV_EDITION && !dev) " (объявил Dev без ключа: проигнорировано)" else ""}")
+        Log.i(Log.Tag.PAIR, "Сопряжение выдано: «$sender»${from?.let { ", адрес $it" }.orEmpty()}${if (eco) ", по ключу экосистемы" else ""}${if (guest) ", гость" else ""}${if (dev) ", права Dev" else ""}${if (edition == DEV_EDITION && !dev) " (гость открытого экрана: права Dev не выданы)" else ""}")
         if (eco) lastEco = token
         from?.let { attempts.remove(it) }
         if (!eco) rotate()

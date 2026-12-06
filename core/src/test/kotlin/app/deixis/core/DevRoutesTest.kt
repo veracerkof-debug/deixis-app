@@ -73,11 +73,11 @@ class DevRoutesTest {
             assertNull(plain.devInfo()); assertNull(plain.devLog()); assertNull(plain.devLogFile())
             plain.close()
 
-            // Объявил Dev, но вошёл по PIN, а не по ключу: объявление игнорируется.
+            // Объявил Dev и вошёл по PIN экрана: Dev управляет всеми версиями по умолчанию.
             val forged = SenderClient("127.0.0.1", port, "Самозванец", scope).apply { edition = "dev" }
             forged.connect(forged.pair(c.pairing.pin))
             forged.waitConnected()
-            assertNull(forged.devInfo(), "edition без ключа — прав нет")
+            assertNotNull(forged.devInfo(), "Dev с верным PIN — права разработчика")
             forged.close()
 
             // Объявил Dev с чужим ключом: не входит вовсе.
@@ -106,7 +106,9 @@ class DevRoutesTest {
         val noEdition = assertIs<Pairing.Result.Ok>(p.pair(Ecosystem.proof(key, "b", 1_000_000L), "b"))
         assertFalse(p.isDev(noEdition.token))
         val viaPin = assertIs<Pairing.Result.Ok>(p.pair(p.pin, "c", edition = "dev"))
-        assertFalse(p.isDev(viaPin.token), "объявление без ключа игнорируется")
+        assertTrue(p.isDev(viaPin.token), "Dev с верным PIN — права разработчика")
+        val plainPin = assertIs<Pairing.Result.Ok>(p.pair(p.pin, "e"))
+        assertFalse(p.isDev(plainPin.token), "обычный пульт прав Dev не получает")
         assertFalse(p.isDev(null)); assertFalse(p.isDev("чужой"))
         // Открытый экран: гость, объявивший Dev, прав не получает.
         p.setPolicy(AccessPolicy(AccessMode.OPEN))
