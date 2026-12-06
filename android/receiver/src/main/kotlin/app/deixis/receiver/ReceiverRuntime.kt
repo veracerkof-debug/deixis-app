@@ -177,7 +177,8 @@ class ReceiverRuntime(
     private fun ensureListening() {
         if (loopbackOnly || actualPort == 0) return
         val alive = runCatching { java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", actualPort), 700); true } }.getOrDefault(false)
-        _diag.value = if (alive) "порт открыт · входов ${core.inbound.get()}" else "порт закрыт"
+        val lan = currentAddress()?.let { a -> runCatching { java.net.Socket().use { it.connect(java.net.InetSocketAddress(a, actualPort), 700); true } }.getOrDefault(false) }
+        _diag.value = if (!alive) "порт закрыт" else "порт открыт${when (lan) { true -> " и по адресу сети"; false -> ", но не по адресу сети"; null -> "" }} · входов ${core.inbound.get()}"
         if (alive) return
         app.deixis.diag.Log.w("net", "Порт $actualPort не отвечает: сервер экрана перезапускается")
         runCatching {
