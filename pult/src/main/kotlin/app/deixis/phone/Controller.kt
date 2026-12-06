@@ -2155,8 +2155,17 @@ class Controller(val platform: Platform) {
     }
 
     // ——— Демонстрация экрана ———
+    /** Куда идёт трансляция экрана телефона: выбранный экран; null — главный (первый). */
+    val mirrorTarget = MutableStateFlow<String?>(null)
+
+    /** Ссылка для браузера на трансляцию экрана выбранного (или главного) экрана. */
+    fun mirrorBrowserUrl(): String? = mirrorOutput()?.client?.viewUrl()?.let { "$it&screen=1" }
+
+    private fun mirrorOutput(): Output? =
+        mirrorTarget.value?.let { id -> outs.value.firstOrNull { it.target.id == id && it.client.connection.value is Connection.Connected } } ?: primary.value
+
     fun openScreenStream(): ScreenStream? {
-        val o = primary.value ?: return null
+        val o = mirrorOutput() ?: return null
         if (o.client.connection.value !is Connection.Connected) return null
         screenStream?.close()
         return o.client.openStream().also { screenStream = it }
@@ -2166,7 +2175,7 @@ class Controller(val platform: Platform) {
 
     /** Звук трансляции на тот же экран, что и картинка; null — нет связи. */
     fun openScreenAudio(): app.deixis.core.AudioSender? {
-        val o = primary.value ?: return null
+        val o = mirrorOutput() ?: return null
         if (o.client.connection.value !is Connection.Connected) return null
         screenAudio?.close()
         val a = o.client.openAudio()
@@ -2185,7 +2194,7 @@ class Controller(val platform: Platform) {
         sharing.value = true
         val cue = Cue(Source(null, L.screenShare, null, listOf(Slide.Screen(width, height))), 0)
         live.value = cue
-        primary.value?.client?.show(ScreenContent(width, height))
+        mirrorOutput()?.client?.show(ScreenContent(width, height))
     }
 
     fun screenStopped(error: String?) = scope.launch {
@@ -2198,7 +2207,7 @@ class Controller(val platform: Platform) {
         if (live.value?.slide is Slide.Screen) {
             live.value = null
             // Последний кадр мог захватить шторку уведомлений: в зале остаётся чёрный экран, а не он.
-            if (wasSharing) primary.value?.client?.mode(Mode.BLACK)
+            if (wasSharing) mirrorOutput()?.client?.mode(Mode.BLACK)
         }
         error?.let { messages.emit(it) }
     }
