@@ -61,6 +61,9 @@ class ReceiverCore(
     private val _state = MutableStateFlow(ReceiverState())
     val state: StateFlow<ReceiverState> = _state.asStateFlow()
 
+    /** Сколько раз по сети (не с этого устройства) приходили запросы: на экране ожидания видно, доходит ли до экрана хоть что-то. */
+    val inbound = java.util.concurrent.atomic.AtomicInteger()
+
     /** Область показа хранится на экране: её видит и меняет любой пульт, и перезапуск её не стирает. */
     private val limitFile = File(files.root.parentFile ?: files.root, "storage-limit.txt")
     init { runCatching { limitFile.takeIf { it.isFile }?.readText()?.trim()?.toLongOrNull()?.let { files.limitBytes = it } } }
@@ -420,6 +423,7 @@ class ReceiverServer(
                 val r = call.request.local
                 val path = call.request.local.uri.substringBefore("?")
                 val first = seenRemotes.add(r.remoteAddress)
+                if (r.remoteAddress !in LOOPBACK) core.inbound.incrementAndGet()
                 if (first || path == "/ws" || path == "/stream" || path == "/audio" || path.startsWith("/pair")) {
                     app.deixis.diag.Log.i("net", "вход: ${r.remoteAddress} → ${r.localAddress}:${r.localPort} ${call.request.local.method.value} $path")
                 }

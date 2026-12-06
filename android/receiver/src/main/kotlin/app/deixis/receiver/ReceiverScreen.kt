@@ -88,6 +88,7 @@ fun ReceiverScreen(
     val state by runtime.core.state.collectAsState()
     val pin by runtime.pin.collectAsState()
     val address by runtime.address.collectAsState()
+    val diag by runtime.diag.collectAsState()
     // Светильник (только Deixis Dev) перекрывает показ целиком: слайд и видео при нём не идут (видео стоит, звука нет).
     val content = if (state.light != null) null else state.content
     val mode = state.mode
@@ -132,13 +133,13 @@ fun ReceiverScreen(
         (content as? ScreenContent)?.let { ScreenSurface(runtime, it, sound = mode == Mode.NORMAL) }
         when {
             // «QR и код на экран» по кнопке оператора — поверх показа, пока её не убрали.
-            state.connectCard -> IdleScreen(runtime.core.info.name, pin, address, when (state.connectKind) { "app" -> runtime.pairingAppUri(); "play" -> runtime.core.playUri(); else -> runtime.pairingUri() }, state.connectKind, version = runtime.core.info.appVersion)
+            state.connectCard -> IdleScreen(runtime.core.info.name, pin, address, when (state.connectKind) { "app" -> runtime.pairingAppUri(); "play" -> runtime.core.playUri(); else -> runtime.pairingUri() }, state.connectKind, version = runtime.core.info.appVersion + if (diag.isNotEmpty()) " · $diag" else "")
             // «Уйти с экранов»: окно уходит само (AwayFollower); пока оно ещё видно — чёрное.
             mode == Mode.BLACK || mode == Mode.AWAY -> Box(Modifier.fillMaxSize().background(Color.Black))
             // Своя картинка вместо знака: вписана целиком на чёрном.
             mode == Mode.LOGO && state.logoImage != null -> ImageSlide(runtime, ImageContent(state.logoImage!!))
             mode == Mode.LOGO -> Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) { LogoFull(state.logo) }
-            content == null -> if (showIdleInfo) IdleScreen(runtime.core.info.name, pin, address, runtime.pairingUri(), version = runtime.core.info.appVersion) else Unit
+            content == null -> if (showIdleInfo) IdleScreen(runtime.core.info.name, pin, address, runtime.pairingUri(), version = runtime.core.info.appVersion + if (diag.isNotEmpty()) " · $diag" else "") else Unit
             content is TextContent -> TextSlide(runtime, content, clear = mode == Mode.CLEAR, overscan)
             content is ScriptureContent -> ScriptureSlide(runtime, content, clear = mode == Mode.CLEAR, overscan)
             content is app.deixis.core.CountdownContent -> CountdownSlide(runtime, content, clear = mode == Mode.CLEAR, overscan)

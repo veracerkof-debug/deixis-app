@@ -60,6 +60,10 @@ class ReceiverRuntime(
     /** Адрес в локальной сети для экрана ожидания; null, если сети нет. */
     val address: StateFlow<String?> = _address.asStateFlow()
 
+    private val _diag = MutableStateFlow("")
+    /** Строка состояния сервера для экрана ожидания: слушает ли порт и приходили ли запросы по сети. */
+    val diag: StateFlow<String> = _diag.asStateFlow()
+
     var actualPort: Int = 0
         private set
 
@@ -173,6 +177,7 @@ class ReceiverRuntime(
     private fun ensureListening() {
         if (loopbackOnly || actualPort == 0) return
         val alive = runCatching { java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", actualPort), 700); true } }.getOrDefault(false)
+        _diag.value = if (alive) "порт открыт · входов ${core.inbound.get()}" else "порт закрыт"
         if (alive) return
         app.deixis.diag.Log.w("net", "Порт $actualPort не отвечает: сервер экрана перезапускается")
         runCatching {
