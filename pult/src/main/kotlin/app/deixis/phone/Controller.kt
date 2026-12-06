@@ -551,11 +551,18 @@ class Controller(val platform: Platform) {
         if (token != null) { open(t, token); return }
         // Свои устройства с общим ключом входят без PIN; не вышло (у экрана другой ключ) — обычный запрос PIN.
         val eco = settings.value.ecosystemKey
-        if (eco.isEmpty() || t.kind == Target.Kind.LOCAL) { needPin.value = t; return }
+        val adminKey = adminKey()
+        if ((eco.isEmpty() && adminKey == null) || t.kind == Target.Kind.LOCAL) { needPin.value = t; return }
         scope.launch {
             val c = client(t)
             try {
-                val tk = c.pair(app.deixis.core.Ecosystem.proof(eco, senderName()))
+                // Deixis Dev: подпись ключом автора пускает администратором на любое устройство без PIN; не вышло — ключ экосистемы, затем PIN.
+                val tk = adminKey?.let { k ->
+                    app.deixis.core.DevAuth.proof(k, senderName())?.let { pr ->
+                        val ca = client(t)
+                        try { runCatching { ca.pair(pr) }.getOrNull() } finally { ca.close() }
+                    }
+                } ?: c.pair(app.deixis.core.Ecosystem.proof(eco, senderName()))
                 prefs.edit { putString(key(t), tk) }
                 open(t, tk)
                 messages.emit(L.connectedTo(t.name))
@@ -737,6 +744,10 @@ class Controller(val platform: Platform) {
     fun answerConnect(a: Approval, allow: Boolean) {
         outs.value.firstOrNull { it.target.id == a.target.id }?.client?.answer(a.request.id, allow)
     }
+
+    /** Закрытый ключ автора, если это Deixis Dev и ключ сохранён («Ключ автора» в выдаче лицензий). */
+    private fun adminKey(): String? =
+        if (platform.edition != Edition.DEV) null else platform.prefs("license-dev").getString("priv", null)?.takeIf { it.isNotBlank() }
 
     /** Как экран видит этот телефон: имя профиля и устройство («Алексей · Redmi 9T»). */
     private fun senderName(): String {

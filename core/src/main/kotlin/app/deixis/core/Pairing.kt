@@ -137,10 +137,12 @@ class Pairing(
         val now = clock()
         val local = from == null || from in LOOPBACK_ADDRESSES
         val a = if (local) null else { if (from!! !in attempts) trimAttempts(); attempts.getOrPut(from) { Attempts() } }
-        if (a != null && now < a.lockedUntil) { Log.w(Log.Tag.PAIR, "Сопряжение отклонено: пауза после неверных PIN, адрес $from"); return Result.Denied(DenyReason.TOO_MANY_ATTEMPTS) }
+        // Администратор: подпись закрытым ключом автора — вход без PIN и без счётчика попыток, права Dev.
+        val admin = edition == DEV_EDITION && DevAuth.verify(sender, pin, now)
+        if (a != null && !admin && now < a.lockedUntil) { Log.w(Log.Tag.PAIR, "Сопряжение отклонено: пауза после неверных PIN, адрес $from"); return Result.Denied(DenyReason.TOO_MANY_ATTEMPTS) }
         val open = policy.mode == AccessMode.OPEN
         val eco = policy.ecosystemKey?.let { Ecosystem.verify(it, sender, pin, now) } == true
-        if (!open && !eco && !constantTimeEquals(pin, this.pin)) {
+        if (!open && !eco && !admin && !constantTimeEquals(pin, this.pin)) {
             if (a == null) { Log.w(Log.Tag.PAIR, "Сопряжение отклонено: неверный PIN, «$sender»"); return Result.Denied(DenyReason.WRONG_PIN) }
             a.failures++
             if (a.failures >= MAX_FAILURES) {
@@ -155,15 +157,15 @@ class Pairing(
             return Result.Denied(DenyReason.WRONG_PIN)
         }
         val token = ByteArray(32).also(random::nextBytes).joinToString("") { "%02x".format(it) }
-        val guest = open && !eco && !constantTimeEquals(pin, this.pin)
+        val guest = open && !eco && !admin && !constantTimeEquals(pin, this.pin)
         // Deixis Dev — инструмент разработчика, он управляет всеми версиями по умолчанию: права Dev получает тот, кто объявил
         // Dev и доказал доступ (ключ экосистемы или верный PIN экрана). Гость открытого экрана без PIN прав Dev не получает.
         val dev = edition == DEV_EDITION && !guest
         tokens.add(PairedSender(token, sender, now, secure, guest = guest, dev = dev))
-        Log.i(Log.Tag.PAIR, "Сопряжение выдано: «$sender»${from?.let { ", адрес $it" }.orEmpty()}${if (eco) ", по ключу экосистемы" else ""}${if (guest) ", гость" else ""}${if (dev) ", права Dev" else ""}${if (edition == DEV_EDITION && !dev) " (гость открытого экрана: права Dev не выданы)" else ""}")
+        Log.i(Log.Tag.PAIR, "Сопряжение выдано: «$sender»${from?.let { ", адрес $it" }.orEmpty()}${if (eco) ", по ключу экосистемы" else ""}${if (admin) ", администратор по подписи автора" else ""}${if (guest) ", гость" else ""}${if (dev) ", права Dev" else ""}${if (edition == DEV_EDITION && !dev) " (гость открытого экрана: права Dev не выданы)" else ""}")
         if (eco) lastEco = token
         from?.let { attempts.remove(it) }
-        if (!eco) rotate()
+        if (!eco && !admin) rotate()
         return Result.Ok(token)
     }
 
