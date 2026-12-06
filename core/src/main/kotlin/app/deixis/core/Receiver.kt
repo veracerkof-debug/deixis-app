@@ -541,6 +541,7 @@ class ReceiverServer(
                 captureRoutes(core) { admin() }
                 diagRoutes(core) { admin() }
                 devRoutes(core) { dev() }
+                devFilesRoutes(core) { dev() }
                 libraryRoutes(core) { admin() }
                 storageRoutes(core) { admin() }
                 audioOutRoutes(core) { admin() }

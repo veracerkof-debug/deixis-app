@@ -6,6 +6,7 @@ import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.plugins.websocket.webSocket
+import io.ktor.client.call.body
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
 import io.ktor.client.request.delete
@@ -624,6 +625,34 @@ class SenderClient(
         if (r.status != HttpStatusCode.OK) return null
         r.bodyAsText()
     }.getOrNull()
+
+    /** Deixis Dev: список папки данных устройства; null — нет прав, нет папки или связи. */
+    suspend fun devFiles(path: String = ""): DevFileList? = runCatching {
+        val t = token ?: return null
+        val r = http.get("${base()}/api/dev/files") { header("Authorization", "Bearer $t"); parameter("path", path) }
+        if (r.status != HttpStatusCode.OK) return null
+        DeixisJson.decodeFromString(DevFileList.serializer(), r.bodyAsText())
+    }.getOrNull()
+
+    /** Deixis Dev: содержимое файла из данных устройства; null — нет прав, файла или связи. */
+    suspend fun devFileGet(path: String): ByteArray? = runCatching {
+        val t = token ?: return null
+        val r = http.get("${base()}/api/dev/files") { header("Authorization", "Bearer $t"); parameter("path", path) }
+        if (r.status != HttpStatusCode.OK) return null
+        r.body<ByteArray>()
+    }.getOrNull()
+
+    /** Deixis Dev: записать файл в данные устройства. */
+    suspend fun devFilePut(path: String, bytes: ByteArray): Boolean = runCatching {
+        val t = token ?: return false
+        http.put("${base()}/api/dev/files") { header("Authorization", "Bearer $t"); parameter("path", path); setBody(bytes) }.status == HttpStatusCode.NoContent
+    }.getOrDefault(false)
+
+    /** Deixis Dev: удалить файл или папку из данных устройства. */
+    suspend fun devFileDelete(path: String): Boolean = runCatching {
+        val t = token ?: return false
+        http.delete("${base()}/api/dev/files") { header("Authorization", "Bearer $t"); parameter("path", path) }.status == HttpStatusCode.NoContent
+    }.getOrDefault(false)
 
     /** QR и PIN этого экрана для нового телефона; null — нет сопряжения или старая версия экрана. */
     suspend fun pairingInfo(): PairingInfo? = runCatching {
