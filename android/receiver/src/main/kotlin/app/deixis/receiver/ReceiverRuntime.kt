@@ -24,6 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.Inet4Address
@@ -165,10 +166,29 @@ class ReceiverRuntime(
         runCatching { net.schedule(Runnable { runCatching { refresh() } }, 300, TimeUnit.MILLISECONDS) }
     }
 
+    /**
+     * Сервер экрана обязан слушать свой порт: на проекторе он мог пропасть (сбой, система сняла сокет), а экран при этом
+     * показывает адрес и PIN, и телефон получает «соединение отклонено». Порт закрыт — сервер поднимается заново.
+     */
+    private fun ensureListening() {
+        if (loopbackOnly || actualPort == 0) return
+        val alive = runCatching { java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", actualPort), 700); true } }.getOrDefault(false)
+        if (alive) return
+        app.deixis.diag.Log.w("net", "Порт $actualPort не отвечает: сервер экрана перезапускается")
+        runCatching {
+            runCatching { server.stop() }
+            server = ReceiverServer(core, port, "0.0.0.0", tls = tlsId)
+            actualPort = runBlocking { server.start() }
+            // Адрес в объявлении и QR берётся из фактического порта: объявляем заново.
+            advertised = null
+        }.onFailure { app.deixis.diag.Log.w("net", "Сервер экрана не перезапустился: ${it.message}") }
+    }
+
     /** Сверяет адрес с текущей сетью; при смене переобъявляет приёмник, без сети — снимает объявление. */
     @Synchronized
     private fun refresh() {
         if (stopped) return
+        ensureListening()
         val addr = currentAddress()
         _address.value = addr?.hostAddress?.let { "$it:$actualPort" }
         if (addr == advertised && (addr == null || advertisement != null)) return

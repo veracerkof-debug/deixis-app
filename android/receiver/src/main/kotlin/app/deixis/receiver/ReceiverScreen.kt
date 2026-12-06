@@ -132,13 +132,13 @@ fun ReceiverScreen(
         (content as? ScreenContent)?.let { ScreenSurface(runtime, it, sound = mode == Mode.NORMAL) }
         when {
             // «QR и код на экран» по кнопке оператора — поверх показа, пока её не убрали.
-            state.connectCard -> IdleScreen(runtime.core.info.name, pin, address, when (state.connectKind) { "app" -> runtime.pairingAppUri(); "play" -> runtime.core.playUri(); else -> runtime.pairingUri() }, state.connectKind)
+            state.connectCard -> IdleScreen(runtime.core.info.name, pin, address, when (state.connectKind) { "app" -> runtime.pairingAppUri(); "play" -> runtime.core.playUri(); else -> runtime.pairingUri() }, state.connectKind, version = runtime.core.info.appVersion)
             // «Уйти с экранов»: окно уходит само (AwayFollower); пока оно ещё видно — чёрное.
             mode == Mode.BLACK || mode == Mode.AWAY -> Box(Modifier.fillMaxSize().background(Color.Black))
             // Своя картинка вместо знака: вписана целиком на чёрном.
             mode == Mode.LOGO && state.logoImage != null -> ImageSlide(runtime, ImageContent(state.logoImage!!))
             mode == Mode.LOGO -> Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) { LogoFull(state.logo) }
-            content == null -> if (showIdleInfo) IdleScreen(runtime.core.info.name, pin, address, runtime.pairingUri()) else Unit
+            content == null -> if (showIdleInfo) IdleScreen(runtime.core.info.name, pin, address, runtime.pairingUri(), version = runtime.core.info.appVersion) else Unit
             content is TextContent -> TextSlide(runtime, content, clear = mode == Mode.CLEAR, overscan)
             content is ScriptureContent -> ScriptureSlide(runtime, content, clear = mode == Mode.CLEAR, overscan)
             content is app.deixis.core.CountdownContent -> CountdownSlide(runtime, content, clear = mode == Mode.CLEAR, overscan)
@@ -275,7 +275,7 @@ fun Wordmark(heightFraction: Float, color: Color = Color.White) {
 }
 
 @Composable
-private fun IdleScreen(name: String, pin: String, address: String?, pairingUri: String?, kind: String = "web") {
+private fun IdleScreen(name: String, pin: String, address: String?, pairingUri: String?, kind: String = "web", version: String = "") {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val density = LocalDensity.current
         val w = with(density) { maxWidth.toPx() }
@@ -292,7 +292,7 @@ private fun IdleScreen(name: String, pin: String, address: String?, pairingUri: 
             Column(horizontalAlignment = align) {
                 BasicText("PIN для подключения", style = TextStyle(fontFamily = NotoSans, fontSize = sp(if (tall) 0.04f else 0.025f), color = dim))
                 BasicText(pin.toCharArray().joinToString(" "), style = TextStyle(fontFamily = NotoSans, fontSize = sp(if (tall) 0.11f else 0.07f), color = Color.White, letterSpacing = 0.1.em))
-                BasicText(address ?: "Нет подключения к сети", style = TextStyle(fontFamily = NotoSans, fontSize = sp(if (tall) 0.04f else 0.025f), color = dim), maxLines = 1)
+                BasicText((address ?: "Нет подключения к сети") + if (version.isNotEmpty()) " · v$version" else "", style = TextStyle(fontFamily = NotoSans, fontSize = sp(if (tall) 0.04f else 0.025f), color = dim), maxLines = 1)
             }
         }
         Column(

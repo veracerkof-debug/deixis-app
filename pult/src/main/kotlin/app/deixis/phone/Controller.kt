@@ -780,6 +780,8 @@ class Controller(val platform: Platform) {
                 },
             )
         } catch (e: Exception) {
+            // Причина — в журнал: тост «нет связи» её не показывает (отказ порта, TLS, таймаут).
+            app.deixis.diag.Log.w(app.deixis.diag.Log.Tag.CONN, "Не удалось войти на ${t.name}: ${e::class.simpleName}: ${e.message}")
             messages.emit(L.noLinkWith(t.name))
         } finally {
             c.close()
