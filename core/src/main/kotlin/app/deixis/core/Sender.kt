@@ -333,6 +333,8 @@ class SenderClient(
     }
 
     fun show(content: Content, next: Content? = null) = send(Show(content, next))
+    /** Указка на странице книги: доли страницы; [on] = false — убрать. Страница заново не уходит. */
+    fun bookPointer(x: Float, y: Float, on: Boolean = true) = send(BookPointer(x, y, on))
     fun mode(mode: Mode, logo: LogoStyle? = null, logoImage: FileRef? = null) = send(SetMode(mode, logo, logoImage))
     fun area(area: ProjectionArea?) = send(SetArea(area))
     fun video(command: VideoCommand) = send(command)

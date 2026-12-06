@@ -293,6 +293,16 @@ class ReceiverCore(
                 null
             }
         }
+        is BookPointer -> {
+            // Страница без указки хранится отдельно: точка рисуется поверх неё, а не накапливается в списке команд.
+            val c = _state.value.content as? BookContent
+            if (c != null) {
+                val base = bookBase ?: c.ops
+                val ops = if (msg.on) app.deixis.core.book.BookAnnotate.withPointer(base, msg.x, msg.y, c.ratio) else base
+                _state.update { it.copy(content = c.copy(ops = ops)) }
+            }
+            null
+        }
         is SetOverlays -> {
             val missing = msg.overlays.files.firstOrNull { files.file(it.sha256) == null }
             if (missing != null) ErrorMsg("missing_file", "На приёмнике нет файла «${missing.name}»")
@@ -305,6 +315,9 @@ class ReceiverCore(
         }
         else -> null
     }
+
+    /** Команды рисования показанной страницы книги без указки. */
+    @Volatile private var bookBase: List<app.deixis.core.book.BookOp>? = null
 
     private fun show(content: Content, next: Content? = null): ErrorMsg? {
         for (ref in content.files) {
@@ -321,6 +334,7 @@ class ReceiverCore(
         // Отсчёт привязывается к часам этого экрана; уйдя из зала, он остаётся в «Сцене».
         val shown = (content as? CountdownContent)?.anchored(System.currentTimeMillis())
             ?: (content as? QuizContent)?.anchored(System.currentTimeMillis()) ?: content
+        bookBase = (shown as? BookContent)?.ops
         _state.update { ReceiverState(content = shown, mode = Mode.NORMAL, video = null, viewers = it.viewers, next = next, timer = (shown as? CountdownContent) ?: it.timer, overlays = it.overlays, logo = it.logo, logoImage = it.logoImage, light = it.light) }
         return null
     }

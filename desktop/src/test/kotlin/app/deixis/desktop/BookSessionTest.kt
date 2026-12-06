@@ -61,22 +61,26 @@ class BookSessionTest {
         val st = store()
         val book = st.read(st.installSample()!!)!!
         val shown = ArrayList<Content>()
-        val session = BookSession({ shown += it }, { 16f / 9f })
+        val pointers = ArrayList<Triple<Float, Float, Boolean>>()
+        val session = BookSession({ shown += it }, { 16f / 9f }, { x, y, on -> pointers += Triple(x, y, on) })
         val lesson = book.chapters[0].lessons[0]
         session.open(book, book.chapters[0].id, lesson.id, dark = false)
         val blockAt = lesson.sections.first().blocks.indexOfFirst { it is app.deixis.core.book.BParagraph }
         assertTrue(blockAt >= 0)
         val para = lesson.sections.first().blocks[blockAt] as app.deixis.core.book.BParagraph
-        session.showFragment("0:$blockAt", para)
+        session.showFragment("0:$blockAt", listOf(para))
         assertEquals("0:$blockAt", session.state.value!!.frag)
         val plainOps = (shown.last() as BookContent).ops
         val word = app.deixis.core.book.BookInline.plain(para.text).split(' ').first { it.length > 3 }
         session.addMark("0:$blockAt", word, "hlG")
         val marked = (shown.last() as BookContent).ops
         assertTrue(marked.size > plainOps.size, "маркер добавил полосу")
+        val before = shown.size
         session.setPointer(0.5f to 0.5f)
-        assertTrue((shown.last() as BookContent).ops.size > marked.size, "указка добавила точку")
+        assertEquals(before, shown.size, "указка не пересылает страницу")
+        assertEquals(Triple(0.5f, 0.5f, true), pointers.last(), "уходит лёгкая команда указки")
         session.setPointer(null)
+        assertEquals(false, pointers.last().third)
         session.leaveFragment()
         assertEquals(null, session.state.value!!.frag)
     }

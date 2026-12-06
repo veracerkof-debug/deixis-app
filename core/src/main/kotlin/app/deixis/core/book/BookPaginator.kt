@@ -19,6 +19,8 @@ object BookTexts {
         BookKinds.FIX -> pick(lang, "Если не получается", "Agar chiqmasa", "If it does not work")
         else -> ""
     }
+    fun interactive(lang: String) = pick(lang, "Интерактивная схема", "Interaktiv sxema", "Interactive scheme")
+    fun interactiveHint(lang: String, name: String) = pick(lang, "«$name» работает в учебнике на сайте: на экране зала её показать нельзя.", "«$name» saytdagi darslikda ishlaydi: zal ekranida ko‘rsatib bo‘lmaydi.", "“$name” works in the textbook on the website; it cannot be shown on the hall screen.")
     fun exercise(lang: String) = pick(lang, "Упражнение", "Mashq", "Exercise")
     fun difficulty(lang: String, n: Int) = pick(lang, "Сложность: $n из 5", "Qiyinlik: 5 dan $n", "Difficulty: $n of 5")
     fun sample(lang: String) = pick(lang, "Образец", "Namuna", "Sample")
@@ -135,7 +137,7 @@ object BookPaginator {
         val s = ctx.s
         return when (b) {
             is BHeading -> {
-                val size = when (b.level) { 1 -> s * 1.65f; 2 -> s * 1.25f; else -> s * 1.1f }
+                val size = when (b.level) { 1 -> s * 1.9f; 2 -> s * 1.5f; else -> s * 1.25f }
                 val role = if (b.level == 3) "ink" else "accent"
                 listOf(Item.One(textAtom(segs(b.text, bold = true, role = role), size, ctx, keepNext = true, topPad = s * 0.45f, botPad = s * 0.1f)))
             }
@@ -188,7 +190,8 @@ object BookPaginator {
                     ops
                 }))
             } ?: emptyList()
-            is BInteractive -> b.fallback.flatMap { items(it, ctx, book, ch, depth) }
+            is BInteractive -> if (b.fallback.isNotEmpty()) b.fallback.flatMap { items(it, ctx, book, ch, depth) }
+            else items(BCallout("note", BookTexts.interactive(book.language), listOf(BParagraph(BookTexts.interactiveHint(book.language, b.name)))), ctx, book, ch, depth)
             is BImage, is BUnknown -> emptyList()
             BBreak -> listOf(Item.PageBreak)
         }

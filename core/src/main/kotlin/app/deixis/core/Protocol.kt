@@ -45,6 +45,13 @@ data class Show(
 @Serializable @SerialName("timer")
 data class SetTimer(val timer: CountdownContent?) : Msg
 
+/**
+ * Указка на странице книги: точка в долях страницы (0…1). Страница заново не присылается и в журнал не пишется — экран
+ * дорисовывает точку на уже показанной странице. [on] = false — убрать. Если в зале не страница книги, команда ничего не делает.
+ */
+@Serializable @SerialName("bookPointer")
+data class BookPointer(val x: Float = 0f, val y: Float = 0f, val on: Boolean = true) : Msg
+
 /** Слой поверх показа целиком: что прислано, то и видно; пустой — слой убран. */
 @Serializable @SerialName("overlays")
 data class SetOverlays(val overlays: Overlays) : Msg

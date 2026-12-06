@@ -66,6 +66,8 @@ import kotlinx.coroutines.launch
 
 private enum class Tool { SHOW, MARK, POINT }
 
+private const val BASE_STEP = 5f
+
 /**
  * Чтение урока на телефоне: сплошной текст, как в учебнике. Каждый отрывок (блок) слева помечен полоской — это то, что
  * уйдёт на экран зала одним касанием; показанный подсвечен. Сверху — уменьшенный экран зала: на нём видно то же, что
@@ -75,21 +77,33 @@ private enum class Tool { SHOW, MARK, POINT }
 fun BookReaderScreen(c: Controller, ui: Ui) {
     val st by c.book.state.collectAsState()
     val marks by c.book.marks.collectAsState()
-    val pointer by c.book.pointer.collectAsState()
     val s = st
     if (s == null) { ui.reader = false; return }
     val p = P.current
     val scope = rememberCoroutineScope()
     var tool by remember { mutableStateOf(Tool.SHOW) }
     var role by remember { mutableStateOf("hlY") }
+    // Отрывок — блок текста; заголовок идёт вместе с блоком под ним (и на телефоне, и на экране зала), а не отдельной полоской.
     val fragments = remember(s.lesson, s.kinds) {
-        buildList {
+        buildList<Triple<String, List<BookBlock>, String>> {
             for (kind in listOf(BookKinds.FULL, BookKinds.LITE, BookKinds.DEEP, BookKinds.EASY, BookKinds.FIX)) {
                 if (kind !in s.kinds) continue
-                s.lesson.sections.forEachIndexed { si, sec -> if (sec.kind == kind) sec.blocks.forEachIndexed { bi, b -> add(Triple("$si:$bi", b, kind)) } }
+                s.lesson.sections.forEachIndexed { si, sec ->
+                    if (sec.kind != kind) return@forEachIndexed
+                    var head = ArrayList<BookBlock>()
+                    var headKey: String? = null
+                    sec.blocks.forEachIndexed { bi, b ->
+                        if (b is BHeading) { if (headKey == null) headKey = "$si:$bi"; head.add(b); return@forEachIndexed }
+                        val key = headKey ?: "$si:$bi"
+                        add(Triple(key, head + b, kind))
+                        head = ArrayList(); headKey = null
+                    }
+                    if (head.isNotEmpty()) add(Triple(headKey!!, head.toList(), kind))
+                }
             }
         }
     }
+    c.book.fragmentIndex = remember(fragments) { fragments.associate { it.first to it.second } }
     Column(Modifier.fillMaxSize().background(p.bg)) {
         Row(Modifier.fillMaxWidth().padding(start = T.gutter, end = T.gapS, top = T.gap, bottom = T.gapS), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -100,23 +114,13 @@ fun BookReaderScreen(c: Controller, ui: Ui) {
             IconBtn("close", L.bookEnd) { c.book.close(); ui.reader = false }
         }
         // Экран зала в уменьшении: то же, что видит зал; указка — касанием и движением по нему.
-        val page = s.page
-        Box(Modifier.fillMaxWidth().padding(horizontal = T.gutter), contentAlignment = Alignment.Center) {
-            if (page != null) BookCanvas(
-                c.book.decorated(s, page), s.ratio, s.dark,
-                Modifier.fillMaxWidth(T.readerPreview).aspectRatio(s.ratio).clip(RoundedCornerShape(T.rSlide))
-                    .then(if (tool == Tool.POINT) Modifier.pointerInput(s.ratio) {
-                        detectDragGestures(
-                            onDragStart = { o -> c.book.setPointer(o.x / size.width to o.y / size.height) },
-                            onDrag = { ch, _ -> ch.consume(); c.book.setPointer((ch.position.x / size.width).coerceIn(0f, 1f) to (ch.position.y / size.height).coerceIn(0f, 1f)) },
-                            onDragEnd = { c.book.setPointer(null) }, onDragCancel = { c.book.setPointer(null) },
-                        )
-                    } else Modifier),
-            )
-        }
+        ReaderPreview(c, s, tool == Tool.POINT)
         Row(Modifier.fillMaxWidth().padding(horizontal = T.gutter, vertical = T.gapS), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(T.gapS)) {
             Seg(listOf(L.bookToolShow, L.bookToolMark, L.bookToolPoint), tool.ordinal, Modifier.weight(1f)) { tool = Tool.entries[it]; if (tool != Tool.POINT) c.book.setPointer(null) }
             // Страницы, части урока, упражнения с ответами, тёмная страница и тренажёр для класса — в одном окне.
+            // Масштаб текста на экране зала.
+            Pill("A−") { scope.launch { c.book.setBase(s.base - BASE_STEP) } }
+            Pill("A+") { scope.launch { c.book.setBase(s.base + BASE_STEP) } }
             Pill(L.bookMore) { ui.push(L.bookMore) { LessonPlayer(c, ui) } }
         }
         if (tool == Tool.MARK) Row(Modifier.fillMaxWidth().padding(horizontal = T.gutter), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(T.gap)) {
@@ -129,17 +133,17 @@ fun BookReaderScreen(c: Controller, ui: Ui) {
         if (tool == Tool.SHOW) Note(L.bookTapHint, Modifier.padding(horizontal = T.gutter))
         if (tool == Tool.POINT) Note(L.bookPointHint, Modifier.padding(horizontal = T.gutter))
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = T.gutter, vertical = T.gap), verticalArrangement = Arrangement.spacedBy(T.gap)) {
-            itemsIndexed(fragments, key = { _, f -> f.first }) { _, (key, block, kind) ->
+            itemsIndexed(fragments, key = { _, f -> f.first }) { _, (key, blocks, kind) ->
                 val current = s.frag == key
                 val m = marks[key].orEmpty()
                 Row(
                     Modifier.fillMaxWidth().height(IntrinsicSize.Min).clip(RoundedCornerShape(T.rCard)).background(if (current) p.tint.copy(alpha = T.devFill) else Color.Transparent)
-                        .pointerInput(key, tool) { detectTapGestures { scope.launch { c.book.showFragment(key, block) } } },
+                        .pointerInput(key, tool) { detectTapGestures { scope.launch { c.book.showFragment(key, blocks) } } },
                 ) {
                     Box(Modifier.width(T.readerBar).fillMaxSize().background(if (current) p.tint else p.sep))
                     Column(Modifier.weight(1f).padding(start = T.gap, top = T.gapS, bottom = T.gapS, end = T.gapS)) {
                         if (kind != BookKinds.FULL) Txt(app.deixis.core.book.BookTexts.kind(s.book.language, kind), T.fTag, p.tintText, FontWeight.SemiBold)
-                        BlockView(c, s, block, key, m, tool == Tool.MARK, role, 0)
+                        blocks.forEach { block -> BlockView(c, s, block, key, m, tool == Tool.MARK, role, 0) }
                     }
                 }
             }
@@ -213,6 +217,7 @@ private fun MarkableText(src: String, key: String, marks: List<BookMark>, markin
             for (m in marks) { var from = 0; while (true) { val at = plain.indexOf(m.text, from); if (at < 0) break; addStyle(SpanStyle(background = markColor(m.role, false)), at, at + m.text.length); from = at + m.text.length } }
         }
     }
+    val scope = rememberCoroutineScope()
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     var drag by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     val shown = remember(text, drag) { drag?.let { (a, b) -> AnnotatedString.Builder(text).apply { addStyle(SpanStyle(background = markColor(role, true)), minOf(a, b), maxOf(a, b)) }.toAnnotatedString() } ?: text }
@@ -231,11 +236,35 @@ private fun MarkableText(src: String, key: String, marks: List<BookMark>, markin
                 detectDragGesturesAfterLongPress(
                     onDragStart = { pos -> start = layout?.getOffsetForPosition(pos) ?: 0; drag = start to start },
                     onDrag = { ch, _ -> ch.consume(); layout?.let { drag = start to it.getOffsetForPosition(ch.position) } },
-                    onDragEnd = { drag?.let { (a, b) -> val sel = plain.substring(minOf(a, b).coerceIn(0, plain.length), maxOf(a, b).coerceIn(0, plain.length)).trim(); if (sel.length > 1) c.book.addMark(key, sel, role) }; drag = null },
+                    onDragEnd = { drag?.let { (a, b) -> val sel = plain.substring(minOf(a, b).coerceIn(0, plain.length), maxOf(a, b).coerceIn(0, plain.length)).trim(); if (sel.length > 1) { c.book.addMark(key, sel, role); if (c.book.state.value?.frag != key) scope.launch { c.book.showKey(key) } } }; drag = null },
                     onDragCancel = { drag = null },
                 )
             } else Modifier),
         style = TextStyle(fontSize = size, color = if (tint) p.tintText else p.ink, fontWeight = weight),
         onTextLayout = { layout = it },
     )
+}
+
+
+/**
+ * Уменьшенный экран зала. Указка — касание и движение по нему. Положение указки читает только этот элемент: остальной экран
+ * при движении пальца не перерисовывается (раньше перерисовывался весь урок, и указка отставала).
+ */
+@Composable
+private fun ReaderPreview(c: Controller, s: BookSession.State, pointing: Boolean) {
+    val pointer by c.book.pointer.collectAsState()
+    val page = s.page
+    Box(Modifier.fillMaxWidth().padding(horizontal = T.gutter), contentAlignment = Alignment.Center) {
+        if (page != null) BookCanvas(
+            remember(s, page, pointer, c.book.marks.collectAsState().value) { c.book.decorated(s, page) }, s.ratio, s.dark,
+            Modifier.fillMaxWidth(T.readerPreview).aspectRatio(s.ratio).clip(RoundedCornerShape(T.rSlide))
+                .then(if (pointing) Modifier.pointerInput(s.ratio) {
+                    detectDragGestures(
+                        onDragStart = { o -> c.book.setPointer(o.x / size.width to o.y / size.height) },
+                        onDrag = { ch, _ -> ch.consume(); c.book.setPointer((ch.position.x / size.width).coerceIn(0f, 1f) to (ch.position.y / size.height).coerceIn(0f, 1f)) },
+                        onDragEnd = { c.book.setPointer(null) }, onDragCancel = { c.book.setPointer(null) },
+                    )
+                } else Modifier),
+        )
+    }
 }

@@ -83,12 +83,14 @@ class BookStore(private val dir: File) {
  * Урок книги на экране: страницы под экран главного устройства, шаги «дальше / назад», упражнения с ответами. Каждая
  * страница уходит в зал готовыми командами рисования ([BookContent]); сбой связи урок не прерывает — ведёт пульт.
  */
-class BookSession(private val show: (Content) -> Unit, private val ratio: () -> Float) {
+class BookSession(private val show: (Content) -> Unit, private val ratio: () -> Float, private val pointerTo: (Float, Float, Boolean) -> Unit = { _, _, _ -> }) {
     enum class Mode { THEORY, EXERCISES }
 
     data class State(
         val book: BookFile, val chapter: BookChapter, val lesson: BookLesson,
         val kinds: Set<String>, val mode: Mode, val pages: List<BookPage>, val index: Int, val answers: Boolean, val dark: Boolean, val ratio: Float,
+        /** Базовый кегль страниц зала (единицы страницы, высота 1000): масштаб текста на экране зала. */
+        val base: Float = BookProfile().base,
         /** Режим чтения: ключ показанного отрывка (блока урока) и его страницы для зала; null — идёт листание страниц. */
         val frag: String? = null, val fragPages: List<BookPage> = emptyList(), val fragIndex: Int = 0,
     ) {
@@ -101,8 +103,8 @@ class BookSession(private val show: (Content) -> Unit, private val ratio: () -> 
     private val _state = MutableStateFlow<State?>(null)
     val state: StateFlow<State?> get() = _state
 
-    private suspend fun paginate(book: BookFile, ch: BookChapter, l: BookLesson, kinds: Set<String>, mode: Mode, dark: Boolean, r: Float): List<BookPage> = withContext(Dispatchers.Default) {
-        val profile = BookProfile(r, dark = dark)
+    private suspend fun paginate(book: BookFile, ch: BookChapter, l: BookLesson, kinds: Set<String>, mode: Mode, dark: Boolean, r: Float, base: Float): List<BookPage> = withContext(Dispatchers.Default) {
+        val profile = BookProfile(r, base, dark)
         if (mode == Mode.EXERCISES) BookPaginator.exercises(book, ch, l.id, profile) else BookPaginator.lesson(book, ch, l, kinds, profile)
     }
 
@@ -111,8 +113,19 @@ class BookSession(private val show: (Content) -> Unit, private val ratio: () -> 
         val l = ch.lessons.firstOrNull { it.id == lessonId } ?: return
         val r = ratio()
         val kinds = setOf(BookKinds.FULL)
-        _state.value = State(book, ch, l, kinds, Mode.THEORY, paginate(book, ch, l, kinds, Mode.THEORY, dark, r), 0, false, dark, r)
+        _state.value = State(book, ch, l, kinds, Mode.THEORY, paginate(book, ch, l, kinds, Mode.THEORY, dark, r, BookProfile().base), 0, false, dark, r)
         publish()
+    }
+
+    /** Масштаб текста на экране зала: страницы делятся заново; показанный отрывок остаётся и пересчитывается. */
+    suspend fun setBase(base: Float) {
+        val s = _state.value ?: return
+        val b = base.coerceIn(BASE_MIN, BASE_MAX)
+        if (s.base == b) return
+        val key = s.frag
+        val blocks = fragBlocks
+        rebuild { it.copy(base = b) }
+        if (key != null && blocks.isNotEmpty()) showFragment(key, blocks, force = true)
     }
 
     suspend fun setKinds(kinds: Set<String>) = rebuild { it.copy(kinds = kinds.ifEmpty { setOf(BookKinds.FULL) }, mode = Mode.THEORY) }
@@ -123,7 +136,7 @@ class BookSession(private val show: (Content) -> Unit, private val ratio: () -> 
 
     private suspend fun rebuild(change: (State) -> State) {
         val s = change(_state.value ?: return)
-        val pages = paginate(s.book, s.chapter, s.lesson, s.kinds, s.mode, s.dark, s.ratio)
+        val pages = paginate(s.book, s.chapter, s.lesson, s.kinds, s.mode, s.dark, s.ratio, s.base)
         val keep = if (pages.size == _state.value?.pages?.size) s.index.coerceIn(0, pages.lastIndex.coerceAtLeast(0)) else 0
         _state.value = s.copy(pages = pages, index = keep, answers = false, frag = null, fragPages = emptyList(), fragIndex = 0)
         publish()
@@ -161,12 +174,20 @@ class BookSession(private val show: (Content) -> Unit, private val ratio: () -> 
      * Показать отрывок (блок урока) в зале. Повторное касание того же отрывка листает его страницы, если он не поместился
      * на одну (длинная таблица).
      */
-    suspend fun showFragment(key: String, block: BookBlock) {
+    /** Отрывки открытого урока по ключу: чтобы выделение само выводило свой отрывок в зал. */
+    @Volatile var fragmentIndex: Map<String, List<BookBlock>> = emptyMap()
+    suspend fun showKey(key: String) { fragmentIndex[key]?.let { showFragment(key, it) } }
+
+    /** Блоки показанного отрывка: заголовок идёт вместе с текстом под ним. */
+    private var fragBlocks: List<BookBlock> = emptyList()
+
+    suspend fun showFragment(key: String, blocks: List<BookBlock>, force: Boolean = false) {
         val s = _state.value ?: return
-        if (s.frag == key && s.fragPages.size > 1) { _state.value = s.copy(fragIndex = (s.fragIndex + 1) % s.fragPages.size); publish(); return }
-        val one = BookLesson(s.lesson.id, s.lesson.title, "", listOf(BookSection(BookKinds.FULL, "", listOf(block))))
-        val pages = withContext(Dispatchers.Default) { BookPaginator.lesson(s.book, s.chapter, one, setOf(BookKinds.FULL), BookProfile(s.ratio, dark = s.dark)) }
+        if (!force && s.frag == key && s.fragPages.size > 1) { _state.value = s.copy(fragIndex = (s.fragIndex + 1) % s.fragPages.size); publish(); return }
+        val one = BookLesson(s.lesson.id, s.lesson.title, "", listOf(BookSection(BookKinds.FULL, "", blocks)))
+        val pages = withContext(Dispatchers.Default) { BookPaginator.lesson(s.book, s.chapter, one, setOf(BookKinds.FULL), BookProfile(s.ratio, s.base, s.dark)) }
             .drop(1).ifEmpty { return }   // первая страница — титульная, нужна только сам отрывок
+        fragBlocks = blocks
         _state.value = (_state.value ?: return).copy(frag = key, fragPages = pages, fragIndex = 0)
         _pointer.value = null
         publish()
@@ -191,8 +212,10 @@ class BookSession(private val show: (Content) -> Unit, private val ratio: () -> 
     /** Указка: точка на странице в зале (доли страницы 0…1); null — убрать. Посылается не чаще 15 раз в секунду. */
     fun setPointer(p: Pair<Float, Float>?) {
         _pointer.value = p
+        // Страница в зале заново не отправляется: уходит только точка (лёгкая команда), не чаще ~30 раз в секунду, конец — всегда.
         val now = System.currentTimeMillis()
-        if (p == null || now - lastPointerPublish >= 65) { lastPointerPublish = now; publish() }
+        if (p == null) { lastPointerPublish = now; pointerTo(0f, 0f, false); return }
+        if (now - lastPointerPublish >= 33) { lastPointerPublish = now; pointerTo(p.first, p.second, true) }
     }
 
     fun close() { _state.value = null; _pointer.value = null }
@@ -201,17 +224,20 @@ class BookSession(private val show: (Content) -> Unit, private val ratio: () -> 
     fun publish() {
         val s = _state.value ?: return
         val p = s.page ?: return
-        show(BookContent(decorated(s, p), s.ratio, s.dark, p.title))
+        show(BookContent(decorated(s, p, withPointer = false), s.ratio, s.dark, p.title))
     }
 
     /** Страница с пометками ведущего: маркер и указка. Отрывки подсвечиваются на странице, где идёт показ отрывка. */
-    fun decorated(s: State, p: BookPage): List<BookOp> {
+    fun decorated(s: State, p: BookPage, withPointer: Boolean = true): List<BookOp> {
         val base = if (s.answers && p.answerOps.isNotEmpty()) p.answerOps else p.ops
         val marks = (if (s.frag != null) _marks.value[s.frag].orEmpty() else _marks.value.values.flatten())
-        return BookAnnotate.decorate(base, marks, _pointer.value, s.ratio)
+        return BookAnnotate.decorate(base, marks, if (withPointer) _pointer.value else null, s.ratio)
     }
 
     companion object {
+        const val BASE_MIN = 24f
+        const val BASE_MAX = 72f
+
         /** Набор вопросов книги как файл урока-викторины: открывается живой игрой и самостоятельным прохождением. */
         fun quizFile(book: BookFile, q: BookQuiz): QuizFile =
             QuizFile(title = q.title, language = book.language, settings = QuizSettings(defaultTimeLimitSec = 30, shuffleOptions = true), questions = q.questions)
