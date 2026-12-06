@@ -98,6 +98,7 @@ class ReceiverRuntime(
         // AirPlay — в сборках с GitHub и F-Droid; в сборке для Google Play его нет (DECISIONS.md, NOTICE).
         if (BuildConfig.AIRPLAY && !loopbackOnly) core.airPlay = app.deixis.core.airplay.AirPlayHost(core, dataDir) { advertised }
         core.pairingUri = ::pairingUri
+        if (!loopbackOnly) AndroidAudioOut(appContext, File(dataDir, "audio-out.txt")).also { core.audioOut = it; ScreenSoundRoute.current = it }
         core.pairingAppUri = ::pairingAppUri
         // Журнал экрана — в файл; диагностика экрана — общие проверки и Android (Wi-Fi, проигрыватель, экран).
         app.deixis.diag.Log.toFile(dataDir)

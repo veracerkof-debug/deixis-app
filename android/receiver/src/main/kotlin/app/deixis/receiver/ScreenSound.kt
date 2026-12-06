@@ -38,6 +38,9 @@ suspend fun playScreenSound(chunks: Flow<AudioChunk>) = withContext(Dispatchers.
     }
 }
 
+/** Выбранный выход текущего экрана; задаётся при создании приёмника. */
+object ScreenSoundRoute { @Volatile var current: AndroidAudioOut? = null }
+
 private fun openTrack(): AudioTrack {
     val min = AudioTrack.getMinBufferSize(AudioFormat.RATE, AFormat.CHANNEL_OUT_STEREO, AFormat.ENCODING_PCM_16BIT)
     return AudioTrack.Builder()
@@ -47,4 +50,5 @@ private fun openTrack(): AudioTrack {
         .setTransferMode(AudioTrack.MODE_STREAM)
         .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
         .build()
+        .also { t -> ScreenSoundRoute.current?.preferred()?.let { runCatching { t.preferredDevice = it } } }
 }

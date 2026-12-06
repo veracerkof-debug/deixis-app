@@ -38,7 +38,7 @@ class DesktopPlatform(
     override val filesDir: File = File(dataDir, "pult").apply { mkdirs() }
     override val audioOut: AudioOutControl = object : AudioOutControl {
         init { app.deixis.desktop.AudioOutputs.file = File(dataDir, "audio-out.txt") }
-        override fun devices() = app.deixis.desktop.AudioOutputs.names(javax.sound.sampled.AudioFormat(app.deixis.core.AudioFormat.RATE.toFloat(), 16, app.deixis.core.AudioFormat.CHANNELS, true, false))
+        override fun devices() = app.deixis.desktop.AudioOutputs.names()
         override fun selected() = app.deixis.desktop.AudioOutputs.preferred()
         override fun select(name: String?) = app.deixis.desktop.AudioOutputs.set(name)
     }

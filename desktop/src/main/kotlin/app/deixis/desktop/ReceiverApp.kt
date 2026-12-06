@@ -171,6 +171,12 @@ class ReceiverApp(private val opts: ReceiverOptions) : OutputHost {
         core.airPlay = airPlay
         core.capture = DesktopCapture()
         if (dev) core.power = DesktopPower()
+        AudioOutputs.file = File(opts.dataDir, "audio-out.txt")
+        core.audioOut = object : app.deixis.core.AudioOutHost {
+            override fun devices() = AudioOutputs.names()
+            override fun selected() = AudioOutputs.preferred()
+            override fun select(name: String?) = AudioOutputs.set(name)
+        }
         // Телефон берёт библиотеку и сетлисты этого компьютера: живая — из пульта, иначе файл на диске.
         core.library = {
             pultController?.libraryText()

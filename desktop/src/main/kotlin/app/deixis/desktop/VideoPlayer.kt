@@ -119,6 +119,13 @@ class VideoPlayer(private val onError: (String) -> Unit, private val onFinished:
         userPaused = false
         startedAt = System.currentTimeMillis()
         mp.controls().repeat = loop
+        if (audio) AudioOutputs.preferred()?.let { want ->
+            // Имена устройств у VLC и у Java похожи, но не всегда совпадают: берётся ближайшее по вхождению, иначе — выход по умолчанию.
+            runCatching {
+                mp.audio().outputDevices().firstOrNull { it.longName.equals(want, true) || it.longName.contains(want, true) || want.contains(it.longName, true) }
+                    ?.let { mp.audio().setOutputDevice(null, it.deviceId) }
+            }
+        }
         val options = listOfNotNull(
             if (startMs > 0) ":start-time=${startMs / 1000.0}" else null,
             if (audio) null else ":no-audio",

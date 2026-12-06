@@ -128,6 +128,7 @@ fun ScreenUpdateSheet(c: Controller, t: Target) {
     ScreenPower(c, t)
     ScreenAccess(c, t)
     ScreenStorage(c, t)
+    ScreenAudioOut(c, t)
     ScreenLibrary(c, t)
     ScreenInputs(c, t)
     DevToolsEntry(c, t)

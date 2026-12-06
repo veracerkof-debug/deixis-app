@@ -15,7 +15,7 @@ object AudioOutputs {
     @Volatile var file: File? = null
 
     /** Имена устройств, на которые умеет играть стерео 16 бит. */
-    fun names(fmt: JAudioFormat): List<String> = runCatching {
+    fun names(): List<String> = runCatching {
         AudioSystem.getMixerInfo().filter { info ->
             runCatching { AudioSystem.getMixer(info).isLineSupported(Line.Info(SourceDataLine::class.java)) }.getOrDefault(false)
         }.map { it.name }.distinct()

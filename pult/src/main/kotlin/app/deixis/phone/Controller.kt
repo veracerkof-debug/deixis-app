@@ -748,6 +748,10 @@ class Controller(val platform: Platform) {
     suspend fun screenStorage(t: Target, op: suspend (SenderClient) -> app.deixis.core.StorageInfo?): app.deixis.core.StorageInfo? =
         outs.value.firstOrNull { it.target.id == t.id }?.client?.let { withContext(Dispatchers.IO) { runCatching { op(it) }.getOrNull() } }
 
+    /** Звуковой выход экрана: без [name] — прочитать, с ним — выбрать (пусто — по умолчанию). null — экран не умеет или нет связи. */
+    suspend fun screenAudioOut(t: Target, name: String? = null): app.deixis.core.AudioOutState? =
+        outs.value.firstOrNull { it.target.id == t.id }?.client?.let { withContext(Dispatchers.IO) { runCatching { it.audioOut(name) }.getOrNull() } }
+
     /** Светильник экрана (только Deixis Dev): без [put] — прочитать, с ним — записать. null — экран не светильник (не Dev, старая версия) или нет связи. */
     suspend fun screenLight(t: Target, put: app.deixis.core.light.LightPut? = null): app.deixis.core.light.LightInfo? =
         outs.value.firstOrNull { it.target.id == t.id }?.client?.let { withContext(Dispatchers.IO) { runCatching { it.light(put) }.getOrNull() } }

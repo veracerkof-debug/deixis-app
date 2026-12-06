@@ -7,6 +7,7 @@ import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.plugins.websocket.webSocket
 import io.ktor.client.request.get
+import io.ktor.client.request.parameter
 import io.ktor.client.request.delete
 import io.ktor.client.request.header
 import io.ktor.client.request.post
@@ -501,6 +502,15 @@ class SenderClient(
     suspend fun setStorageLimit(bytes: Long): StorageInfo? = storageCall { http.put("${base()}/api/storage?limit=$bytes") { header("Authorization", "Bearer $it") } }
     suspend fun clearStorage(): StorageInfo? = storageCall { http.post("${base()}/api/storage/clear") { header("Authorization", "Bearer $it") } }
     suspend fun deleteStored(sha: String): StorageInfo? = storageCall { http.delete("${base()}/api/storage?sha=$sha") { header("Authorization", "Bearer $it") } }
+
+    /** Звуковой выход экрана; [name] — выбрать (пустая строка — по умолчанию). null — экран не умеет, нет прав или связи. */
+    suspend fun audioOut(name: String? = null): AudioOutState? = runCatching {
+        val t = token ?: return null
+        val r = if (name == null) http.get("${base()}/api/audio-out") { header("Authorization", "Bearer $t") }
+        else http.put("${base()}/api/audio-out") { header("Authorization", "Bearer $t"); parameter("name", name) }
+        if (r.status != HttpStatusCode.OK) return null
+        DeixisJson.decodeFromString(AudioOutState.serializer(), r.bodyAsText())
+    }.getOrNull()
 
     private suspend fun storageCall(call: suspend (String) -> io.ktor.client.statement.HttpResponse): StorageInfo? = runCatching {
         val t = token ?: return null
