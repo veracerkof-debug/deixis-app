@@ -58,6 +58,12 @@ class DesktopUpdates(
 
     override val state: StateFlow<app.deixis.core.UpdateState> get() = updater.state
     override fun check() = updater.check()
+
+    override fun installPackage(file: File, version: String): Boolean {
+        if (app.showing()) return false
+        relaunch = true
+        return updater.installPackage(file, version)
+    }
     override fun setSettings(s: app.deixis.core.UpdateSettings) = updater.setSettings(s)
 
     /** С пульта: только когда ничего не показывается — окно установщика появится на экране. */

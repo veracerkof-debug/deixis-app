@@ -192,6 +192,8 @@ interface UpdateHost {
     fun check()
     fun install()
     fun setSettings(s: UpdateSettings)
+    /** Установить готовый файл, присланный Deixis Dev по сети (без интернета). false — нельзя сейчас (идёт показ, нет поддержки). */
+    fun installPackage(file: File, version: String): Boolean = false
 }
 
 internal fun Route.updateRoutes(core: ReceiverCore, authorized: ApplicationCall.() -> Boolean) {
@@ -215,6 +217,35 @@ internal fun Route.updateRoutes(core: ReceiverCore, authorized: ApplicationCall.
             "install" -> host.install()
         }
         call.reply(host)
+    }
+}
+
+/** Расширение установочного файла для платформы приёмника (`ReceiverInfo.platform`); null — платформа не обновляется так. */
+fun packageExtension(platform: String): String? = when {
+    platform.startsWith("android") -> ".apk"
+    platform.contains("win", ignoreCase = true) -> ".msi"
+    platform.contains("mac", ignoreCase = true) || platform.contains("darwin", ignoreCase = true) -> ".dmg"
+    platform.contains("linux", ignoreCase = true) -> ".deb"
+    else -> null
+}
+
+/**
+ * Обновление без интернета (только Deixis Dev, ключ экосистемы): файл установщика сначала уходит на экран обычной передачей
+ * (`PUT /files/<sha>`, с докачкой и проверкой SHA-256), затем `POST /api/update/package?sha=&name=&version=` просит его поставить.
+ * Имя должно совпадать с платформой экрана; идёт показ — 409, программа не закрывается посреди показа.
+ */
+internal fun Route.updatePackageRoutes(core: ReceiverCore, dev: ApplicationCall.() -> Boolean) {
+    post("/api/update/package") {
+        if (!call.dev()) return@post call.respondText("", status = HttpStatusCode.Unauthorized)
+        val host = core.updates ?: return@post call.respondText("", status = HttpStatusCode.NotImplemented)
+        val q = call.request.queryParameters
+        val name = q["name"].orEmpty()
+        val version = q["version"].orEmpty().takeIf { parseVersion(it) != null } ?: return@post call.respondText("version", status = HttpStatusCode.BadRequest)
+        val ext = packageExtension(core.info.platform)
+        if (ext == null || !name.endsWith(ext, ignoreCase = true)) return@post call.respondText("platform", status = HttpStatusCode.BadRequest)
+        val file = core.files.file(q["sha"].orEmpty()) ?: return@post call.respondText("file", status = HttpStatusCode.NotFound)
+        if (!host.installPackage(file, version)) return@post call.respondText("busy", status = HttpStatusCode.Conflict)
+        call.respondText("", status = HttpStatusCode.Accepted)
     }
 }
 
@@ -400,6 +431,23 @@ class Updater(
                 }
             }
         }
+    }
+
+    /** Файл, присланный Deixis Dev: копируется в папку обновлений (там его видит установщик системы) и ставится. */
+    override fun installPackage(file: File, version: String): Boolean {
+        val copy = File(dir, "update-push." + file.name.substringAfterLast('.', "bin"))
+        scope.launch {
+            lock.withLock {
+                _state.value = _state.value.copy(phase = "installing", available = version, error = null)
+                try {
+                    withContext(Dispatchers.IO) { file.copyTo(copy, overwrite = true) }
+                    installer(copy, Release(version, "v$version", false, "", emptyList()))
+                } catch (e: Throwable) {
+                    _state.value = _state.value.copy(phase = "error", error = e.message ?: "Обновление не установилось")
+                }
+            }
+        }
+        return true
     }
 
     /** Установщик вернул управление, а приложение продолжает работать (оператор отменил установку). */

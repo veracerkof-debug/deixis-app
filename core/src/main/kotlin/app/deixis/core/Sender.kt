@@ -38,6 +38,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
 import java.io.IOException
 import java.io.InputStream
 
@@ -555,6 +556,33 @@ class SenderClient(
         if (r.status != HttpStatusCode.OK) return null
         DeixisJson.decodeFromString(DevInfo.serializer(), r.bodyAsText())
     }.getOrNull()
+
+    /**
+     * Deixis Dev: поставить на экране установщик из [file] без интернета (обычная передача файла, потом команда).
+     * Возвращает null при успехе, иначе причину для оператора.
+     */
+    suspend fun pushUpdate(file: File, version: String, onProgress: (sent: Long, total: Long) -> Unit = { _, _ -> }): String? {
+        val t = token ?: return "Нет сопряжения"
+        val sha = withContext(Dispatchers.IO) { sha256Of(file) }
+        val source = object : UploadSource {
+            override val name = file.name
+            override val size = file.length()
+            override val mime = "application/octet-stream"
+            override fun open() = file.inputStream()
+        }
+        try { upload(source, sha, onProgress = onProgress) } catch (e: Exception) { return e.message ?: "Файл не передался" }
+        val r = runCatching {
+            http.post("${base()}/api/update/package?sha=$sha&version=$version&name=${java.net.URLEncoder.encode(file.name, "UTF-8")}") { header("Authorization", "Bearer $t") }
+        }.getOrNull() ?: return "Нет связи с экраном"
+        return when (r.status) {
+            HttpStatusCode.Accepted -> null
+            HttpStatusCode.Conflict -> "На экране идёт показ: уберите его и повторите"
+            HttpStatusCode.BadRequest -> "Файл не подходит этому устройству"
+            HttpStatusCode.Unauthorized -> "Нет прав: нужен Deixis Dev с ключом «Моих устройств»"
+            HttpStatusCode.NotImplemented -> "Это устройство не принимает обновления по сети"
+            else -> "Экран ответил ${r.status.value}"
+        }
+    }
 
     /** Deixis Dev ставит код лицензии на экран (продление). true — экран принял. */
     suspend fun licenseInstall(token: String): Boolean = runCatching {

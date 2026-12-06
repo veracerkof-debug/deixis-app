@@ -192,6 +192,8 @@ class ScreenUpdateHost(
 
     private fun showing(): Boolean = core.state.value.content != null
 
+    override fun installPackage(file: java.io.File, version: String): Boolean = if (showing()) false else updater.installPackage(file, version)
+
     override fun install() {
         if (showing()) { updater.installCancelled("Сначала уберите показ с экрана: установка откроет окно системы поверх зала"); return }
         updater.install()

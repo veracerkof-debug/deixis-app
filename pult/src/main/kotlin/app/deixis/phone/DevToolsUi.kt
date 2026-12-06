@@ -99,6 +99,11 @@ fun DevToolsSheet(c: Controller, t: Target) {
         Cell(L.devNetwork, s.network.joinToString("\n").ifEmpty { L.devNone }, chevron = null)
     }
 
+    // i18n:off
+    GHead("Обновление")
+    Group { Cell("Обновить устройство без интернета", "Установщик с этого устройства — на «${i.device}»", kind = "info", onClick = { ui.push("Обновление без интернета") { UpdatePushSheet(c, t, i) } }) }
+    // i18n:on
+
     GHead(L.devNow)
     Group {
         Cell(L.devShowing, i.showing, chevron = null)

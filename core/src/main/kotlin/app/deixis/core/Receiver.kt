@@ -530,6 +530,7 @@ class ReceiverServer(
                 powerRoutes(core) { dev() }
                 lightRoutes(core) { dev() }
                 licenseRoutes { dev() }
+                updatePackageRoutes(core) { dev() }
             }
         }
         s.start(wait = false)
