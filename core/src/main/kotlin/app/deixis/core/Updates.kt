@@ -118,7 +118,8 @@ fun latestFor(releases: List<Release>, channel: UpdateChannel): Release? =
  * (как его называет система), иначе общая `all`. Имена — из release.yml.
  */
 fun pickAsset(release: Release, target: UpdateTarget, abis: List<String> = emptyList(), edition: String = ""): ReleaseAsset? {
-    val v = Regex.escape(release.version)
+    // У выпусков версий (Dev, Education…) метка «v0.10.53-dev», а в именах файлов — «0.10.53»: суффикс отбрасывается.
+    val v = Regex.escape(release.version.substringBefore('-'))
     fun apk(prefix: String): ReleaseAsset? {
         val re = Regex("^${Regex.escape(prefix)}-$v-(.+)\\.apk$")
         val byAbi = release.assets.mapNotNull { a -> re.find(a.name)?.let { it.groupValues[1] to a } }.toMap()
