@@ -253,6 +253,8 @@ internal fun Route.updatePackageRoutes(core: ReceiverCore, dev: ApplicationCall.
 /** Сеть для обновлений: список выпусков и загрузка файла. В проверках подменяется. */
 interface ReleaseSource {
     suspend fun releases(): List<Release>
+    /** Список выпусков для версии программы ([edition]: "", "dev", "edu"…); источник без особого пути отдаёт общий список. */
+    suspend fun releases(edition: String): List<Release> = releases()
     suspend fun text(url: String): String
     suspend fun download(url: String, dest: File, onProgress: (Long) -> Unit)
 }
@@ -284,9 +286,11 @@ class GitHubReleases(private val repo: String = REPO) : ReleaseSource {
         } finally { c.disconnect() }
     }
 
-    override suspend fun releases(): List<Release> = releasesWithFallback(
+    override suspend fun releases(): List<Release> = releases("")
+
+    override suspend fun releases(edition: String): List<Release> = releasesWithFallback(
         { apiReleases() },
-        { parseReleases(text("https://github.com/$repo/releases/latest/download/$RELEASE_FILE")) },
+        { fallbackReleases(repo, edition) { url -> text(url) } },
     )
 
     override suspend fun text(url: String): String = withContext(Dispatchers.IO) {
@@ -341,6 +345,24 @@ class GitHubReleases(private val repo: String = REPO) : ReleaseSource {
  * Список выпусков: сначала [primary] (API GitHub со всеми выпусками, и пробными), при ошибке — [fallback]
  * (последний стабильный выпуск). Не вышло и так — видна ошибка основного пути: она понятнее.
  */
+/**
+ * Запасной путь без API (лимит 60 запросов в час на адрес): `release.json` выпуска. «Последний» выпуск GitHub — всегда
+ * обычная версия, а у Dev, Education, Teacher и Student метка со своим суффиксом, поэтому для них берётся версия обычного
+ * выпуска и пробуется метка «v<версия>-<суффикс>», при отсутствии — на несколько выпусков назад. Не нашли — ошибка:
+ * тихое «установлена последняя версия» вводило в заблуждение.
+ */
+suspend fun fallbackReleases(repo: String, edition: String, fetch: suspend (String) -> String): List<Release> {
+    val latest = parseReleases(fetch("https://github.com/$repo/releases/latest/download/${GitHubReleases.RELEASE_FILE}"))
+    if (edition.isEmpty()) return latest
+    val v = parseVersion(latest.firstOrNull()?.version ?: throw java.io.IOException("GitHub: нет выпусков"))!!
+    val (major, minor, patch) = Triple(v.getOrElse(0) { 0 }, v.getOrElse(1) { 0 }, v.getOrElse(2) { 0 })
+    for (p in patch downTo (patch - 12).coerceAtLeast(0)) {
+        val ok = runCatching { parseReleases(fetch("https://github.com/$repo/releases/download/v$major.$minor.$p-$edition/${GitHubReleases.RELEASE_FILE}")) }.getOrNull()
+        if (!ok.isNullOrEmpty()) return ok
+    }
+    throw java.io.IOException("GitHub временно ограничил проверки, попробуйте позже")
+}
+
 suspend fun releasesWithFallback(primary: suspend () -> List<Release>, fallback: suspend () -> List<Release>): List<Release> =
     try {
         primary()
@@ -465,7 +487,7 @@ class Updater(
     private suspend fun checkLocked() {
         _state.value = _state.value.copy(phase = "checking", error = null)
         try {
-            val all = source.releases()
+            val all = source.releases(edition)
             // Версия одна для всех: пробные сборки не предлагаются (прежняя настройка «Пробные» не действует).
             val latest = latestFor(all.filter { editionOfTag(it.tag) == edition }, if (edition.isEmpty()) UpdateChannel.STABLE else UpdateChannel.TEST)
             val now = System.currentTimeMillis()
