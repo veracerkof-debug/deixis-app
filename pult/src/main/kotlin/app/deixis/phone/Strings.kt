@@ -858,6 +858,8 @@ object L {
     val booksTitle: String get() = t("Книги", "Kitoblar", "Books")
     val myLessons: String get() = t("Мои уроки (викторины)", "Mening darslarim (viktorinalar)", "My lessons (quizzes)")
     fun bookCounts(ch: Int, l: Int): String = t("глав: $ch, уроков: $l", "boblar: $ch, darslar: $l", "chapters: $ch, lessons: $l")
+    fun exercisesShort(n: Int): String = t("упражнений: $n", "mashqlar: $n", "exercises: $n")
+    val bookSearchHint: String get() = t("Найти урок или главу", "Dars yoki bobni topish", "Find a lesson or chapter")
     fun lessonsN(n: Int): String = t("уроков: $n", "darslar: $n", "lessons: $n")
     fun exercisesN(n: Int): String = t("Упражнений в главе: $n — они открываются в уроке, вкладка «Упражнения».", "Bobdagi mashqlar: $n — darsda «Mashqlar» bo‘limida ochiladi.", "Exercises in the chapter: $n — open them in a lesson, the Exercises tab.")
     val bookSample: String get() = t("Пример: урок «Н и НН»", "Namuna: «N va NN» darsi", "Sample: the “N and NN” lesson")

@@ -1,9 +1,12 @@
 package app.deixis.phone
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,7 +41,8 @@ fun BooksSection(c: Controller, ui: Ui) {
     val scope = rememberCoroutineScope()
     var problems by remember { mutableStateOf<List<app.deixis.core.quiz.QuizIssue>>(emptyList()) }
     GHead(L.booksTitle)
-    if (list.isNotEmpty()) Group {
+    TextbookSyncCard(c)
+    if (list.isNotEmpty()) Group(Modifier.padding(top = T.gapS)) {
         list.forEachIndexed { i, m ->
             if (i > 0) Sep(T.gutter)
             Cell(m.title, listOf(m.subtitle.takeIf { it.isNotBlank() }, L.bookCounts(m.chapters, m.lessons)).filterNotNull().joinToString(" · "), kind = "lib", onClick = { ui.sheet(m.title) { BookSheet(c, ui, m.id) } })
@@ -66,29 +70,59 @@ fun BooksSection(c: Controller, ui: Ui) {
     }
 }
 
-/** Оглавление книги: главы и уроки на одной странице; касание урока открывает его для чтения. */
+/**
+ * Оглавление книги в виде учебника: бумажный фон и бронзовый акцент, как на сайте; разделы и главы с надписью над названием,
+ * уроки по номерам с сутью одной фразой, поиск по названиям, главы сворачиваются. Обновление учебника — кнопка наверху.
+ */
 @Composable
 fun BookSheet(c: Controller, ui: Ui, id: String) {
     val book = remember(id) { c.books.read(id) }
     if (book == null) { Note(L.lessonBad); return }
     val scope = rememberCoroutineScope()
-    val dark = c.settings.collectAsState().value.bookDark
-    if (book.credits.isNotBlank()) Note(BookText.plain(book.credits), Modifier.padding(bottom = T.gap))
-    val parts = book.parts.ifEmpty { listOf(app.deixis.core.book.BookPart("all", "", book.chapters.map { it.id })) }
-    parts.forEach { part ->
-        if (part.title.isNotBlank()) GHead(part.title)
-        part.chapters.mapNotNull { cid -> book.chapters.firstOrNull { it.id == cid } }.forEach { ch ->
-            Txt(BookText.plain(ch.title), T.fSheet, weight = androidx.compose.ui.text.font.FontWeight.Bold, modifier = Modifier.padding(top = T.gap, bottom = T.gapXs))
-            BookText.plain(ch.subtitle).takeIf { it.isNotBlank() }?.let { Txt(it, T.fLabel, P.current.l2, modifier = Modifier.padding(bottom = T.gapS)) }
-            Group {
-                ch.lessons.forEachIndexed { i, l ->
-                    if (i > 0) Sep(T.gutter)
-                    Cell("${i + 1}. ${BookText.plain(l.title)}", BookText.plain(l.summary).takeIf { it.isNotBlank() }?.take(110), kind = "pres", onClick = {
-                        scope.launch { c.book.open(book, ch.id, l.id, dark); ui.closeAll(); ui.reader = true }
-                    })
+    val settings = c.settings.collectAsState().value
+    val dark = settings.bookDark
+    val paper = remember(dark) { paletteOf(if (dark) "dark" else "paper") }
+    androidx.compose.runtime.CompositionLocalProvider(P provides paper) {
+        var query by remember { mutableStateOf("") }
+        val open = remember { mutableStateOf(setOf<String>()) }
+        val q = query.trim().lowercase()
+        androidx.compose.foundation.layout.Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(T.rCard)).background(paper.bg).padding(vertical = T.gap)) {
+            Txt(BookText.plain(book.title), T.fSheet, paper.ink, androidx.compose.ui.text.font.FontWeight.Bold, Modifier.padding(horizontal = T.gutter))
+            BookText.plain(book.subtitle).takeIf { it.isNotBlank() }?.let { Txt(it, T.fLabel, paper.l2, modifier = Modifier.padding(horizontal = T.gutter, vertical = T.gapXs)) }
+            Txt(L.bookCounts(book.chapters.size, book.chapters.sumOf { it.lessons.size }), T.fLabel, paper.tintText, androidx.compose.ui.text.font.FontWeight.SemiBold, Modifier.padding(horizontal = T.gutter, vertical = T.gapXs))
+            Spacer(Modifier.height(T.gap))
+            androidx.compose.foundation.layout.Column(Modifier.padding(horizontal = T.gutter)) {
+                TextbookSyncCard(c)
+                Field(query, L.bookSearchHint) { query = it }
+            }
+            Spacer(Modifier.height(T.gap))
+            val parts = book.parts.ifEmpty { listOf(app.deixis.core.book.BookPart("all", "", book.chapters.map { it.id })) }
+            parts.forEach { part ->
+                if (part.title.isNotBlank()) GHead(BookText.plain(part.title))
+                part.chapters.mapNotNull { cid -> book.chapters.firstOrNull { it.id == cid } }.forEach { ch ->
+                    val chapterHit = q.isNotEmpty() && BookText.plain(ch.title).lowercase().contains(q)
+                    val lessons = ch.lessons.withIndex().filter { q.isEmpty() || chapterHit || BookText.plain(it.value.title).lowercase().contains(q) }
+                    if (q.isNotEmpty() && lessons.isEmpty()) return@forEach
+                    val expanded = q.isNotEmpty() || ch.id in open.value
+                    androidx.compose.foundation.layout.Column(Modifier.padding(horizontal = T.gutter).padding(bottom = T.gapS)) {
+                        Group(Modifier.padding(bottom = 0.dp)) {
+                            androidx.compose.foundation.layout.Column(Modifier.clickable { open.value = if (ch.id in open.value) open.value - ch.id else open.value + ch.id }.padding(T.gap)) {
+                                BookText.plain(ch.kicker).takeIf { it.isNotBlank() }?.let { Txt(it.uppercase(), T.fTag, paper.tintText, androidx.compose.ui.text.font.FontWeight.SemiBold) }
+                                Txt(BookText.plain(ch.title), T.fSheet, paper.ink, androidx.compose.ui.text.font.FontWeight.Bold)
+                                BookText.plain(ch.subtitle).takeIf { it.isNotBlank() }?.let { Txt(it, T.fLabel, paper.l2, modifier = Modifier.padding(top = T.gapXs)) }
+                                Txt(L.lessonsN(ch.lessons.size) + (if (ch.exercises.isNotEmpty()) " · " + L.exercisesShort(ch.exercises.size) else ""), T.fTag, paper.l2, modifier = Modifier.padding(top = T.gapXs))
+                            }
+                            if (expanded) lessons.forEach { (i, l) ->
+                                Sep(T.gutter)
+                                Cell("${i + 1}. ${BookText.plain(l.title)}", BookText.plain(l.summary).takeIf { it.isNotBlank() }?.take(140), kind = "pres", onClick = {
+                                    scope.launch { c.book.open(book, ch.id, l.id, dark); ui.closeAll(); ui.reader = true }
+                                })
+                            }
+                        }
+                    }
                 }
             }
-            if (ch.exercises.isNotEmpty()) Note(L.exercisesN(ch.exercises.size), Modifier.padding(top = T.gapXs))
+            if (book.credits.isNotBlank()) Note(BookText.plain(book.credits), Modifier.padding(horizontal = T.gutter))
         }
     }
     Group(Modifier.padding(top = T.gap)) { Cell(L.bookDelete, null, "trash", onClick = { c.books.delete(id); ui.closeAll() }) }

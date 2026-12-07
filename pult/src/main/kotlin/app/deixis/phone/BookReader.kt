@@ -75,6 +75,13 @@ private const val BASE_STEP = 5f
  */
 @Composable
 fun BookReaderScreen(c: Controller, ui: Ui) {
+    // Учебник читается на «бумаге» с бронзовым акцентом, как на сайте учебника; тёмная страница — тёмная тема.
+    val dark = c.settings.collectAsState().value.bookDark
+    androidx.compose.runtime.CompositionLocalProvider(P provides remember(dark) { paletteOf(if (dark) "dark" else "paper") }) { BookReaderBody(c, ui) }
+}
+
+@Composable
+private fun BookReaderBody(c: Controller, ui: Ui) {
     val st by c.book.state.collectAsState()
     val marks by c.book.marks.collectAsState()
     val s = st
@@ -107,6 +114,7 @@ fun BookReaderScreen(c: Controller, ui: Ui) {
     Column(Modifier.fillMaxSize().background(p.bg)) {
         Row(Modifier.fillMaxWidth().padding(start = T.gutter, end = T.gapS, top = T.gap, bottom = T.gapS), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
+                BookText.plain(s.chapter.kicker).takeIf { it.isNotBlank() }?.let { Txt(it.uppercase(), T.fTag, p.tintText, FontWeight.SemiBold, lines = 1) }
                 Txt(BookText.plain(s.lesson.title), T.fSheet, weight = FontWeight.Bold, lines = 1)
                 Txt(BookText.plain(s.chapter.title), T.fLabel, p.l2, lines = 1)
             }
