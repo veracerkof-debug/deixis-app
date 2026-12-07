@@ -1,6 +1,13 @@
 package app.deixis.core
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import java.net.Inet4Address
@@ -38,19 +45,43 @@ object Discovery {
         }
     }
 
-    /** Поток найденных приёмников; при каждом изменении приходит полный список. */
+    /**
+     * Поток найденных приёмников; при каждом изменении приходит полный список. Два пути одновременно: mDNS (объявления)
+     * и быстрый опрос своей подсети по порту по умолчанию ([scanSubnet]). Опрос находит экран за 1–2 секунды и там, где mDNS
+     * режут (брандмауэр, роутер, прошивка проектора) или JmDNS долго стартует (Windows с множеством адаптеров).
+     */
     fun browse(address: InetAddress? = localAddress()): Flow<List<FoundReceiver>> = callbackFlow {
-        val jmdns = JmDNS.create(address)
-        val found = LinkedHashMap<String, FoundReceiver>()
+        val byName = LinkedHashMap<String, FoundReceiver>()
+        val byScan = LinkedHashMap<String, FoundReceiver>()
+        fun publish() {
+            val all = LinkedHashMap<String, FoundReceiver>()
+            byScan.values.forEach { all[it.id] = it }
+            byName.values.forEach { all[it.id] = it }
+            trySend(all.values.toList())
+        }
+        val scanJob = launch(kotlinx.coroutines.Dispatchers.IO) {
+            val me = address as? Inet4Address
+            while (isActive) {
+                if (me != null) {
+                    val hits = runCatching { scanSubnet(me) }.getOrDefault(emptyList())
+                    synchronized(byName) {
+                        val next = hits.associateBy { it.id }
+                        if (next != byScan) { byScan.clear(); byScan.putAll(next); publish() }
+                    }
+                }
+                delay(SCAN_EVERY_MS)
+            }
+        }
+        var jmdns: JmDNS? = null
         val listener = object : ServiceListener {
             override fun serviceAdded(event: ServiceEvent) {
-                jmdns.requestServiceInfo(event.type, event.name, 1_000)
+                jmdns?.requestServiceInfo(event.type, event.name, 1_000)
             }
 
             override fun serviceRemoved(event: ServiceEvent) {
-                synchronized(found) {
-                    found.remove(event.name)
-                    trySend(found.values.toList())
+                synchronized(byName) {
+                    byName.remove(event.name)
+                    publish()
                 }
             }
 
@@ -64,17 +95,61 @@ object Discovery {
                     port = info.port,
                     platform = info.getPropertyString("platform").orEmpty(),
                 )
-                synchronized(found) {
-                    found[event.name] = receiver
-                    trySend(found.values.toList())
+                synchronized(byName) {
+                    byName[event.name] = receiver
+                    publish()
                 }
             }
         }
-        jmdns.addServiceListener(SERVICE_TYPE, listener)
-        awaitClose {
-            jmdns.removeServiceListener(SERVICE_TYPE, listener)
-            jmdns.close()
+        // JmDNS стартует долго и может упасть — опрос подсети от него не зависит.
+        val mdnsJob = launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val j = JmDNS.create(address)
+                jmdns = j
+                j.addServiceListener(SERVICE_TYPE, listener)
+            }.onFailure { app.deixis.diag.Log.w("net", "поиск mDNS не запустился", it) }
         }
+        awaitClose {
+            scanJob.cancel()
+            mdnsJob.cancel()
+            jmdns?.let { j -> runCatching { j.removeServiceListener(SERVICE_TYPE, listener); j.close() } }
+        }
+    }
+
+    private const val SCAN_EVERY_MS = 6_000L
+    private const val SCAN_CONNECT_MS = 350
+    private const val SCAN_HTTP_MS = 1_200
+    private const val SCAN_PARALLEL = 64
+
+    /**
+     * Опрос своей подсети (/24 вокруг [me]) по порту по умолчанию: `GET /info` у каждого, кто отвечает. 254 адреса, 64 сразу,
+     * короткое ожидание — около секунды. Находит только экраны на порту [ReceiverServer.DEFAULT_PORT]; остальные — через mDNS.
+     */
+    suspend fun scanSubnet(me: Inet4Address, port: Int = ReceiverServer.DEFAULT_PORT): List<FoundReceiver> = coroutineScope {
+        val base = me.address
+        val gate = kotlinx.coroutines.sync.Semaphore(SCAN_PARALLEL)
+        (1..254).filter { it != (base[3].toInt() and 0xFF) }.map { last ->
+            async(kotlinx.coroutines.Dispatchers.IO) {
+                gate.withPermit {
+                    val ip = "${base[0].toInt() and 0xFF}.${base[1].toInt() and 0xFF}.${base[2].toInt() and 0xFF}.$last"
+                    probe(ip, port)
+                }
+            }
+        }.awaitAll().filterNotNull()
+    }
+
+    private fun probe(ip: String, port: Int): FoundReceiver? {
+        val open = runCatching { java.net.Socket().use { it.connect(java.net.InetSocketAddress(ip, port), SCAN_CONNECT_MS); true } }.getOrDefault(false)
+        if (!open) return null
+        return runCatching {
+            val c = java.net.URL("http://$ip:$port/info").openConnection() as java.net.HttpURLConnection
+            c.connectTimeout = SCAN_HTTP_MS; c.readTimeout = SCAN_HTTP_MS
+            try {
+                if (c.responseCode != 200) return@runCatching null
+                val info = DeixisJson.decodeFromString(ReceiverInfo.serializer(), c.inputStream.readBytes().decodeToString())
+                FoundReceiver(info.id, info.name, ip, port, info.platform)
+            } finally { c.disconnect() }
+        }.getOrNull()
     }
 
     /**

@@ -94,11 +94,6 @@ fun rememberActs(c: Controller, ui: Ui): Acts {
         afterSound()
     }
 
-    // Точка доступа: окно разрешения «устройства поблизости»; после «да» точка включается сама.
-    val hs = (c.platform as? AndroidPlatform)?.hotspotImpl
-    val hotspotPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> if (granted) hs?.set(true) else ui.toast(L.hotspotNoPermission) }
-    androidx.compose.runtime.DisposableEffect(hs) { hs?.let { h -> h.askPermission = { hotspotPermission.launch(h.permission) } }; onDispose { hs?.askPermission = null } }
-
     return remember(c, ui) {
         Acts(
             pick = { mimes, pres, cb ->

@@ -138,19 +138,12 @@ data class Features(
     val shareSound: Boolean = false,
 )
 
-/** Точка доступа этого устройства: сеть без роутера. Только по действию оператора; закрывается вместе с приложением. */
+/**
+ * Точка доступа этого устройства — своя, системная: оператор уже настроил её (имя, пароль) и держит на ней свои устройства.
+ * Deixis новых сетей не создаёт и не переименовывает: только открывает системные настройки, где её включают.
+ */
 interface HotspotControl {
-    /** Имя и пароль, пока точка работает; null — выключена. */
-    val info: kotlinx.coroutines.flow.StateFlow<HotspotInfo?>
-    /** Последняя ошибка (разрешение, запрет системы); null — нет. */
-    val error: kotlinx.coroutines.flow.StateFlow<String?>
-    fun set(on: Boolean)
-}
-
-data class HotspotInfo(val ssid: String, val password: String) {
-    /** Строка для QR: камера телефона предлагает войти в сеть. */
-    val wifiQr: String get() = "WIFI:T:WPA;S:${esc(ssid)};P:${esc(password)};;"
-    private fun esc(s: String) = s.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace(":", "\\:").replace("\"", "\\\"")
+    fun openSettings()
 }
 
 /** Приём AirPlay (iPhone, iPad, Mac) на этом устройстве. Есть только у компьютера; по умолчанию выключен. */
