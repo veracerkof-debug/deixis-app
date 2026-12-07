@@ -85,7 +85,7 @@ private fun logStats() = Log.limits.let { l ->
 
 /** Сводка устройства для Deixis Dev. */
 fun ReceiverCore.devInfo(): DevInfo = DevInfo(
-    device = info.name,
+    device = deviceSettings.settings.value.name.ifBlank { info.name },
     platform = info.platform,
     appVersion = info.appVersion,
     edition = edition,

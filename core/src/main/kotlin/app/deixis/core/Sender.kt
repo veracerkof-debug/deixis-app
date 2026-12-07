@@ -671,6 +671,22 @@ class SenderClient(
         r.bodyAsText()
     }.getOrNull()
 
+    /** Deixis Dev: настройки устройства; null — нет прав, старая версия экрана или нет связи. */
+    suspend fun devSettings(): DeviceSettingsInfo? = runCatching {
+        val t = token ?: return null
+        val r = http.get("${base()}/api/dev/settings") { header("Authorization", "Bearer $t") }
+        if (r.status != HttpStatusCode.OK) return null
+        DeixisJson.decodeFromString(DeviceSettingsInfo.serializer(), r.bodyAsText())
+    }.getOrNull()
+
+    /** Deixis Dev: записать настройки устройства; возвращает то, что теперь на экране, null — не принято. */
+    suspend fun devSettingsPut(next: DeviceSettings): DeviceSettingsInfo? = runCatching {
+        val t = token ?: return null
+        val r = http.put("${base()}/api/dev/settings") { header("Authorization", "Bearer $t"); setBody(DeixisJson.encodeToString(DeviceSettings.serializer(), next)) }
+        if (r.status != HttpStatusCode.OK) return null
+        DeixisJson.decodeFromString(DeviceSettingsInfo.serializer(), r.bodyAsText())
+    }.getOrNull()
+
     /** Deixis Dev: список папки данных устройства; null — нет прав, нет папки или связи. */
     suspend fun devFiles(path: String = ""): DevFileList? = runCatching {
         val t = token ?: return null

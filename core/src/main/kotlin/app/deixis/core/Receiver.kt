@@ -85,6 +85,10 @@ class ReceiverCore(
         }
     }
 
+    /** Настройки устройства (название, режим старта, громкость по умолчанию): правит администратор-разработчик, см. [DeviceSettingsStore]. */
+    val deviceSettings = DeviceSettingsStore(File(files.root.parentFile ?: files.root, "device-settings.json"))
+    init { deviceSettings.startMode()?.let { m -> _state.update { it.copy(mode = m) } } }
+
     // ——— Светильник (только Deixis Dev: платформа включает его через [enableLight]) ———
 
     private val lightFile = File(files.root.parentFile ?: files.root, "light.json")
@@ -570,6 +574,7 @@ class ReceiverServer(
                 diagRoutes(core) { admin() }
                 devRoutes(core) { dev() }
                 devFilesRoutes(core) { dev() }
+                deviceSettingsRoutes(core) { dev() }
                 libraryRoutes(core) { admin() }
                 storageRoutes(core) { admin() }
                 audioOutRoutes(core) { admin() }

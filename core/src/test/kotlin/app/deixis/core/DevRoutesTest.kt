@@ -126,3 +126,66 @@ class DevRoutesTest {
         assertTrue(img.contains("aaaaaaaa"))
     }
 }
+
+/** Настройки устройства из окна «Устройство (Dev)»: хранение, проверка и права. */
+class DeviceSettingsTest {
+    @Test
+    fun storeValidatesPersistsAndStartsInMode() {
+        val f = File(createTempDirectory("ds").toFile(), "device-settings.json")
+        val s = DeviceSettingsStore(f)
+        assertEquals(DeviceSettings(), s.settings.value)
+        assertNull(s.startMode())
+        assertFalse(s.set(DeviceSettings(startMode = "что-то")), "неизвестный режим")
+        assertFalse(s.set(DeviceSettings(defaultVolume = 101)), "громкость вне 0–100")
+        assertFalse(s.set(DeviceSettings(name = "a\nb")), "служебный знак в названии")
+        assertFalse(s.set(DeviceSettings(name = "x".repeat(65))), "длинное название")
+        assertTrue(s.set(DeviceSettings(name = "  Зал  ", startMode = "logo", defaultVolume = 40)))
+        assertEquals("Зал", s.settings.value.name)
+        // После перезапуска — то же самое; режим старта виден ядру.
+        val again = DeviceSettingsStore(f)
+        assertEquals(DeviceSettings("Зал", "logo", 40), again.settings.value)
+        assertEquals(Mode.LOGO, again.startMode())
+        // Значения по умолчанию — файл убирается.
+        assertTrue(again.set(DeviceSettings()))
+        assertFalse(f.exists())
+        // Испорченный файл — настройки по умолчанию, а не сбой.
+        f.writeText("{не json"); assertEquals(DeviceSettings(), DeviceSettingsStore(f).settings.value)
+    }
+
+    @Test
+    fun routesNeedDevTokenAndApply() = runBlocking {
+        val key = "ABCD-EFGH-JKLM-NPQR"
+        val pairing = Pairing(MemoryTokenStore()).apply { setPolicy(AccessPolicy(ecosystemKey = key)) }
+        val dir = createTempDirectory("dsr").toFile()
+        val c = ReceiverCore(ReceiverInfo("pc", "Компьютер", "test", "0.1"), FileStore(File(dir, "files")), pairing)
+        val server = ReceiverServer(c, port = 0)
+        val port = server.start()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val dev = SenderClient("127.0.0.1", port, "Dev-телефон", scope).apply { edition = "dev" }
+            dev.connect(dev.pair(Ecosystem.proof(key, "Dev-телефон")))
+            withTimeout(5_000) { while (dev.connection.value !is Connection.Connected) delay(20) }
+            val first = assertNotNull(dev.devSettings())
+            assertEquals(DeviceSettings(), first.settings)
+            assertEquals("Компьютер", first.announcedName)
+            assertNull(dev.devSettingsPut(DeviceSettings(defaultVolume = 500)), "неверный набор не принят")
+            val after = assertNotNull(dev.devSettingsPut(DeviceSettings(name = "Большой зал", startMode = "black", defaultVolume = 70)))
+            assertEquals("Большой зал", after.settings.name)
+            assertEquals("Большой зал", assertNotNull(dev.devInfo()).device, "новое название видно в сводке")
+            assertEquals(70, c.deviceSettings.settings.value.defaultVolume)
+            dev.close()
+
+            val plain = SenderClient("127.0.0.1", port, "Телефон", scope)
+            plain.connect(plain.pair(Ecosystem.proof(key, "Телефон")))
+            withTimeout(5_000) { while (plain.connection.value !is Connection.Connected) delay(20) }
+            assertNull(plain.devSettings(), "обычный пульт настроек устройства не видит")
+            assertNull(plain.devSettingsPut(DeviceSettings(name = "Чужое")))
+            plain.close()
+            val raw = HttpClient(CIO)
+            assertEquals(401, raw.get("http://127.0.0.1:$port/api/dev/settings").status.value)
+            raw.close()
+        } finally {
+            scope.cancel(); server.stop()
+        }
+    }
+}
