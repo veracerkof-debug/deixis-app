@@ -26,6 +26,8 @@
 | `ScreenActivity` («Стать экраном», универсальный Deixis на ТВ) | `android-tv` на ТВ, иначе `android-screen` | `filesDir/screen` | то же |
 | `CastOutput` (кабель, Миракаст) | `android-hdmi` | `filesDir/hdmi` | `port = 0`, `loopbackOnly = true` (слушает `127.0.0.1`, без TLS, без mDNS, без AirPlay), `screen` = размер второго дисплея |
 
+Порт и сеть: основной порт занят — `bindServer` берёт запасной из 47830–47839, потом любой; запускается UDP-отклик (`Beacon.serve`, порт 47822; кабельный режим без него); объявление mDNS идёт на всех годных адресах (`Discovery.advertiseAll`: Wi-Fi и своя точка доступа), QR несёт все адреса; в строку состояния добавляется предупреждение, если нет разрешения «Поверх других окон» (только Deixis TV, где оно в манифесте). Подробности — KNOWLEDGE «Поиск и сеть: правки по обзору».
+
 Что делает `init`:
 - `id` экрана — файл `<dataDir>/id` (UUID, создаётся один раз).
 - TLS-ключ экрана — `TlsIdentity.loadOrCreate(<dataDir>/tls)`, если не `loopbackOnly`; ошибка не мешает старту (тогда без шифрованного входа).
@@ -157,7 +159,7 @@ libVLC (`org.videolan.android:libvlc-all`): почти любой формат, 
 
 ### 2.1.1. Сеть пульта: адрес и поиск экранов (2026-12-07)
 
-- `android/receiver/.../AndroidNet.kt`: `localNet(context)` — адрес и маска активной Wi-Fi/Ethernet; `install` — подключает это как `Discovery.netSource`; `kicks(context)` — поток событий `NetworkCallback` (Wi-Fi или провод появились, сменились, пропали; запрос без требования интернета, как у `ReceiverRuntime.watchNetwork`). Нет сети из системы — `Discovery.localNet()` идёт дальше: маршрут по умолчанию, если он не через rmnet/tun/p2p, затем перебор интерфейсов (`wlan`, `eth`, `ap`, `swlan` — выше, rmnet/tun/p2p/docker — ниже).
+- `android/receiver/.../AndroidNet.kt`: `localNet(context)` — адрес и маска активной Wi-Fi/Ethernet; `install` — подключает это как `Discovery.netSource`; `install` ещё задаёт `Discovery.socketBinder/datagramBinder/urlOpener`: пробы поиска привязываются к `Network` Wi-Fi/Ethernet для адресов его подсети (`bindSocket`, `Network.openConnection`; список сетей кэшируется на 3 с). Не проверено на устройстве. `kicks(context)` — поток событий `NetworkCallback` (Wi-Fi или провод появились, сменились, пропали; запрос без требования интернета, как у `ReceiverRuntime.watchNetwork`). Нет сети из системы — `Discovery.localNet()` идёт дальше: маршрут по умолчанию, если он не через rmnet/tun/p2p, затем перебор интерфейсов (`wlan`, `eth`, `ap`, `swlan` — выше, rmnet/tun/p2p/docker — ниже).
 - `Controller.startDiscovery()` собирает `Discovery.netFlow(kicks = platform.networkKicks)`: адрес читается сразу, раз в 5 с и после каждого события сети (пауза 400 мс — события идут пачкой). Сменился — прежний `Discovery.browse` закрывается, список найденного очищается, поиск открывается на новом адресе с маской сети. Адреса нет (Wi-Fi ещё не включён) — поиск не запускается и ничего не опрашивается, пока адрес не появится. Связь с уже подключёнными экранами не трогается.
 - Опрос подсети: по маске сети, не шире /22 (`Discovery.subnetHosts`), плюс последние известные `host:port` запомненных экранов и введённых вручную (`knownAddresses`, `netPrefs`: `addr.<id>`, `manual`). Период: список пуст — 4 с (после 90 с — 15 с); часть найдена — 10 с; все запомненные экраны на связи (`allRememberedConnected`) — 45 с (`Discovery.scanDelayMs`).
 - Введённые вручную и QR-адреса, на которые пульт хоть раз подключился, помнятся (8 последних, `netPrefs` «manual») и при запуске попадают в список; запомненные экраны подключаются сами, как только отвечают.

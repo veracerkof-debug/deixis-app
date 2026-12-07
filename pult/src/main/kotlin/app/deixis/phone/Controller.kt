@@ -23,6 +23,7 @@ import app.deixis.core.ImageContent
 import app.deixis.core.MediaKind
 import app.deixis.core.Mode
 import app.deixis.core.PairingCode
+import app.deixis.core.LostWindows
 import app.deixis.core.PairingException
 import app.deixis.core.PdfContent
 import app.deixis.core.ReceiverInfo
@@ -57,6 +58,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -620,28 +623,62 @@ class Controller(val platform: Platform) {
                 else combine(searchScreens, lostRemembered()) { n, lost -> n > 0 || lost }
             }.distinctUntilChanged().collectLatest { on -> if (on) startBrowse() else stopBrowse() }
         }
+        probeKnownLoop()
     }
 
     fun stopDiscovery() { pultVisible.value = false }
 
-    /** Есть запомненный экран без связи; через [DISCOVERY_NEED_MS] перестаёт быть правдой, чтобы недоступный экран не держал опрос вечно. */
-    private fun lostRemembered(): kotlinx.coroutines.flow.Flow<Boolean> = outputs.map {
-        val want = prefs.getStringSet("outputs", emptySet()).orEmpty()
-        want.any { id -> it.none { v -> v.target.id == id && (v.state == OutState.ONLINE || v.state == OutState.SYNC) } }
-    }.distinctUntilChanged().flatMapLatest { lost -> if (!lost) flowOf(false) else kotlinx.coroutines.flow.flow { emit(true); delay(DISCOVERY_NEED_MS); emit(false) } }
+    /**
+     * Есть запомненный экран без связи, и его окно ещё открыто. У каждого потерянного экрана своё окно в [DISCOVERY_NEED_MS] ([LostWindows]):
+     * недоступный экран не держит опрос вечно, но и не глушит автопереподключение остальных (прежде был один общий признак на всех).
+     */
+    private fun lostRemembered(): kotlinx.coroutines.flow.Flow<Boolean> = kotlinx.coroutines.flow.channelFlow {
+        val windows = LostWindows(DISCOVERY_NEED_MS)
+        outputs.map {
+            val want = prefs.getStringSet("outputs", emptySet()).orEmpty()
+            want.filter { id -> it.none { v -> v.target.id == id && (v.state == OutState.ONLINE || v.state == OutState.SYNC) } }.toSet()
+        }.distinctUntilChanged().collectLatest { lost ->
+            val until = windows.update(lost, System.currentTimeMillis())
+            while (true) {
+                val left = until - System.currentTimeMillis()
+                send(left > 0)
+                if (left <= 0) break
+                delay(left)
+            }
+        }
+    }.distinctUntilChanged()
+
+    /**
+     * Раз в [KNOWN_PROBE_MS], пока пульт на виду и поиск выключен: короткая проба запомненных адресов потерянных экранов (десяток соединений,
+     * не подсеть). Экран ушёл на другой порт из 47830–47839 или сменил адрес на запомненный — его связь переносится туда ([relocateOutputs]).
+     */
+    private fun probeKnownLoop() = scope.launch(Dispatchers.IO) {
+        pultVisible.flatMapLatest { v -> if (!v) kotlinx.coroutines.flow.emptyFlow<Unit>() else kotlinx.coroutines.flow.flow { while (true) { delay(KNOWN_PROBE_MS); emit(Unit) } } }.collect {
+            if (browseJob != null) return@collect
+            val k = knownAddresses()
+            if (k.isEmpty()) return@collect
+            val hits = runCatching { Discovery.probeKnown(k) }.getOrDefault(emptyList())
+            if (hits.isNotEmpty()) relocateOutputs(hits.map { Target(it.id, it.name, it.host, it.port, Target.Kind.NETWORK, it.platform) })
+        }
+    }
+
+    // Счётчик пользователей блокировки multicast: поиск экранов и синхронизация берут её независимо, и один не должен снимать её у другого.
+    private val multicastUsers = java.util.concurrent.atomic.AtomicInteger(0)
+    private fun multicastOn() { if (multicastUsers.incrementAndGet() == 1) platform.multicast(true) }
+    private fun multicastOff() { if (multicastUsers.updateAndGet { (it - 1).coerceAtLeast(0) } == 0) platform.multicast(false) }
 
     private fun startBrowse() {
         if (browseJob != null) return
-        platform.multicast(true)
+        multicastOn()
         browseJob = scope.launch(Dispatchers.IO) {
             // Сеть сменилась (Wi-Fi включили, переключили, точка доступа появилась или пропала) — поиск открывается заново на новом
             // адресе: JmDNS привязан к интерфейсу, опрос — к подсети. Сети нет — ждём её, ничего не опрашивая.
             Discovery.netFlow(kicks = platform.networkKicks).collectLatest { net ->
                 // Найденное в прежней сети теперь недостижимо: показывать его — вводить в заблуждение. Связь с подключёнными не трогается.
                 found.value = emptyList()
-                if (net == null) return@collectLatest
+                if (net == null) { Discovery.reportNoNet(); return@collectLatest }
                 try {
-                    Discovery.browse(net.address, net.prefix, known = ::knownAddresses, calm = ::allRememberedConnected).collect { list ->
+                    Discovery.browse(net.address, net.prefix, known = ::knownAddresses, calm = ::allRememberedConnected, extra = net.others).collect { list ->
                         found.value = list.map { Target(it.id, it.name, it.host, it.port, Target.Kind.NETWORK, it.platform) }
                         relocateOutputs(found.value)
                     }
@@ -732,9 +769,11 @@ class Controller(val platform: Platform) {
     }
 
     private fun stopBrowse() {
+        // Блокировку снимает только тот, кто её взял: stopBrowse зовётся и без запущенного поиска, и при работающей синхронизации.
+        val was = browseJob != null
         browseJob?.cancel(); browseJob = null
         dlnaSearch?.cancel(); dlnaSearch = null
-        platform.multicast(false)
+        if (was) multicastOff()
     }
 
     fun isConnected(t: Target) = outs.value.any { it.target.id == t.id || (it.client.connection.value as? Connection.Connected)?.receiver?.id == t.id } ||
@@ -1023,11 +1062,13 @@ class Controller(val platform: Platform) {
     fun addManual(input: String) {
         val code = PairingCode.parse(input.trim())
         if (code != null) {
-            val t = Target(code.id.ifEmpty { "${code.host}:${code.port}" }, code.name.ifEmpty { code.host }, code.host, code.port, Target.Kind.MANUAL)
-            // Отпечаток из QR-кода — с самого экрана: ему верится сразу (и после переустановки экрана тоже).
-            if (code.fingerprint.isNotEmpty()) prefs.edit { putInt("${key(t)}.tp", code.tlsPort); putString("${key(t)}.fp", code.fingerprint) }
-            manual.value = manual.value.filter { it.id != t.id } + t
-            pair(t, code.pin)
+            if (code.alt.isEmpty()) { addFromCode(code, code.host); return }
+            // QR с несколькими адресами экрана (Wi-Fi, своя точка доступа, кабель): все спрашиваются сразу, берётся первый, где отвечает
+            // тот самый экран (тот же id и отпечаток); никто не ответил — основной адрес, как у старой версии.
+            scope.launch {
+                val host = withContext(Dispatchers.IO) { Discovery.firstReachable(code.hosts(), code.port, code.id, code.fingerprint) } ?: code.host
+                addFromCode(code, host)
+            }
             return
         }
         val host = input.trim().substringBefore(':')
@@ -1044,6 +1085,14 @@ class Controller(val platform: Platform) {
             manual.value = manual.value.filter { it.id != t.id } + t
             connect(t)
         }
+    }
+
+    private fun addFromCode(code: PairingCode, host: String) {
+        val t = Target(code.id.ifEmpty { "$host:${code.port}" }, code.name.ifEmpty { host }, host, code.port, Target.Kind.MANUAL)
+        // Отпечаток из QR-кода — с самого экрана: ему верится сразу (и после переустановки экрана тоже).
+        if (code.fingerprint.isNotEmpty()) prefs.edit { putInt("${key(t)}.tp", code.tlsPort); putString("${key(t)}.fp", code.fingerprint) }
+        manual.value = manual.value.filter { it.id != t.id } + t
+        pair(t, code.pin)
     }
 
     /** Тот же экран в нескольких видах (по адресу и найденный в сети): сравнение по id приёмника. */
@@ -1295,6 +1344,8 @@ class Controller(val platform: Platform) {
 
     private fun close(o: Output) {
         o.jobs.forEach { it.cancel() }
+        o.aheadJobs.forEach { it.cancel() }
+        o.refresh?.cancel()
         o.client.close()
         outs.value = outs.value - o
     }
@@ -1958,19 +2009,32 @@ class Controller(val platform: Platform) {
             val key = "${o.target.id}/${item.id}"
             val sha = data.value.hashes[item.id]?.sha256
             if (sha != null && sha in o.delivered) return@forEach
-            transfers.update { if (key in it) it else it + (key to Transfer(item.id, o.target.id, o.target.name, item.title, 0, item.size, queued = true)) }
-            scope.launch {
+            val job = scope.launch {
+                var failures = 0
                 try {
-                    // По одному файлу на экран: каждый доходит быстрее, чем все вместе по общему каналу.
-                    o.ahead.withLock { fileOn(o, item) }
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    messages.emit("«${o.target.name}»: ${e.message}")
+                    // Очередь переживает обрыв связи: пока экрана нет, она ждёт его возвращения (попытки не тратятся), потом
+                    // докачивает с места обрыва. Отказ при живой связи — не больше [AHEAD_FAILURES] раз подряд.
+                    while (isActive && o in outs.value) {
+                        transfers.update { if (key in it) it else it + (key to Transfer(item.id, o.target.id, o.target.name, item.title, 0, item.size, queued = true)) }
+                        o.client.connection.first { it is Connection.Connected }
+                        try {
+                            // По одному файлу на экран: каждый доходит быстрее, чем все вместе по общему каналу.
+                            o.ahead.withLock { fileOn(o, item) }
+                            return@launch
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            if (o.client.connection.value !is Connection.Connected) continue
+                            if (++failures >= AHEAD_FAILURES) { messages.emit("«${o.target.name}»: ${e.message}"); return@launch }
+                            delay(AHEAD_RETRY_MS)
+                        }
+                    }
                 } finally {
                     transfers.update { if (it[key]?.queued == true) it - key else it }
                 }
             }
+            o.aheadJobs += job
+            job.invokeOnCompletion { o.aheadJobs -= job }
         }
         return ready.size
     }
@@ -1997,8 +2061,9 @@ class Controller(val platform: Platform) {
 
     private suspend fun sendFile(o: Output, item: LibItem): FileRef {
         val uri = item.uri ?: error(L.fileNotFound(item.title))
-        val known = data.value.hashes[item.id]
         val source = sourceFor(uri, item)
+        // Запомненный хэш годится, пока размер файла тот же: файл пересохранили — хэш считается заново.
+        var known = data.value.hashes[item.id]?.takeIf { source.size <= 0 || it.size == source.size }
         val key = "${o.target.id}/${item.id}"
         var shown = -1
         // Ход передачи: только вперёд и не чаще, чем меняется десятая доля процента.
@@ -2027,16 +2092,30 @@ class Controller(val platform: Platform) {
             report(0, preparing = true)
             // Хэш большого файла считается долго: показываем ход и запоминаем его сразу — второй экран
             // и проверка «что уже на экране» его не считают заново.
-            val sha = known?.sha256 ?: withContext(Dispatchers.IO) {
-                var last = -1
-                source.open().use { input ->
-                    hashWithProgress(input, source.size) { p -> if (p != last) { last = p; report(source.size * p / 100, preparing = true) } }
+            var rehashed = known == null
+            while (true) {
+                val sha = known?.sha256 ?: withContext(Dispatchers.IO) {
+                    var last = -1
+                    source.open().use { input ->
+                        hashWithProgress(input, source.size) { p -> if (p != last) { last = p; report(source.size * p / 100, preparing = true) } }
+                    }
+                }.also { sha -> edit { d -> d.copy(hashes = d.hashes + (item.id to FileRef(sha, source.name, source.size, source.mime))) } }
+                try {
+                    val ref = o.client.upload(source, sha256 = sha) { sent, _ -> report(sent, preparing = false) }
+                    o.delivered += ref.sha256
+                    noteStored(o, FileStatus(ref.sha256, ref.size, true))
+                    return ref
+                } catch (e: app.deixis.core.UploadRejectedException) {
+                    // Экран не принял файл (хэш или размер не сошлись): запомненный хэш устарел. Сбрасывается и считается один раз заново.
+                    if (rehashed || e.noSpace) throw e
+                    rehashed = true
+                    known = null
+                    edit { d -> d.copy(hashes = d.hashes - item.id) }
+                    o.delivered -= sha
+                    shown = -1
+                    report(0, preparing = true)
                 }
-            }.also { sha -> edit { d -> d.copy(hashes = d.hashes + (item.id to FileRef(sha, source.name, source.size, source.mime))) } }
-            val ref = o.client.upload(source, sha256 = sha) { sent, _ -> report(sent, preparing = false) }
-            o.delivered += ref.sha256
-            noteStored(o, FileStatus(ref.sha256, ref.size, true))
-            return ref
+            }
         } finally {
             o.syncing.value--
             speedMarks.remove(key)
@@ -2092,12 +2171,26 @@ class Controller(val platform: Platform) {
      * Экран подключился: спросить, какие файлы библиотеки на нём уже есть (отправленные раньше
      * лежат там сутки). Целиком лежащие больше не передаются — показ начинается сразу.
      */
-    private fun refreshStored(o: Output) = scope.launch {
-        val hashes = data.value.items.filter(::canSendAhead).mapNotNull { data.value.hashes[it.id]?.sha256 }.distinct()
-        for (sha in hashes) {
-            val st = runCatching { o.client.fileStatus(sha) }.getOrNull() ?: continue
-            if (st.complete) o.delivered += sha
-            noteStored(o, st)
+    private fun refreshStored(o: Output) {
+        o.refresh?.cancel()
+        o.refresh = scope.launch {
+            val hashes = data.value.items.filter(::canSendAhead).mapNotNull { data.value.hashes[it.id]?.sha256 }.distinct()
+            if (hashes.isEmpty()) return@launch
+            // Одним запросом: что на экране лежит целиком (память экрана). Без него (старый экран, нет прав) — по файлу, но пока связь жива.
+            val onScreen = withContext(Dispatchers.IO) { try { o.client.storage() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null } }
+                ?.files?.associateBy { it.sha.lowercase() }
+            val inSet = activeSet.value?.items.orEmpty().mapNotNull(::item).mapNotNull { data.value.hashes[it.id]?.sha256?.lowercase() }.toSet()
+            for (sha in hashes) {
+                ensureActive()
+                if (o.client.connection.value !is Connection.Connected) return@launch
+                val file = onScreen?.get(sha.lowercase())
+                if (file != null) { o.delivered += sha; noteStored(o, FileStatus(sha, file.size, true)); continue }
+                // Целиком файла нет; обрывок (докачка) проверяется только у того, что нужно в ближайшем показе, а не у всей библиотеки.
+                if (onScreen != null && sha.lowercase() !in inSet) { noteStored(o, FileStatus(sha, 0, false)); continue }
+                val st = try { o.client.fileStatus(sha) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null } ?: continue
+                if (st.complete) o.delivered += sha
+                noteStored(o, st)
+            }
         }
     }
 
@@ -2756,7 +2849,7 @@ class Controller(val platform: Platform) {
         val name = settings.value.deviceLabel.ifEmpty { deviceName }
         val host = app.deixis.core.sync.SyncHost(syncStore, key, uid, name, tmpDir = tmp)
         val client = app.deixis.core.sync.SyncClient(syncStore, key, uid, tmpDir = tmp, findPeers = { syncPeers })
-        platform.multicast(true)
+        multicastOn()
         try {
             host.start()
             val watcher = launch {
@@ -2782,7 +2875,7 @@ class Controller(val platform: Platform) {
             host.stop()
             client.close()
             syncPeers = emptyList()
-            if (browseJob?.isActive != true) platform.multicast(false)
+            multicastOff()
         }
     }
 
@@ -2822,10 +2915,15 @@ private const val SOUND_CHECK_MS = 4_000L
 private const val MANUAL_KEEP = 8
 /** Сколько после потери связи с запомненным экраном (или запуска пульта) идёт поиск без открытого списка экранов. */
 private const val DISCOVERY_NEED_MS = 120_000L
+/** Как часто пробовать запомненные адреса потерянных экранов, пока поиск выключен. */
+private const val KNOWN_PROBE_MS = 45_000L
 /** Предупреждение «не сохраняется» — не чаще раза в 30 секунд, а не на каждое изменение. */
 private const val SAVE_WARNING_MS = 30_000L
 /** Сообщение о сбое фоновой работы — не чаще раза в это время. */
 private const val CRASH_TOAST_MS = 10_000L
+/** Отправка «заранее»: сколько отказов подряд при живой связи терпится и пауза между ними. */
+private const val AHEAD_FAILURES = 3
+private const val AHEAD_RETRY_MS = 2_000L
 /** Начало первого слайда демо-песен и текстов старых наборов (до метки demo). */
 // i18n:off — названия демо-набора: по ним узнаются его старые элементы, это данные, а не интерфейс.
 private val DEMO_STARTS = mapOf(

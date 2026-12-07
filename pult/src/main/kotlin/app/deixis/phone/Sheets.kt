@@ -67,6 +67,26 @@ val LocalActs = staticCompositionLocalOf<Acts> { error("Acts") }
 
 // ——— Подключить ———
 
+/**
+ * Короткая подсказка, почему список экранов пуст ([app.deixis.core.Discovery.hint]: нет Wi-Fi, VPN, мобильные данные, изоляция клиентов,
+ * экран в другой сети), и при возможности кнопка «Моя точка доступа». Появляется, когда поиск уже несколько секунд ничего не находит;
+ * сеть — только по действию оператора: подсказка читает уже идущий поиск и сама ничего не опрашивает.
+ */
+@Composable
+fun SearchHintNote(ui: Ui, withHotspot: Boolean) {
+    val hint by app.deixis.core.Discovery.hint.collectAsState()
+    val text = when (hint) {
+        app.deixis.core.Discovery.SearchHint.NO_NET -> L.hintNoNet
+        app.deixis.core.Discovery.SearchHint.VPN -> L.hintVpn
+        app.deixis.core.Discovery.SearchHint.MOBILE -> L.hintMobile
+        app.deixis.core.Discovery.SearchHint.ISOLATION -> L.hintIsolation
+        app.deixis.core.Discovery.SearchHint.OTHER_SUBNET -> L.hintOtherSubnet
+        app.deixis.core.Discovery.SearchHint.NONE -> null
+    } ?: return
+    Note(text)
+    if (withHotspot) LocalHost.current.platform.hotspot?.let { hs -> Group { HotspotCell(hs, ui) } }
+}
+
 @Composable
 fun ConnectSheet(c: Controller, ui: Ui) {
     androidx.compose.runtime.DisposableEffect(Unit) { c.searching(true); onDispose { c.searching(false) } }
@@ -101,6 +121,7 @@ fun ConnectSheet(c: Controller, ui: Ui) {
             Cell(L.miracastCell, L.miracastSub, "cast", onClick = { host.openCastSettings() })
         }
     }
+    if (free.isEmpty()) SearchHintNote(ui, withHotspot = true)
     Note(L.connectNote)
     // «Уйти с экранов» — здесь, а не в полосе показа, и с подтверждением: рабочий стол в зале от случайного касания.
     val mode by c.mode.collectAsState()

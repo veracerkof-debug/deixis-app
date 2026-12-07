@@ -99,6 +99,7 @@ object Beacon {
                 DatagramSocket(null as java.net.SocketAddress?).apply { broadcast = true; bind(InetSocketAddress(from, 0)) }
             }.getOrElse { runCatching { DatagramSocket().apply { broadcast = true } }.getOrNull() } ?: return@withContext emptyList()
             socket.use { s ->
+                Discovery.datagramBinder?.let { b -> runCatching { b(s, from) } }
                 fun send() = targets.forEach { t -> runCatching { s.send(DatagramPacket(REQUEST, REQUEST.size, t, port)) } }
                 send()
                 val end = System.currentTimeMillis() + waitMs

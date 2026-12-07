@@ -261,13 +261,18 @@ class BookSession(private val show: (Content) -> Unit, private val ratio: () -> 
 
     fun clearMarks() { _marks.value = emptyMap(); publish() }
 
-    /** Указка: точка на странице в зале (доли страницы 0…1); null — убрать. Посылается не чаще 15 раз в секунду. */
+    /**
+     * Указка: точка на странице в зале (доли страницы 0…1); null — убрать. Страница заново не отправляется: уходит только точка
+     * (лёгкая команда), не чаще ~30 раз в секунду; конец — всегда. С той же частотой обновляется и состояние [pointer] —
+     * от него пульт пересобирает страницу с указкой, и без этой паузы каждое движение пальца перерисовывало бы её целиком.
+     */
     fun setPointer(p: Pair<Float, Float>?) {
-        _pointer.value = p
-        // Страница в зале заново не отправляется: уходит только точка (лёгкая команда), не чаще ~30 раз в секунду, конец — всегда.
         val now = System.currentTimeMillis()
-        if (p == null) { lastPointerPublish = now; pointerTo(0f, 0f, false); return }
-        if (now - lastPointerPublish >= 33) { lastPointerPublish = now; pointerTo(p.first, p.second, true) }
+        if (p == null) { _pointer.value = null; lastPointerPublish = now; pointerTo(0f, 0f, false); return }
+        if (now - lastPointerPublish < POINTER_EVERY_MS) return
+        lastPointerPublish = now
+        _pointer.value = p
+        pointerTo(p.first, p.second, true)
     }
 
     fun close() { _state.value = null; _pointer.value = null }
@@ -290,6 +295,8 @@ class BookSession(private val show: (Content) -> Unit, private val ratio: () -> 
     }
 
     companion object {
+        /** Указка обновляется не чаще раза в это время (~30 раз в секунду). */
+        const val POINTER_EVERY_MS = 33L
         const val BASE_MIN = 24f
         const val BASE_MAX = 72f
 

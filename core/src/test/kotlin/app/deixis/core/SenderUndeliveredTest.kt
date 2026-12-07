@@ -23,21 +23,56 @@ class SenderUndeliveredTest {
     private val server = ReceiverServer(core, port = 0)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    /** «Дыра»: пересылает байты между пультом и экраном, а после [cut] молча глотает их, не закрывая сокеты (Wi-Fi пропал). */
+    private class BlackHole(private val target: Int) {
+        private val listener = java.net.ServerSocket(0)
+        @Volatile var cut = false
+        val port get() = listener.localPort
+        private val sockets = java.util.concurrent.CopyOnWriteArrayList<java.net.Socket>()
+
+        init {
+            Thread {
+                while (!listener.isClosed) {
+                    val a = try { listener.accept() } catch (e: Exception) { break }
+                    val b = java.net.Socket("127.0.0.1", target)
+                    sockets += a; sockets += b
+                    pump(a, b); pump(b, a)
+                }
+            }.apply { isDaemon = true }.start()
+        }
+
+        private fun pump(from: java.net.Socket, to: java.net.Socket) = Thread {
+            val buf = ByteArray(8192)
+            try {
+                while (true) {
+                    val n = from.getInputStream().read(buf)
+                    if (n < 0) break
+                    if (!cut) { to.getOutputStream().write(buf, 0, n); to.getOutputStream().flush() }
+                }
+            } catch (e: Exception) { }
+        }.apply { isDaemon = true }.start()
+
+        fun close() { runCatching { listener.close() }; sockets.forEach { runCatching { it.close() } } }
+    }
+
+    private var hole: BlackHole? = null
+
     @AfterTest
-    fun stop() { scope.cancel(); server.stop() }
+    fun stop() { hole?.close(); scope.cancel(); server.stop() }
 
     @Test
     fun commandAfterLastPongIsUndeliveredWhenLinkDies() = runBlocking {
         val port = server.start()
         val token = SenderClient("127.0.0.1", port, "Телефон", scope).pair(core.pairing.pin)
-        val c = SenderClient("127.0.0.1", port, "Телефон", scope)
+        val via = BlackHole(port).also { hole = it }
+        val c = SenderClient("127.0.0.1", via.port, "Телефон", scope)
         c.connect(token)
         withTimeout(10_000) { c.connection.first { it is Connection.Connected } }
         // Показ прошёл при живой связи: после следующих ping/pong он подтверждён.
         assertTrue(c.show(TextContent("до")))
         delay(2_500)
         // Экран пропал (питание), пульт об этом ещё не знает: связь формально есть, команда уходит в пустоту.
-        server.stop()
+        via.cut = true
         assertTrue(c.mode(Mode.BLACK))
         withTimeout(15_000) { c.connection.first { it is Connection.Lost } }
         val lost = c.takeUndelivered()

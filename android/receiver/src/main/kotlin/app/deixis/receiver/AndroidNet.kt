@@ -44,7 +44,48 @@ object AndroidNet {
     fun install(context: Context) {
         val app = context.applicationContext
         Discovery.netSource = { localNet(app) }
+        // Пробы поиска идут через Wi-Fi или провод, даже если сетью по умолчанию система выбрала мобильные данные
+        // (роутер в зале без интернета). Только для адресов из подсети такой сети: остальные — обычным путём.
+        Discovery.socketBinder = { socket, host -> networkFor(app, host)?.bindSocket(socket) }
+        Discovery.datagramBinder = { socket, from -> from?.hostAddress?.let { networkFor(app, it) }?.bindSocket(socket) }
+        Discovery.urlOpener = { url -> networkFor(app, url.host)?.openConnection(url) }
     }
+
+    private class Link(val network: Network, val address: Inet4Address, val prefix: Int)
+
+    @Volatile private var linksAt = 0L
+    @Volatile private var links: List<Link> = emptyList()
+
+    /** Wi-Fi и проводные сети с их IPv4-адресами; обновляется раз в 3 с — проб тысячи, а вызов системы стоит дорого. */
+    private fun readLinks(context: Context): List<Link> {
+        val now = System.currentTimeMillis()
+        if (now - linksAt < LINKS_TTL_MS) return links
+        val cm = context.getSystemService(ConnectivityManager::class.java)
+        val fresh = runCatching {
+            @Suppress("DEPRECATION")
+            cm?.allNetworks.orEmpty().flatMap { n ->
+                val caps = cm?.getNetworkCapabilities(n)
+                val ok = caps != null && !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                    (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
+                if (!ok) emptyList() else cm?.getLinkProperties(n)?.linkAddresses.orEmpty().mapNotNull { la ->
+                    (la.address as? Inet4Address)?.let { Link(n, it, la.prefixLength) }
+                }
+            }
+        }.getOrDefault(emptyList())
+        links = fresh
+        linksAt = now
+        return fresh
+    }
+
+    /** Сеть системы, в подсети которой лежит [host] (IPv4); null — такой нет, привязывать нечего. */
+    private fun networkFor(context: Context, host: String): Network? {
+        if (!IPV4.matches(host)) return null
+        val target = runCatching { java.net.InetAddress.getByName(host) as? Inet4Address }.getOrNull() ?: return null
+        return readLinks(context).firstOrNull { Discovery.sameSubnet(target, it.address, it.prefix) }?.network
+    }
+
+    private val IPV4 = Regex("^\\d{1,3}(\\.\\d{1,3}){3}$")
+    private const val LINKS_TTL_MS = 3_000L
 
     /**
      * События сети: Wi-Fi или провод появились, сменились, пропали. Подписка живёт, пока поток собирается. Сами события

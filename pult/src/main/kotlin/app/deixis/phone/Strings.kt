@@ -1812,4 +1812,37 @@ object L {
     fun lightControlsFor(name: String): String = t("Управление: $name", "Boshqaruv: $name", "Controls: $name")
     val lightWheelLabel: String get() = t("Цветовой круг: оттенок и насыщенность", "Rang doirasi: tus va to‘yinganlik", "Color wheel: hue and saturation")
     val lightTempLabel: String get() = t("Температура белого", "Oq harorati", "White temperature")
+    val backgroundFailure: String get() = t("Сбой в работе пульта: записан в журнал. Показ в зале не затронут", "Pult ishida nosozlik: jurnalga yozildi. Zaldagi namoyish o‘zgarmadi", "A remote error was logged. The show in the hall is not affected")
+    fun updatePultFor(name: String): String = t(
+        "«$name» новее этого пульта и прислал то, чего он не разбирает. Нужно обновить пульт",
+        "«$name» bu pultdan yangi va u tushunmaydigan ma’lumot yubordi. Pultni yangilash kerak",
+        "“$name” is newer than this remote and sent something it cannot read. Update the remote",
+    )
+
+    // ——— Подсказка «почему не нашлось» (экран подключения) ———
+    val hintNoNet: String get() = t(
+        "Нет Wi-Fi. Нужно подключить телефон к сети экрана или включить точку доступа.",
+        "Wi-Fi yo‘q. Telefonni ekran tarmog‘iga ulash yoki kirish nuqtasini yoqish kerak.",
+        "No Wi-Fi. Connect the phone to the screen’s network or turn on a hotspot.",
+    )
+    val hintVpn: String get() = t(
+        "Включён VPN: он часто прячет устройства в сети. На время подключения VPN лучше отключить.",
+        "VPN yoqilgan: u tarmoqdagi qurilmalarni ko‘pincha yashiradi. Ulanish vaqtida VPN ni o‘chirgan ma’qul.",
+        "A VPN is on: it often hides devices on the network. Turn the VPN off while connecting.",
+    )
+    val hintMobile: String get() = t(
+        "Включены мобильные данные: если у Wi-Fi нет интернета, телефон может уйти в мобильную сеть. На время подключения мобильные данные лучше отключить.",
+        "Mobil internet yoqilgan: Wi-Fi da internet bo‘lmasa, telefon mobil tarmoqqa o‘tib ketishi mumkin. Ulanish vaqtida mobil internetni o‘chirgan ma’qul.",
+        "Mobile data is on: if the Wi-Fi has no internet, the phone may switch to mobile. Turn mobile data off while connecting.",
+    )
+    val hintIsolation: String get() = t(
+        "В этой сети устройства не видят друг друга (гостевой Wi-Fi или изоляция клиентов). Нужна основная сеть или точка доступа.",
+        "Bu tarmoqda qurilmalar bir-birini ko‘rmaydi (mehmon Wi-Fi yoki mijozlar izolyatsiyasi). Asosiy tarmoq yoki kirish nuqtasi kerak.",
+        "Devices on this network cannot see each other (guest Wi-Fi or client isolation). Use the main network or a hotspot.",
+    )
+    val hintOtherSubnet: String get() = t(
+        "Запомненный экран был в другой сети. Телефон должен быть в той же сети, что и экран, либо нужна точка доступа.",
+        "Eslab qolingan ekran boshqa tarmoqda edi. Telefon ekran bilan bir tarmoqda bo‘lishi yoki kirish nuqtasi kerak.",
+        "The remembered screen was on another network. The phone must be on the screen’s network, or use a hotspot.",
+    )
 }

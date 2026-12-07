@@ -21,4 +21,9 @@ object Words {
     val screenOn get() = t("Deixis: экран работает", "Deixis: ekran ishlayapti", "Deixis: screen is on")
     val screenChannel get() = t("Экран", "Ekran", "Screen")
     val cancel get() = t("Отмена", "Bekor qilish", "Cancel")
+    val overlayMissing get() = t(
+        "автозапуск не сработает: в настройках устройства включить «Поверх других окон» для Deixis",
+        "avtoishga tushirish ishlamaydi: qurilma sozlamalarida Deixis uchun «Boshqa oynalar ustida» yoqilsin",
+        "autostart will not work: enable “Display over other apps” for Deixis in device settings",
+    )
 }

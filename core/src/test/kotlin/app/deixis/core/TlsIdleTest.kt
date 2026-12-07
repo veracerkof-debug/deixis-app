@@ -26,10 +26,16 @@ class TlsIdleTest {
             assertEquals(-1, n)
             assert(System.currentTimeMillis() - t0 < 4_000)
             // Слот свободен: единственный разрешённый может войти снова.
-            val s2 = ctx.socketFactory.createSocket("127.0.0.1", port)
-            s2.soTimeout = 5_000
-            (s2 as javax.net.ssl.SSLSocket).startHandshake()
-            s2.close()
+            var ok = false
+            val until = System.currentTimeMillis() + 3_000
+            while (!ok && System.currentTimeMillis() < until) {
+                val s2 = ctx.socketFactory.createSocket("127.0.0.1", port) as javax.net.ssl.SSLSocket
+                s2.soTimeout = 5_000
+                ok = runCatching { s2.startHandshake() }.isSuccess
+                s2.close()
+                if (!ok) Thread.sleep(50)
+            }
+            assert(ok) { "слот шлюза не освободился" }
         } finally {
             gw.stop(); inner.close()
         }

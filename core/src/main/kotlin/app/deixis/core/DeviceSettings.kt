@@ -57,6 +57,18 @@ class DeviceSettingsStore(private val file: File) {
     private val _settings = MutableStateFlow(load())
     val settings: StateFlow<DeviceSettings> get() = _settings
 
+    private val _name = MutableStateFlow(_settings.value.name)
+    private val _volume = MutableStateFlow(_settings.value.defaultVolume)
+
+    /** Название устройства, заданное в «Устройство (Dev)»; пусто — «по умолчанию» (платформа берёт своё). Меняется сразу после записи. */
+    val name: StateFlow<String> get() = _name
+
+    /** Громкость видео по умолчанию, 0–100: применяется к каждому новому видео (не к уже идущему). */
+    val defaultVolume: StateFlow<Int> get() = _volume
+
+    /** Сетевое имя (mDNS и [ReceiverInfo.name]): заданное название или [platformDefault], если пусто. */
+    fun effectiveName(platformDefault: String): String = _settings.value.name.ifBlank { platformDefault }
+
     private fun load(): DeviceSettings = readDurably(file, "настройки устройства") {
         DeixisJson.decodeFromString(DeviceSettings.serializer(), it).also { s -> if (!s.valid()) throw IllegalArgumentException("настройки неверны") }
     } ?: DeviceSettings()
@@ -74,7 +86,7 @@ class DeviceSettingsStore(private val file: File) {
         val cleaned = next.copy(name = next.name.trim())
         val ok = if (cleaned == DeviceSettings()) runCatching { file.delete() }.isSuccess
         else tryWriteDurably(file, DeixisJson.encodeToString(DeviceSettings.serializer(), cleaned), "настройки устройства")
-        if (ok) _settings.value = cleaned
+        if (ok) { _settings.value = cleaned; _name.value = cleaned.name; _volume.value = cleaned.defaultVolume }
         return ok
     }
 }

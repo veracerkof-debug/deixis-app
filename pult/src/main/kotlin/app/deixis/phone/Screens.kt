@@ -262,6 +262,7 @@ fun DevicesScreen(c: Controller, h: HolyricsSource, ui: Ui) {
                     }
                 }
             }
+            if (free.isEmpty() && outputs.isEmpty()) SearchHintNote(ui, withHotspot = false)
             val features = host.platform.features
             if (features.becomeScreen || st.church) {
                 GHead(if (features.desktop) L.thisComputerHead else L.thisPhone)

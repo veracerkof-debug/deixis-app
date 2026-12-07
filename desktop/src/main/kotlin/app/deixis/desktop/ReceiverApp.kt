@@ -18,6 +18,8 @@ import app.deixis.core.OutputsHost
 import app.deixis.core.OutputsState
 import app.deixis.core.PageRenderer
 import app.deixis.core.Pairing
+import app.deixis.core.Beacon
+import app.deixis.core.BeaconReply
 import app.deixis.core.PairingCode
 import app.deixis.core.ReceiverCore
 import app.deixis.core.ReceiverInfo

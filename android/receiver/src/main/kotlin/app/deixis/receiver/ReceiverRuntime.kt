@@ -69,6 +69,12 @@ class ReceiverRuntime(
 
     private var advertisement: AutoCloseable? = null
     private var advertised: InetAddress? = null
+    /** Остальные сети, где экран объявлен (своя точка доступа, второй адаптер). */
+    private var advertisedOthers: List<InetAddress> = emptyList()
+    /** Все адреса устройства для QR (основной первым): пульт в любой из этих сетей найдёт экран. */
+    @Volatile private var altHosts: List<String> = emptyList()
+    /** UDP-отклик на широковещательный запрос пульта ([app.deixis.core.Beacon]); null — не запущен (порт занят, только кабель). */
+    private var beacon: AutoCloseable? = null
     private var multicastLock: WifiManager.MulticastLock? = null
 
     private val connectivity: ConnectivityManager? = appContext.getSystemService(ConnectivityManager::class.java)
@@ -119,18 +125,44 @@ class ReceiverRuntime(
         core.pageCounter = { f -> PdfPages.count(f) }
     }
 
+    /**
+     * Поднимает сервер на порту [preferred] (если он задан), затем на запасных: основной+10…+19 (47830…47839, как у компьютера) и,
+     * если и они заняты, на любом свободном. Запасной порт из известного диапазона пульт находит и без mDNS: опрос запомненных
+     * адресов пробует 47820 и все запасные (`Discovery.knownTargets`); произвольный порт — только через mDNS и UDP-отклик.
+     */
+    private suspend fun bindServer(preferred: Int?): Int {
+        val order = (listOfNotNull(preferred) + (port + FALLBACK_FIRST until port + FALLBACK_FIRST + FALLBACK_COUNT) + 0).distinct()
+        var first: Exception? = null
+        for (p in order) {
+            val s = ReceiverServer(core, p, if (loopbackOnly) "127.0.0.1" else "0.0.0.0", tls = tlsId, tlsPort = if (p == port) ReceiverServer.DEFAULT_TLS_PORT else 0)
+            try {
+                val actual = s.start()
+                server = s
+                if (p != port) app.deixis.diag.Log.i("net", "порт $port занят, экран работает на $actual")
+                return actual
+            } catch (e: java.net.BindException) {
+                first = first ?: e
+                runCatching { s.stop() }
+            }
+        }
+        throw first ?: java.net.BindException("нет свободного порта")
+    }
+
     suspend fun start() = withContext(Dispatchers.IO) {
         actualPort = try {
             server.start()
         } catch (e: java.net.BindException) {
-            // Порт занят (на ТВ стоят и Deixis TV, и универсальный Deixis): экран берёт свободный порт —
+            // Порт занят (на ТВ стоят и Deixis TV, и универсальный Deixis): запасной порт из диапазона 47830…47839, затем любой —
             // адрес в QR и в объявлении по сети всё равно берётся из фактического порта.
             if (port == 0) throw e
             runCatching { server.stop() }
-            server = ReceiverServer(core, 0, if (loopbackOnly) "127.0.0.1" else "0.0.0.0", tls = tlsId, tlsPort = 0)
-            server.start()
+            bindServer(null)
         }
         if (loopbackOnly) return@withContext
+        // Отклик на «кто тут?» пульта: быстрый поиск без перебора подсети. Порт занят — работаем без него (mDNS и TCP-опрос остаются).
+        beacon = runCatching {
+            app.deixis.core.Beacon.serve { core.publicInfo().let { app.deixis.core.BeaconReply(it.id, it.name, it.platform, actualPort, it.tlsPort, it.fingerprint) } }
+        }.onFailure { app.deixis.diag.Log.w("net", "отклик на поиск (UDP) не запущен", it) }.getOrNull()
         holdWifi()
         refresh()
         // Проектор мог запуститься раньше, чем подключился Wi-Fi, а роутер — сменить адрес: следим за сетью.
@@ -182,7 +214,7 @@ class ReceiverRuntime(
         if (loopbackOnly || actualPort == 0) return
         val alive = runCatching { java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", actualPort), 2_000); true } }.getOrDefault(false)
         val lan = currentAddress()?.let { a -> runCatching { java.net.Socket().use { it.connect(java.net.InetSocketAddress(a, actualPort), 700); true } }.getOrDefault(false) }
-        _diag.value = if (!alive) "порт закрыт" else "порт открыт${when (lan) { true -> " и по адресу сети"; false -> ", но не по адресу сети"; null -> "" }} · входов ${core.inbound.get()}"
+        _diag.value = (if (!alive) "порт закрыт" else "порт открыт${when (lan) { true -> " и по адресу сети"; false -> ", но не по адресу сети"; null -> "" }} · входов ${core.inbound.get()}") + overlayNote()
         if (alive) { deadChecks = 0; return }
         // Одна неудачная проверка — не повод перезапускать сервер: перезапуск рвёт все связи, а телефон в спящем режиме или без сети
         // отвечает не сразу (в журнале автора сервер перезапускался десятки раз без причины). Перезапуск — после трёх подряд (≈45 с)
@@ -193,8 +225,8 @@ class ReceiverRuntime(
         app.deixis.diag.Log.w("net", "Порт $actualPort не отвечает три проверки подряд: сервер экрана перезапускается")
         runCatching {
             runCatching { server.stop() }
-            server = ReceiverServer(core, port, "0.0.0.0", tls = tlsId)
-            actualPort = runBlocking { server.start() }
+            // Тот же порт, что был, а занят — запасные; адрес в объявлении и QR берётся из фактического порта.
+            actualPort = runBlocking { bindServer(actualPort) }
             // Адрес в объявлении и QR берётся из фактического порта: объявляем заново.
             advertised = null
         }.onFailure { app.deixis.diag.Log.w("net", "Сервер экрана не перезапустился: ${it.message}") }
@@ -207,17 +239,22 @@ class ReceiverRuntime(
         ensureListening()
         val addr = currentAddress()
         _address.value = addr?.hostAddress?.let { "$it:$actualPort" }
-        if (addr == advertised && (addr == null || advertisement != null)) return
+        // Остальные годные сети (своя точка доступа при Wi-Fi, второй адаптер): объявляемся и в них, их адреса идут в QR.
+        val others = (addr as? Inet4Address)?.let { a -> runCatching { Discovery.otherNets(app.deixis.core.LocalNet(a, 24)).map { it.address } }.getOrDefault(emptyList()) }.orEmpty()
+        altHosts = if (addr == null) emptyList() else runCatching { Discovery.allHosts(addr).filter { it != addr.hostAddress } }.getOrDefault(emptyList())
+        if (addr == advertised && others == advertisedOthers && (addr == null || advertisement != null)) return
         runCatching { advertisement?.close() }
         advertisement = null
         advertised = addr
+        advertisedOthers = others
         runCatching { multicastLock?.release() }
         if (addr == null) return
         // Без этой блокировки Android отбрасывает групповые пакеты, и телефон не найдёт приёмник.
         val lock = multicastLock ?: (appContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager)
             ?.createMulticastLock("deixis")?.apply { setReferenceCounted(false) }?.also { multicastLock = it }
         runCatching { lock?.acquire() }
-        advertisement = runCatching { Discovery.advertise(core.publicInfo(), actualPort, addr) }.getOrNull()
+        advertisement = runCatching { Discovery.advertiseAll(core.publicInfo(), actualPort, listOf(addr) + others) }
+            .onFailure { app.deixis.diag.Log.w("net", "объявление в сети не удалось", it) }.getOrNull()
         // AirPlay объявляет себя на новом адресе: iPhone найдёт экран и после смены сети.
         core.airPlay?.let { ap -> ap.close(); ap.start() }
     }
@@ -239,13 +276,13 @@ class ReceiverRuntime(
 
     fun pairingUri(): String? {
         val addr = _address.value ?: return null
-        return PairingCode(addr.substringBefore(':'), actualPort, _pin.value, core.info.id, core.info.name, core.tls?.port ?: 0, core.tls?.fingerprint.orEmpty()).toUri()
+        return PairingCode(addr.substringBefore(':'), actualPort, _pin.value, core.info.id, core.info.name, core.tls?.port ?: 0, core.tls?.fingerprint.orEmpty(), altHosts).toUri()
     }
 
     /** Ссылка для приложения Deixis (`deixis://…`): QR «для приложения» на заставке подключения. */
     fun pairingAppUri(): String? {
         val addr = _address.value ?: return null
-        return PairingCode(addr.substringBefore(':'), actualPort, _pin.value, core.info.id, core.info.name, core.tls?.port ?: 0, core.tls?.fingerprint.orEmpty()).toAppUri()
+        return PairingCode(addr.substringBefore(':'), actualPort, _pin.value, core.info.id, core.info.name, core.tls?.port ?: 0, core.tls?.fingerprint.orEmpty(), altHosts).toAppUri()
     }
 
     fun stop() {
@@ -253,6 +290,8 @@ class ReceiverRuntime(
         networkCallback?.let { cb -> runCatching { connectivity?.unregisterNetworkCallback(cb) } }
         networkCallback = null
         net.shutdownNow()
+        runCatching { beacon?.close() }
+        beacon = null
         synchronized(this) {
             runCatching { advertisement?.close() }
             advertisement = null
@@ -265,6 +304,26 @@ class ReceiverRuntime(
         runCatching { server.stop() }
     }
 
+    /**
+     * Разрешение «Поверх других окон»: без него Android 10+ не даёт запустить экран из фона после включения питания (автозапуск
+     * молча не срабатывает, зал остаётся на рабочем столе приставки). Проверяется только там, где приложение его просит в манифесте
+     * (Deixis TV). Возвращает короткую пометку для строки состояния на экране ожидания; пусто — всё в порядке или не требуется.
+     */
+    private fun overlayNote(): String = runCatching {
+        if (android.os.Build.VERSION.SDK_INT < 23 || loopbackOnly) return@runCatching ""
+        @Suppress("DEPRECATION")
+        val asked = appContext.packageManager.getPackageInfo(appContext.packageName, android.content.pm.PackageManager.GET_PERMISSIONS)
+            .requestedPermissions.orEmpty().contains(android.Manifest.permission.SYSTEM_ALERT_WINDOW)
+        if (!asked || android.provider.Settings.canDrawOverlays(appContext)) {
+            overlayWarned = false
+            return@runCatching ""
+        }
+        if (!overlayWarned) { overlayWarned = true; app.deixis.diag.Log.w("net", "нет разрешения «Поверх других окон»: автозапуск после включения не сработает") }
+        " · " + Words.overlayMissing
+    }.getOrDefault("")
+
+    private var overlayWarned = false
+
     private fun cacheLimit(dir: File): Long {
         // Не больше 10 ГБ и не больше половины свободного места.
         val free = dir.usableSpace
@@ -272,3 +331,5 @@ class ReceiverRuntime(
     }
 }
 
+private const val FALLBACK_FIRST = 10
+private const val FALLBACK_COUNT = 10

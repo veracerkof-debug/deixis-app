@@ -290,6 +290,12 @@ object Discovery {
     internal fun knownTargets(known: List<HostPort>): List<Pair<String, Int>> =
         known.flatMap { k -> (listOf(k.port) + ALL_PORTS).map { k.host to it } }.distinct()
 
+    /**
+     * Короткая проба запомненных адресов без обхода подсети: у каждого его порт и запасные 47830–47839 (десяток соединений на экран).
+     * Для автопереподключения, когда экран ушёл на другой порт или адрес, а поиск выключен.
+     */
+    suspend fun probeKnown(known: List<HostPort>): List<FoundReceiver> = probeTargets(knownTargets(known)).found
+
     /** Результат опроса списка адресов: найденные экраны и число адресов, где вообще кто-то ответил (даже отказом). */
     internal class Sweep(val found: List<FoundReceiver>, val alive: Int)
 
@@ -350,10 +356,26 @@ object Discovery {
         return probeTargets(targets).found
     }
 
+    /**
+     * Привязка пробных сокетов к сети платформой (Android: Wi-Fi без интернета не «сеть по умолчанию», и обычное соединение в его подсеть
+     * уходит в мобильную). Вызывается до `connect`; параметр — адрес, куда пойдёт соединение. Сбой привязки не мешает пробе.
+     */
+    @Volatile var socketBinder: ((java.net.Socket, String) -> Unit)? = null
+    /** То же для UDP-сокета отклика: привязка по своему адресу сети. */
+    @Volatile var datagramBinder: ((java.net.DatagramSocket, InetAddress?) -> Unit)? = null
+    /** Открытие `GET /info` через нужную сеть платформы; null — открыть обычным путём. */
+    @Volatile var urlOpener: ((java.net.URL) -> java.net.URLConnection?)? = null
+
+    private fun openUrl(url: java.net.URL): java.net.HttpURLConnection =
+        (runCatching { urlOpener?.invoke(url) }.getOrNull() ?: url.openConnection()) as java.net.HttpURLConnection
+
     private fun probe(ip: String, port: Int): ProbeResult {
         var alive = false
         val open = try {
-            java.net.Socket().use { it.connect(java.net.InetSocketAddress(ip, port), SCAN_CONNECT_MS); true }
+            java.net.Socket().use { sock ->
+                socketBinder?.let { b -> runCatching { b(sock, ip) } }
+                sock.connect(java.net.InetSocketAddress(ip, port), SCAN_CONNECT_MS); true
+            }
         } catch (e: java.net.ConnectException) {
             // «Отказано»: адрес жив, порт закрыт. Для вывода «изоляция клиентов» важно отличать это от молчания.
             alive = e.message?.contains("refused", ignoreCase = true) == true
@@ -361,7 +383,7 @@ object Discovery {
         } catch (e: Exception) { false }
         if (!open) return ProbeResult(alive, null)
         val found = runCatching {
-            val c = java.net.URL("http://$ip:$port/info").openConnection() as java.net.HttpURLConnection
+            val c = openUrl(java.net.URL("http://$ip:$port/info"))
             c.connectTimeout = SCAN_HTTP_MS; c.readTimeout = SCAN_HTTP_MS
             try {
                 if (c.responseCode != 200) return@runCatching null
@@ -526,7 +548,7 @@ object Discovery {
     }
 
     private fun infoOf(ip: String, port: Int): ReceiverInfo? {
-        val c = java.net.URL("http://$ip:$port/info").openConnection() as java.net.HttpURLConnection
+        val c = openUrl(java.net.URL("http://$ip:$port/info"))
         c.connectTimeout = FIRST_REACHABLE_MS; c.readTimeout = FIRST_REACHABLE_MS
         return try {
             if (c.responseCode != 200) null else DeixisJson.decodeFromString(ReceiverInfo.serializer(), c.inputStream.readBytes().decodeToString())
@@ -679,3 +701,23 @@ data class LocalNet(val address: Inet4Address, val prefix: Int = 24, val others:
 
 /** Адрес экрана: хост и порт. */
 data class HostPort(val host: String, val port: Int)
+
+/**
+ * Окна автопереподключения для запомненных экранов: у каждого потерянного экрана своё окно поиска длиной [windowMs]. Экран вернулся —
+ * его окно закрывается, пропал снова — открывается новое. Один экран, которого нет постоянно, не гасит окна остальных
+ * (прежний общий признак после первого окна больше не менялся, и автопереподключение глохло).
+ */
+class LostWindows(private val windowMs: Long) {
+    private val until = HashMap<String, Long>()
+
+    /**
+     * Обновляет окна по набору [lost] (запомненные экраны без связи) и возвращает момент, до которого поиск нужен; не больше [now] — не нужен.
+     * Новый потерянный экран получает окно от [now]; у вернувшегося окно снимается.
+     */
+    @Synchronized
+    fun update(lost: Set<String>, now: Long): Long {
+        until.keys.retainAll(lost)
+        for (id in lost) until.getOrPut(id) { now + windowMs }
+        return until.values.maxOrNull() ?: 0L
+    }
+}

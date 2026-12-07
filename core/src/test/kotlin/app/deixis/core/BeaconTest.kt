@@ -1,5 +1,6 @@
 package app.deixis.core
 
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import java.net.Inet4Address
 import java.net.InetAddress
@@ -214,5 +215,33 @@ class BeaconTest {
         assertTrue(Discovery.sameSubnet(ip("192.168.1.5"), ip("192.168.1.200"), 24))
         assertFalse(Discovery.sameSubnet(ip("192.168.1.5"), ip("192.168.2.5"), 24))
         assertTrue(Discovery.sameSubnet(ip("192.168.1.5"), ip("192.168.2.5"), 22), "/22 охватывает 192.168.0–3")
+    }
+
+    @Test
+    fun lostWindowsAreIndependentPerScreen() {
+        val w = LostWindows(1_000)
+        assertEquals(1_000, w.update(setOf("a"), 0), "первое окно")
+        assertEquals(1_000, w.update(setOf("a"), 900), "тот же экран не продлевает окно")
+        // «a» всё ещё потерян и окно истекло, а потерялся «b»: у него своё свежее окно.
+        assertEquals(3_000, w.update(setOf("a", "b"), 2_000))
+        // «b» вернулся и снова пропал — окно открывается заново.
+        assertEquals(1_000, w.update(setOf("a"), 2_500), "«b» вернулся — его окно снято")
+        assertEquals(5_000, w.update(setOf("a", "b"), 4_000), "«b» пропал снова — окно новое")
+        assertEquals(0, LostWindows(1_000).update(emptySet(), 10), "потерянных нет — окна нет")
+    }
+
+    @Test
+    fun browsePublishesKnownReceiverFirst() = runBlocking {
+        val dir = kotlin.io.path.createTempDirectory("scan4").toFile()
+        val core = ReceiverCore(ReceiverInfo("kn-id", "Известный", "android-tv", "1"), FileStore(java.io.File(dir, "files")), Pairing(MemoryTokenStore()))
+        val server = ReceiverServer(core, port = 0)
+        val port = server.start()
+        try {
+            val first = kotlinx.coroutines.withTimeout(15_000) {
+                Discovery.browse(ip("127.0.0.1"), 24, known = { listOf(HostPort("127.0.0.1", port)) }, sweepWhen = { false })
+                    .first { l -> l.any { it.id == "kn-id" } }
+            }
+            assertEquals(port, first.first { it.id == "kn-id" }.port)
+        } finally { server.stop(); dir.deleteRecursively() }
     }
 }
