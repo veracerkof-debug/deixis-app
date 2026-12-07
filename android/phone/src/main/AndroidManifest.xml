@@ -26,6 +26,7 @@
     <application
         android:name=".PhoneApp"
         android:allowBackup="false"
+        android:largeHeap="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:banner="@drawable/banner"
         android:icon="@drawable/ic_launcher"

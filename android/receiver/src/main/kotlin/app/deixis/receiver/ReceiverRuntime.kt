@@ -174,13 +174,21 @@ class ReceiverRuntime(
      * Сервер экрана обязан слушать свой порт: на проекторе он мог пропасть (сбой, система сняла сокет), а экран при этом
      * показывает адрес и PIN, и телефон получает «соединение отклонено». Порт закрыт — сервер поднимается заново.
      */
+    private var deadChecks = 0
+
     private fun ensureListening() {
         if (loopbackOnly || actualPort == 0) return
-        val alive = runCatching { java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", actualPort), 700); true } }.getOrDefault(false)
+        val alive = runCatching { java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", actualPort), 2_000); true } }.getOrDefault(false)
         val lan = currentAddress()?.let { a -> runCatching { java.net.Socket().use { it.connect(java.net.InetSocketAddress(a, actualPort), 700); true } }.getOrDefault(false) }
         _diag.value = if (!alive) "порт закрыт" else "порт открыт${when (lan) { true -> " и по адресу сети"; false -> ", но не по адресу сети"; null -> "" }} · входов ${core.inbound.get()}"
-        if (alive) return
-        app.deixis.diag.Log.w("net", "Порт $actualPort не отвечает: сервер экрана перезапускается")
+        if (alive) { deadChecks = 0; return }
+        // Одна неудачная проверка — не повод перезапускать сервер: перезапуск рвёт все связи, а телефон в спящем режиме или без сети
+        // отвечает не сразу (в журнале автора сервер перезапускался десятки раз без причины). Перезапуск — после трёх подряд (≈45 с)
+        // и только при живой сети.
+        if (currentAddress() == null) return
+        if (++deadChecks < 3) { app.deixis.diag.Log.w("net", "Порт $actualPort не отвечает ($deadChecks из 3)"); return }
+        deadChecks = 0
+        app.deixis.diag.Log.w("net", "Порт $actualPort не отвечает три проверки подряд: сервер экрана перезапускается")
         runCatching {
             runCatching { server.stop() }
             server = ReceiverServer(core, port, "0.0.0.0", tls = tlsId)

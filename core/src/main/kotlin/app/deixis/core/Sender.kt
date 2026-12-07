@@ -287,7 +287,7 @@ class SenderClient(
                     refreshTlsPort()
                 }
                 delay(pause)
-                pause = (pause * 2).coerceAtMost(5_000)
+                pause = (pause * 2).coerceAtMost(2_000)
             }
         }
     }

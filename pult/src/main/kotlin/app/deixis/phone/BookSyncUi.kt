@@ -47,9 +47,13 @@ fun TextbookSyncCard(c: Controller) {
                     val meta = app.deixis.core.book.BookSync.remote()
                     if (meta.version == have && c.books.list.value.isNotEmpty()) return@withContext "Уже последняя версия ($have)"
                     status = "Загрузка учебника…"
-                    val text = app.deixis.core.book.BookSync.fetch(java.io.File(c.platform.cacheDir, "textbook.part")) { n -> status = "Загружено ${n / 1_048_576} МБ" }
-                    val (id, report) = c.books.import(text)
-                    if (id == null) "Файл учебника не прошёл проверку: ${report.errors.size} ошибок"
+                    val dir = java.io.File(c.platform.cacheDir, "textbook").also { it.mkdirs() }
+                    val out = java.io.File(dir, "book.json")
+                    app.deixis.core.book.BookSync.fetchTo(java.io.File(dir, "book.gz"), out) { n -> status = "Загружено ${n / 1_048_576} МБ" }
+                    status = "Установка…"
+                    val id = c.books.importTrusted(out)
+                    out.delete()
+                    if (id == null) "Файл учебника не прошёл проверку"
                     else { prefs.edit { putString("version", meta.version) }; have = meta.version; "Готово: версия ${meta.version}" }
                 }
             }.getOrElse { "Не вышло: ${it.message ?: "нет связи"}" }

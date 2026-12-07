@@ -25,7 +25,22 @@ object BookSync {
     suspend fun remote(source: ReleaseSource = GitHubReleases()): Meta =
         DeixisJson.decodeFromString(Meta.serializer(), source.text(META_URL))
 
-    /** Скачать и распаковать книгу в [tmp]; возвращает текст книги. Файлы [tmp] удаляются. */
+    /**
+     * Скачать книгу и распаковать в файл [out] потоком: большая книга (десятки МБ текста) не держится в памяти строкой —
+     * на телефоне с лимитом 256 МБ это давало почти полную кучу. Файл сжатого скачивания [tmp] удаляется.
+     */
+    suspend fun fetchTo(tmp: File, out: File, source: ReleaseSource = GitHubReleases(), onProgress: (Long) -> Unit = {}): File {
+        tmp.parentFile?.mkdirs()
+        try {
+            source.download(BOOK_URL, tmp, onProgress)
+            GZIPInputStream(tmp.inputStream().buffered()).use { gz -> out.outputStream().buffered().use { gz.copyTo(it) } }
+            return out
+        } finally {
+            tmp.delete()
+        }
+    }
+
+    /** Скачать и распаковать книгу в [tmp]; возвращает текст книги (для небольших книг и тестов). */
     suspend fun fetch(tmp: File, source: ReleaseSource = GitHubReleases(), onProgress: (Long) -> Unit = {}): String {
         tmp.parentFile?.mkdirs()
         try {

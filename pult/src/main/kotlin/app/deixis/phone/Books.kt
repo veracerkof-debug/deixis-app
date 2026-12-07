@@ -11,6 +11,7 @@ import app.deixis.core.book.BookOp
 import app.deixis.core.book.BookSection
 import app.deixis.core.book.BookFile
 import app.deixis.core.book.BookJson
+import kotlinx.serialization.json.decodeFromStream
 import app.deixis.core.book.BookKinds
 import app.deixis.core.book.BookLesson
 import app.deixis.core.book.BookPage
@@ -51,11 +52,31 @@ class BookStore(private val dir: File) {
 
     fun reload() { _list.value = scan() }
 
-    @Volatile private var cached: Pair<String, BookFile>? = null
+    /** Открытая книга — мягкая ссылка: большая книга (учебник) занимает много памяти, и системе должно быть можно её освободить. */
+    @Volatile private var cached: java.lang.ref.SoftReference<Pair<String, BookFile>>? = null
 
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     fun read(id: String): BookFile? {
-        cached?.takeIf { it.first == id }?.let { return it.second }
-        return runCatching { BookJson.decodeFromString(BookFile.serializer(), fileOf(id).readText()) }.getOrNull()?.also { cached = id to it }
+        cached?.get()?.takeIf { it.first == id }?.let { return it.second }
+        // Потоком из файла: строка на десятки МБ не создаётся.
+        return runCatching { fileOf(id).inputStream().buffered().use { BookJson.decodeFromStream(BookFile.serializer(), it) } }.getOrNull()?.also { cached = java.lang.ref.SoftReference(id to it) }
+    }
+
+    /**
+     * Принять файл книги с проверенного источника (учебник с сайта: выгрузка уже проверена автором) без полной проверки текстом:
+     * один проход потоком, без дерева JSON и копий. Файл [src] становится книгой (переносится).
+     */
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    fun importTrusted(src: File): String? {
+        val b = runCatching { src.inputStream().buffered().use { BookJson.decodeFromStream(BookFile.serializer(), it) } }.getOrNull() ?: return null
+        if (b.id.isBlank() || b.title.isBlank() || b.chapters.isEmpty()) return null
+        dir.mkdirs()
+        val target = fileOf(b.id)
+        if (!src.renameTo(target)) { src.copyTo(target, overwrite = true); src.delete() }
+        metaOf(b.id).writeText(listOf(b.title, b.subtitle.replace('\n', ' '), b.chapters.size, b.chapters.sumOf { it.lessons.size }).joinToString("\n"))
+        cached = java.lang.ref.SoftReference(b.id to b)
+        reload()
+        return b.id
     }
 
     /** Принять файл книги: проверка как у любого файла; без ошибок — книга в списке (одноимённая заменяется). */
@@ -68,7 +89,7 @@ class BookStore(private val dir: File) {
         tmp.writeText(text)
         if (!tmp.renameTo(fileOf(id))) { fileOf(id).writeText(text); tmp.delete() }
         metaOf(id).writeText(listOf(b.title, b.subtitle.replace('\n', ' '), b.chapters.size, b.chapters.sumOf { it.lessons.size }).joinToString("\n"))
-        cached = id to b
+        cached = java.lang.ref.SoftReference(id to b)
         reload()
         return id to report
     }
@@ -76,7 +97,7 @@ class BookStore(private val dir: File) {
     /** Встроенный пример: урок «Прилагательные от существительных» с теорией, таблицами, упражнениями и живым уроком. */
     fun installSample(): String? = BookStore::class.java.getResourceAsStream("/book/sample-nn.deixis-book.json")?.use { it.readBytes().decodeToString() }?.let { import(it).first }
 
-    fun delete(id: String) { runCatching { fileOf(id).delete(); metaOf(id).delete() }; if (cached?.first == id) cached = null; reload() }
+    fun delete(id: String) { runCatching { fileOf(id).delete(); metaOf(id).delete() }; if (cached?.get()?.first == id) cached = null; reload() }
 }
 
 /**
