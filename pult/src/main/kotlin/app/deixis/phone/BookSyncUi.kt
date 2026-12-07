@@ -24,10 +24,10 @@ class TextbookSync(private val c: Controller, private val ui: Ui, private val sc
     var busy by mutableStateOf(false)
     var progress by mutableStateOf("")
 
-    /** Вшитый в сборку учебник ставится сам при первом входе (если на устройстве книги ещё нет): ни сети, ни GitHub. */
+    /** Вшитый в сборку учебник (с ответами) ставится сам при первом входе и при новой сборке: ни сети, ни GitHub. */
     suspend fun installBundled() {
-        if (have.isNotBlank() && c.books.list.value.isNotEmpty()) return
         val (version, gz) = c.platform.bundledTextbook() ?: return
+        if (have == version && c.books.list.value.isNotEmpty()) return
         busy = true; progress = "Установка учебника…"
         val ok = withContext(Dispatchers.IO) {
             runCatching {
@@ -42,6 +42,8 @@ class TextbookSync(private val c: Controller, private val ui: Ui, private val sc
 
     fun run() {
         if (busy) return
+        // Вшитая версия — с ответами к упражнениям; на сайте книга без ответов, поэтому заменять её нельзя (обновляется новой сборкой).
+        if (have.endsWith("+otvety")) { ui.toast("Вшита версия учебника с ответами; она обновляется вместе с новой сборкой"); return }
         busy = true
         progress = "Проверка версии…"
         scope.launch {
