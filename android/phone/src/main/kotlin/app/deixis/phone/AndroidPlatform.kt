@@ -40,6 +40,12 @@ class AndroidPlatform(private val app: Application) : Platform {
     val hotspotImpl by lazy { AndroidHotspot(app) }
     override val hotspot: HotspotControl get() = hotspotImpl
     override val qrScan: QrScanControl = AndroidQrScan
+    @Suppress("DEPRECATION")
+    override fun wifiLevel(): Int? = runCatching {
+        val wm = app.applicationContext.getSystemService(Context.WIFI_SERVICE) as android.net.wifi.WifiManager
+        val info = wm.connectionInfo ?: return null
+        if (info.networkId == -1 || info.rssi <= -127) null else android.net.wifi.WifiManager.calculateSignalLevel(info.rssi, 5)
+    }.getOrNull()
     override fun bundledTextbook(): Pair<String, InputStream>? = runCatching {
         val version = app.assets.open("textbook.version").use { it.readBytes().decodeToString().trim() }
         version to app.assets.open("textbook.deixis-book.json.gz")

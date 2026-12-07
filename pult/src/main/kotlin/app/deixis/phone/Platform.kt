@@ -29,6 +29,8 @@ interface Platform {
     val edition: Edition get() = Edition.STANDARD
     /** Своя точка доступа Wi-Fi (когда сети нет); null — устройство её не умеет (компьютер, ТВ). */
     val hotspot: HotspotControl? get() = null
+    /** Уровень сигнала Wi-Fi, к которому подключено устройство: 0 (слабый) … 4 (отличный); null — не по Wi-Fi или неизвестно. */
+    fun wifiLevel(): Int? = null
     /** Сканер QR камерой; null — у устройства его нет (компьютер, ТВ). */
     val qrScan: QrScanControl? get() = null
     /** Учебник, вшитый в сборку (Dev): версия и gzip-поток книги; null — в этой сборке его нет. */

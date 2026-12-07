@@ -191,6 +191,8 @@ private fun SetMenu(c: Controller, ui: Ui, s: Setlist) {
 
 // ——— Устройства ———
 
+private const val WIFI_POLL_MS = 5_000L
+
 @Composable
 fun DevicesScreen(c: Controller, h: HolyricsSource, ui: Ui) {
     val outputs by c.outputs.collectAsState()
@@ -200,7 +202,10 @@ fun DevicesScreen(c: Controller, h: HolyricsSource, ui: Ui) {
     val host = LocalHost.current
     val sharing by c.sharing.collectAsState()
     Column(Modifier.fillMaxSize()) {
-        Header(L.tabDevices) { Gear(c, ui) }
+        // Уровень Wi-Fi телефона: от него зависит, что отправлять заранее (слабая сеть — только ближайшее).
+        var wifi by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<Int?>(null) }
+        androidx.compose.runtime.LaunchedEffect(Unit) { while (true) { wifi = host.platform.wifiLevel(); kotlinx.coroutines.delay(WIFI_POLL_MS) } }
+        Header(L.tabDevices) { wifi?.let { WifiBars(it) }; Gear(c, ui) }
         Column(wide.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = T.gutter)) {
             // Без сети телефон не подключить — но показ идёт: пульт на самом компьютере работает без сети.
             if (host.platform.features.desktop && host.platform.lanAddress == null) Note(L.noNetworkDesktop, Modifier.padding(top = T.gap))

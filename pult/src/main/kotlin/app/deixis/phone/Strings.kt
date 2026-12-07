@@ -76,6 +76,14 @@ object L {
         ms < 300 -> t("связь слабая · $ms мс", "aloqa zaif · $ms ms", "link weak · $ms ms")
         else -> t("связь плохая · $ms мс", "aloqa yomon · $ms ms", "link poor · $ms ms")
     }
+    fun wifiLevelText(level: Int): String = when {
+        level >= 4 -> t("Wi-Fi: отличный сигнал", "Wi-Fi: signal a’lo", "Wi-Fi: excellent signal")
+        level == 3 -> t("Wi-Fi: хороший сигнал", "Wi-Fi: signal yaxshi", "Wi-Fi: good signal")
+        level == 2 -> t("Wi-Fi: слабый сигнал", "Wi-Fi: signal zaif", "Wi-Fi: weak signal")
+        else -> t("Wi-Fi: очень слабый сигнал", "Wi-Fi: signal juda zaif", "Wi-Fi: very weak signal")
+    }
+    val weakLinkGentle: String get() = t("Связь слабая: заранее отправлены ближайшие файлы, остальные уйдут, когда понадобятся", "Aloqa zaif: yaqin fayllar oldindan yuborildi, qolganlari kerak bo‘lganda yuboriladi", "The link is weak: the nearest files are sent ahead, the rest go when needed")
+    val sharePackage: String get() = t("Отдать по Wi-Fi", "Wi-Fi orqali berish", "Share over Wi-Fi")
     val schemeAll: String get() = t("Все", "Hammasi", "All")
     val schemeRowsOf: (Int, Int) -> String get() = { n, m -> t("Строк: $n из $m", "Qator: $n / $m", "Rows: $n of $m") }
     val drillNext: String get() = t("Дальше", "Keyingisi", "Next")

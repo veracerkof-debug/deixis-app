@@ -75,8 +75,44 @@ fun InstallersSheet(c: Controller) {
         if (files.isEmpty()) Cell("Пока пусто", "Нажмите «Скачать свежие для всех устройств» (нужен интернет, один раз)", chevron = null)
         files.forEachIndexed { i, (version, f) ->
             if (i > 0) Sep()
-            Cell(f.name, "версия $version · ${f.length() / 1_048_576} МБ — нажать, чтобы удалить", kind = "info", chevron = null, onClick = { f.delete(); f.parentFile?.takeIf { it.list().isNullOrEmpty() }?.delete(); tick++ })
+            Cell(f.name, "версия $version · ${f.length() / 1_048_576} МБ", kind = "info", chevron = null) {
+                androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(T.gapXs), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Pill(L.sharePackage, icon = "send") { ui.push(f.name) { SharePackageSheet(f) } }
+                    IconBtn("trash", "Удалить ${f.name}", P.current.red) { f.delete(); f.parentFile?.takeIf { it.list().isNullOrEmpty() }?.delete(); tick++ }
+                }
+            }
         }
+    }
+}
+// i18n:on
+
+// i18n:off
+/**
+ * Отдать установщик другому телефону или компьютеру по Wi-Fi: на этом устройстве поднимается раздача файла по случайной ссылке, а QR открывает её
+ * на втором устройстве (скачать и поставить). Раздача живёт, пока открыто это окно. Интернет не нужен — только одна сеть.
+ */
+@Composable
+private fun SharePackageSheet(file: File) {
+    val server = remember { app.deixis.core.DlnaFileServer() }
+    var url by remember { mutableStateOf<String?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(file) {
+        runCatching {
+            val address = app.deixis.core.Discovery.localAddress()?.hostAddress ?: error("нет адреса в сети")
+            server.start()
+            url = server.share(file, "application/octet-stream", address)
+        }.onFailure { failed = true }
+    }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { runCatching { server.stop() } } }
+    val u = url
+    when {
+        u != null -> {
+            Note("Наведите камеру второго устройства на QR (оба в одной сети Wi-Fi) — файл скачается. Раздача идёт, пока это окно открыто.")
+            androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().padding(vertical = T.gap), contentAlignment = androidx.compose.ui.Alignment.Center) { Qr(u) }
+            Txt(u, T.fLabel, P.current.l2)
+        }
+        failed -> Note("Не получилось начать раздачу: нет подключения к сети Wi-Fi.")
+        else -> Note("Запуск раздачи…")
     }
 }
 // i18n:on

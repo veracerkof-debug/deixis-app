@@ -1541,6 +1541,8 @@ class Controller(val platform: Platform) {
     }
 
     private val sending = mutableMapOf<String, Deferred<FileRef>>()
+    private val WEAK_LINK_MS = 300
+    private val WEAK_LINK_AHEAD = 2
 
     /**
      * Файлы элемента — на все подключённые экраны заранее, в фоне: в зале остаётся то, что там идёт,
@@ -1575,8 +1577,12 @@ class Controller(val platform: Platform) {
         val ids = activeSet.value?.items.orEmpty()
         val files = ids.mapNotNull(::item).filter(::canSendAhead)
         if (outs.value.none { it.client.connection.value is Connection.Connected }) return -1
-        files.forEach { sendAhead(it) }
-        return files.size
+        // Связь слабая (отклик экрана ≥ 300 мс): заранее — только ближайшие файлы, остальные уйдут сами, когда понадобятся.
+        val weak = outs.value.any { (it.client.latency.value ?: 0) >= WEAK_LINK_MS }
+        val chosen = if (weak) files.take(WEAK_LINK_AHEAD) else files
+        chosen.forEach { sendAhead(it) }
+        if (weak && chosen.size < files.size) scope.launch { messages.emit(L.weakLinkGentle) }
+        return chosen.size
     }
 
     /** У элемента есть файл, который экран хранит у себя: фото, видео, PDF. */
