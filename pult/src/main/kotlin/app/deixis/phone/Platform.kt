@@ -31,6 +31,8 @@ interface Platform {
     val hotspot: HotspotControl? get() = null
     /** Сканер QR камерой; null — у устройства его нет (компьютер, ТВ). */
     val qrScan: QrScanControl? get() = null
+    /** Учебник, вшитый в сборку (Dev): версия и gzip-поток книги; null — в этой сборке его нет. */
+    fun bundledTextbook(): Pair<String, InputStream>? = null
     /** Доступ к экрану этого устройства; null — у устройства нет своего экрана. */
     val access: AccessControl? get() = null
     /** Брандмауэр Windows; null — не Windows. */

@@ -67,6 +67,8 @@ android {
     buildFeatures { compose = true; buildConfig = true }
     // Пульт — общий с компьютером (pult/): здесь к нему добавляется только Android.
     sourceSets["main"].java.srcDir("../../pult/src/main/kotlin")
+    // Dev: учебник «Интерактивный русский» вшит в сборку (devAssets), чтобы он был без интернета и без GitHub.
+    if (deixisEdition == "dev") sourceSets["main"].assets.srcDir("src/devAssets")
     packaging { resources { excludes += setOf("META-INF/INDEX.LIST", "META-INF/DEPENDENCIES", "META-INF/*.kotlin_module", "META-INF/versions/9/OSGI-INF/MANIFEST.MF") } }
 }
 

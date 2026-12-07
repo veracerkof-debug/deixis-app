@@ -24,6 +24,22 @@ class TextbookSync(private val c: Controller, private val ui: Ui, private val sc
     var busy by mutableStateOf(false)
     var progress by mutableStateOf("")
 
+    /** Вшитый в сборку учебник ставится сам при первом входе (если на устройстве книги ещё нет): ни сети, ни GitHub. */
+    suspend fun installBundled() {
+        if (have.isNotBlank() && c.books.list.value.isNotEmpty()) return
+        val (version, gz) = c.platform.bundledTextbook() ?: return
+        busy = true; progress = "Установка учебника…"
+        val ok = withContext(Dispatchers.IO) {
+            runCatching {
+                val out = java.io.File(java.io.File(c.platform.cacheDir, "textbook").also { it.mkdirs() }, "bundled.json")
+                java.util.zip.GZIPInputStream(gz.buffered()).use { z -> out.outputStream().buffered().use { z.copyTo(it) } }
+                c.books.importTrusted(out).also { out.delete() }
+            }.getOrNull() != null
+        }
+        if (ok) { prefs.edit { putString("version", version) }; have = version }
+        progress = ""; busy = false
+    }
+
     fun run() {
         if (busy) return
         busy = true
@@ -56,7 +72,9 @@ class TextbookSync(private val c: Controller, private val ui: Ui, private val sc
 fun rememberTextbookSync(c: Controller, ui: Ui): TextbookSync? {
     if (!c.platform.edition.textbookSync) return null
     val scope = rememberCoroutineScope()
-    return remember { TextbookSync(c, ui, scope) }
+    val sync = remember { TextbookSync(c, ui, scope) }
+    androidx.compose.runtime.LaunchedEffect(Unit) { sync.installBundled() }
+    return sync
 }
 
 /** Маленькая строка обновления учебника: версия мелким шрифтом и значок «обновить» (в шапке раздела, а не карточкой на пол-экрана). */

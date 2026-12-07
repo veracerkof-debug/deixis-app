@@ -40,6 +40,10 @@ class AndroidPlatform(private val app: Application) : Platform {
     val hotspotImpl by lazy { AndroidHotspot(app) }
     override val hotspot: HotspotControl get() = hotspotImpl
     override val qrScan: QrScanControl = AndroidQrScan
+    override fun bundledTextbook(): Pair<String, InputStream>? = runCatching {
+        val version = app.assets.open("textbook.version").use { it.readBytes().decodeToString().trim() }
+        version to app.assets.open("textbook.deixis-book.json.gz")
+    }.getOrNull()
     override val filesDir: File get() = app.filesDir
     override val cacheDir: File get() = app.cacheDir
     override val deviceName: String = Settings.Global.getString(app.contentResolver, Settings.Global.DEVICE_NAME) ?: Build.MODEL
