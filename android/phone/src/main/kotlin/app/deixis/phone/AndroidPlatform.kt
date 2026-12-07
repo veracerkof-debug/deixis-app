@@ -1,5 +1,6 @@
 package app.deixis.phone
 
+import app.deixis.receiver.AndroidNet
 import android.app.Application
 import android.content.Context
 import android.content.Intent
@@ -294,7 +295,7 @@ class AndroidPlatform(private val app: Application) : Platform {
         } else runCatching { multicastLock?.release() }
     }
 
-    override val networkKicks: kotlinx.coroutines.flow.Flow<Unit> get() = app.deixis.receiver.AndroidNet.kicks(app)
+    override val networkKicks: kotlinx.coroutines.flow.Flow<Unit> get() = AndroidNet.kicks(app)
 
     override fun stopScreenShare() = ScreenShareService.stop(app)
 
