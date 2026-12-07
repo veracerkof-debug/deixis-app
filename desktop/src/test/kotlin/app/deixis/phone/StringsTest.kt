@@ -61,15 +61,26 @@ class StringsTest {
         val found = mutableListOf<String>()
         dirs.flatMap { d -> d.listFiles { f -> f.extension == "kt" && f.name != "Strings.kt" }!!.toList() }.sorted().forEach { f ->
             val lines = f.readLines()
-            val off = mutableSetOf<Int>()
+            // Строка → открывающая пометка `// i18n:off` её участка.
+            val off = mutableMapOf<Int, String>()
             var on = true
+            var opener = ""
             lines.forEachIndexed { i, l ->
-                if (l.trim().startsWith("// i18n:off")) on = false
-                if (!on) off += i + 1
+                if (l.trim().startsWith("// i18n:off")) { on = false; opener = l }
+                if (!on) off[i + 1] = opener
                 if (l.trim().startsWith("// i18n:on")) on = true
             }
             for ((line, text) in kotlinLiterals(f.readText())) {
-                if (line in off || !cyrillic.containsMatchIn(text)) continue
+                if (!cyrillic.containsMatchIn(text)) continue
+                val opened = off[line]
+                if (opened != null) {
+                    // Под пометкой допустимо только: целиком Dev-экран, запись журнала, промпт ИИ, данные демо-набора.
+                    val src = lines[line - 1]
+                    if (f.name in ALLOWED_OFF || "Log." in src || "demo" in opened.lowercase() || "демо-набора" in opened ||
+                        AI_PROMPT_MARKERS.any { it in text || it in src }) continue
+                    found += "${f.name}:$line под i18n:off, но это не журнал, не промпт ИИ и не Dev-экран: «$text»"
+                    continue
+                }
                 if (ALLOWED[f.name]?.contains(text) == true) continue
                 found += "${f.name}:$line «$text»"
             }
@@ -78,6 +89,17 @@ class StringsTest {
     }
 
     private companion object {
+        /**
+         * Файлы, где `// i18n:off` закрывает интерфейс целиком: экраны только для сборки Dev (разработчик, не оператор;
+         * в Play и у операторов их нет). Список держится коротким: пользовательский экран сюда не добавляется.
+         */
+        val ALLOWED_OFF = setOf(
+            "DevDevicesUi.kt", "DevFilesUi.kt", "DevToolsUi.kt", "InstallersUi.kt", "UpdatePushUi.kt", "LicenseUi.kt",
+        )
+
+        /** Обрамление промптов ИИ: это текст для модели, а не интерфейс. */
+        val AI_PROMPT_MARKERS = listOf("ВЛОЖЕНИЕ", "Человек: ", "Помощник: ", "Запрос человека")
+
         /** Русский, который остаётся в коде: не интерфейс. Список держится коротким. */
         val ALLOWED = mapOf(
             // Журнал (android.util.Log) читает разработчик, а не оператор.
@@ -87,6 +109,8 @@ class StringsTest {
             "HdmiOutput.kt" to setOf("беспровод"),
             // Имя сетлиста демо-набора — его признак в данных; и старая демо-тема узнаётся по имени.
             "Controller.kt" to setOf("Демо", "Горы", "поиск экранов остановился", "Сбой фоновой работы пульта"),
+            // Демо-набор, вынесенный из Controller: те же признаки в данных.
+            "DemoSet.kt" to setOf("Демо", "Горы"),
         )
     }
 }

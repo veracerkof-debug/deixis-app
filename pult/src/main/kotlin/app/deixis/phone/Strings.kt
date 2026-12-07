@@ -3,6 +3,11 @@ package app.deixis.phone
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.util.Locale
+import app.deixis.core.PowerAction
+import app.deixis.core.QR_MAX
+import app.deixis.core.QrKind
+import app.deixis.core.classroom.ClassEvent
+import app.deixis.core.classroom.ClassEventKind
 
 /** Язык интерфейса пульта: русский (основной), узбекский латиницей, английский. */
 enum class Lang(val code: String) { RU("ru"), UZ("uz"), EN("en") }
@@ -1845,4 +1850,298 @@ object L {
         "Eslab qolingan ekran boshqa tarmoqda edi. Telefon ekran bilan bir tarmoqda bo‘lishi yoki kirish nuqtasi kerak.",
         "The remembered screen was on another network. The phone must be on the screen’s network, or use a hotspot.",
     )
+
+    // Звук трансляции, экран «Куда» и «В браузере экрана».
+    val audioOutHead: String get() = t("Звуковой выход", "Audio chiqish", "Audio output")
+    val audioOutDefaultSub: String get() = t("Выход, выбранный в системе", "Tizimda tanlangan chiqish", "Output chosen in the system")
+    val audioOutNote: String get() = t(
+        "Звук трансляции экрана и видео играет на выбранном устройстве: другая колонка, Bluetooth, USB-карта, наушники. Отключили устройство — играет выход по умолчанию. Применяется к следующей трансляции.",
+        "Ekran va video translyatsiyasi tovushi tanlangan qurilmada chiqadi: boshqa karnay, Bluetooth, USB-karta, quloqchin. Qurilma uzilsa, standart chiqish ishlaydi. Keyingi translyatsiyadan boshlab qo‘llanadi.",
+        "Screen and video broadcast sound plays on the chosen device: another speaker, Bluetooth, USB card, headphones. If the device is unplugged, the default output plays. Applies to the next broadcast.",
+    )
+    val audioOutDefaultSubScreen: String get() = t("Выход, выбранный в системе экрана", "Ekran tizimida tanlangan chiqish", "Output chosen in the screen’s system")
+    val audioOutNoteScreen: String get() = t(
+        "Звук трансляции экрана и видео играет на выбранном выходе экрана. Отключили устройство — играет выход по умолчанию.",
+        "Ekran va video translyatsiyasi tovushi ekranning tanlangan chiqishida chiqadi. Qurilma uzilsa, standart chiqish ishlaydi.",
+        "Screen and video broadcast sound plays on the screen’s chosen output. If the device is unplugged, the default output plays.",
+    )
+    val mirrorWhere: String get() = t("Куда", "Qayerga", "Where to")
+    val mirrorMain: String get() = t("главный", "asosiy", "main")
+    val mirrorBrowserHead: String get() = t("В браузере экрана", "Ekran brauzerida", "In the screen’s browser")
+    val mirrorBrowserNote: String get() = t(
+        "Открыть ссылку в браузере смарт-ТВ или компьютера в этой сети (или навести камеру на QR) — и запустить трансляцию.",
+        "Havolani shu tarmoqdagi smart-TV yoki kompyuter brauzerida ochish (yoki kamerani QRga qaratish) va translyatsiyani boshlash.",
+        "Open the link in the browser of a smart TV or computer on this network (or point a camera at the QR) and start the broadcast.",
+    )
+    val soundHall: String get() = t("Звук в зале", "Zaldagi tovush", "Sound in the hall")
+    val soundHallSub: String get() = t("Колонки экрана, куда идёт трансляция", "Translyatsiya boradigan ekran karnaylari", "Speakers of the screen being broadcast to")
+    val soundPhone: String get() = t("Звук на телефоне", "Telefondagi tovush", "Sound on the phone")
+    val soundPhoneSub: String get() = t(
+        "Динамик, наушники, Bluetooth или USB-выход — как выбрано в системе телефона; в зал звук не идёт",
+        "Dinamik, quloqchin, Bluetooth yoki USB-chiqish — telefon tizimida tanlanganidek; zalga tovush chiqmaydi",
+        "Speaker, headphones, Bluetooth or USB output, as chosen in the phone’s system; no sound goes to the hall",
+    )
+
+    // Обновление учебника.
+    val tbInstallingBook: String get() = t("Установка учебника…", "Darslik o‘rnatilmoqda…", "Installing the textbook…")
+    val tbBundledKept: String get() = t("Вшита версия учебника с ответами; она обновляется вместе с новой сборкой", "Javoblari bilan darslik versiyasi o‘rnatilgan; u yangi yig‘ma bilan yangilanadi", "The built-in textbook with answers is installed; it updates with a new build")
+    val tbChecking: String get() = t("Проверка версии…", "Versiya tekshirilmoqda…", "Checking the version…")
+    fun tbLatest(version: String) = t("Учебник последней версии ($version)", "Darslik so‘nggi versiyada ($version)", "The textbook is up to date ($version)")
+    val tbDownloading: String get() = t("Загрузка учебника…", "Darslik yuklanmoqda…", "Downloading the textbook…")
+    fun tbDownloaded(mb: Int) = t("Загружено $mb МБ", "Yuklandi: $mb MB", "Downloaded $mb MB")
+    val tbInstalling: String get() = t("Установка…", "O‘rnatilmoqda…", "Installing…")
+    val tbBadFile: String get() = t("Файл учебника не прошёл проверку", "Darslik fayli tekshiruvdan o‘tmadi", "The textbook file failed verification")
+    fun tbUpdated(version: String) = t("Учебник обновлён: версия $version", "Darslik yangilandi: versiya $version", "Textbook updated: version $version")
+    fun tbFailed(reason: String?) = t("Не вышло: ${reason ?: "нет связи"}", "Bo‘lmadi: ${reason ?: "aloqa yo‘q"}", "Failed: ${reason ?: "no connection"}")
+    val tbNotLoaded: String get() = t("Учебник не загружен", "Darslik yuklanmagan", "Textbook not loaded")
+    fun tbVersion(version: String) = t("Версия учебника $version", "Darslik versiyasi $version", "Textbook version $version")
+    val tbBusy: String get() = t("Идёт загрузка", "Yuklanmoqda", "Downloading")
+    val tbCheckUpdate: String get() = t("Проверить и обновить учебник", "Darslikni tekshirish va yangilash", "Check and update the textbook")
+
+    // Отчёт о проблеме: счётчики без названий и текстов.
+    fun reportCounts(items: Int, setlists: Int) = t("материалов $items, сетлистов $setlists", "materiallar: $items, setlistlar: $setlists", "items $items, setlists $setlists")
+}
+
+/** Строки блока «Питание»: свои, чтобы не трогать общий словарь [L]; те же три языка, без «ты» и «вы». */
+internal object LPower {
+    private fun t(ru: String, uz: String, en: String): String = when (I18n.lang) {
+        Lang.RU -> ru
+        Lang.UZ -> uz
+        Lang.EN -> en
+    }
+
+    val title get() = t("Питание", "Quvvat", "Power")
+    val screenOff get() = t("Погасить", "O‘chirib qo‘yish", "Screen off")
+    val lock get() = t("Заблокировать", "Qulflash", "Lock")
+    val sleep get() = t("Сон", "Uyqu", "Sleep")
+    val shutdown get() = t("Выключить", "O‘chirish", "Shut down")
+    val restart get() = t("Перезапустить", "Qayta ishga tushirish", "Restart")
+    val wake get() = t("Разбудить", "Uyg‘otish", "Wake")
+    val cancel get() = t("Отмена", "Bekor qilish", "Cancel")
+    val confirmShutdown get() = t("Выключить устройство? Включить его можно будет только по сети или вручную.", "Qurilma o‘chirilsinmi? Uni faqat tarmoq orqali yoki qo‘lda yoqish mumkin.", "Shut the device down? It can be turned on again only over the network or by hand.")
+    val confirmRestart get() = t("Перезапустить устройство? Показ прервётся.", "Qurilma qayta ishga tushirilsinmi? Namoyish to‘xtaydi.", "Restart the device? The show will stop.")
+    val sent get() = t("Команда отправлена.", "Buyruq yuborildi.", "Command sent.")
+    val failed get() = t("Устройство не приняло команду.", "Qurilma buyruqni qabul qilmadi.", "The device did not accept the command.")
+    val wakeSent get() = t("Сигнал пробуждения отправлен.", "Uyg‘otish signali yuborildi.", "Wake signal sent.")
+    val note get() = t(
+        "Питание устройства по сети. Разбудить можно, если устройство подключено по кабелю и в нём включено «Пробуждение по сети».",
+        "Qurilma quvvatini tarmoq orqali boshqarish. Uyg‘otish uchun qurilma kabel bilan ulangan va «Tarmoq orqali uyg‘otish» yoqilgan bo‘lishi kerak.",
+        "Remote device power. Waking works if the device is on a cable and Wake-on-LAN is enabled in it.",
+    )
+    val androidNote get() = t(
+        "На Android без прав администратора устройства возможен только сон: подсветка гаснет, дальше устройство засыпает само.",
+        "Android’da qurilma administratori huquqlarisiz faqat uyqu mumkin: yoritish o‘chadi, so‘ng qurilma o‘zi uxlaydi.",
+        "On Android without device-admin rights only sleep is possible: the backlight goes off and the device then sleeps by itself.",
+    )
+
+    fun label(a: PowerAction) = when (a) {
+        PowerAction.SCREEN_OFF -> screenOff
+        PowerAction.LOCK -> lock
+        PowerAction.SLEEP -> sleep
+        PowerAction.SHUTDOWN -> shutdown
+        PowerAction.RESTART -> restart
+        PowerAction.WAKE -> wake
+    }
+}
+
+/** Строки блока «Глубокая синхронизация»: свои, чтобы не трогать общий словарь [L]; те же три языка. */
+internal object LSync {
+    private fun t(ru: String, uz: String, en: String): String = when (I18n.lang) {
+        Lang.RU -> ru
+        Lang.UZ -> uz
+        Lang.EN -> en
+    }
+
+    val title get() = t("Глубокая синхронизация", "Chuqur sinxronlash", "Deep sync")
+    val sub get() = t(
+        "Устройства с одним ключом сами обмениваются данными в сети. Файлы до 100 МБ — сами, тяжелее — по согласию.",
+        "Bir xil kalitli qurilmalar tarmoqda ma'lumot almashadi. 100 MB gacha fayllar o'zi, og'irlari — rozilik bilan.",
+        "Devices with the same key exchange data on the network. Files up to 100 MB go on their own, heavier ones need consent.",
+    )
+    val needKey get() = t(
+        "Нужен ключ «Моих устройств»: задать его в настройках доступа.",
+        "«Mening qurilmalarim» kaliti kerak: kirish sozlamalarida belgilanadi.",
+        "A My Devices key is needed: set it in access settings.",
+    )
+    val now get() = t("Синхронизация идёт…", "Sinxronlash ketmoqda…", "Syncing…")
+    val idle get() = t("Ждёт своих устройств в сети", "Tarmoqdagi o'z qurilmalarini kutmoqda", "Waiting for your devices on the network")
+    fun last(time: String, got: Int, sent: Int, failed: Int) = t(
+        "Последний обмен в $time: получено $got, отправлено $sent" + if (failed > 0) ", не вышло $failed" else "",
+        "So'nggi almashuv $time da: olindi $got, yuborildi $sent" + if (failed > 0) ", bo'lmadi $failed" else "",
+        "Last exchange at $time: received $got, sent $sent" + if (failed > 0) ", failed $failed" else "",
+    )
+    val waiting get() = t("Ждут согласия или места", "Rozilik yoki joy kutmoqda", "Waiting for consent or space")
+    val run get() = t("Синхронизировать", "Sinxronlash", "Sync")
+    val big get() = t("тяжелее 100 МБ — нужно согласие", "100 MB dan og'ir — rozilik kerak", "over 100 MB — needs consent")
+    val noSpace get() = t("на втором устройстве не хватает места", "ikkinchi qurilmada joy yetmaydi", "not enough space on the other device")
+    val toThem get() = t("отдать", "yuborish", "send")
+    val fromThem get() = t("взять", "olish", "receive")
+}
+
+/** Строки «Класса»: русский, узбекский латиницей, английский; без «ты» и «вы». */
+internal object CL {
+    private fun t(ru: String, uz: String, en: String): String = when (I18n.lang) { Lang.RU -> ru; Lang.UZ -> uz; Lang.EN -> en }
+
+    val teacher get() = t("Класс", "Sinf", "Class")
+    val open get() = t("Открыть класс", "Sinfni ochish", "Open class")
+    val closeClass get() = t("Закрыть класс", "Sinfni yopish", "Close class")
+    val code get() = t("Код", "Kod", "Code")
+    val address get() = t("Адрес", "Manzil", "Address")
+    val openNote get() = t("Ученики входят по адресу и коду. Сеть открыта, пока класс не закрыт.", "O‘quvchilar manzil va kod orqali kiradi. Sinf yopilguncha tarmoq ochiq.", "Students join by address and code. The network stays open until the class is closed.")
+    val anticheat get() = t("Античит", "Antichit", "Anti-cheat")
+    val shuffleQ get() = t("Свой порядок вопросов у каждого", "Har kimda savollar tartibi o‘zgacha", "Own question order for each student")
+    val shuffleO get() = t("Свой порядок вариантов у каждого", "Har kimda variantlar tartibi o‘zgacha", "Own answer order for each student")
+    val shuffleNote get() = t("Срок, одноразовый токен и журнал работают всегда. Ученик видит только факт перемешивания.", "Muddat, bir martalik token va jurnal doim ishlaydi. O‘quvchi faqat aralashtirilganini ko‘radi.", "The time limit, one-time token and log always work. Students only see that answers are shuffled.")
+    val book get() = t("Учебник для чтения в браузере", "Brauzerda o‘qish uchun darslik", "Textbook to read in the browser")
+    val webNote get() = t("iPhone: открыть в Safari адрес класса с /class", "iPhone: Safari’da sinf manzilini /class bilan ochish", "iPhone: open the class address with /class in Safari")
+    val lessons get() = t("Выдать урок", "Dars berish", "Give a lesson")
+    val noLessons get() = t("Нет уроков для раздачи: в урок нужны вопросы с вариантами или вводом.", "Berish uchun dars yo‘q: darsda variantli yoki kiritiladigan savollar kerak.", "No lessons to give: a lesson needs choice or input questions.")
+    val students get() = t("Ученики", "O‘quvchilar", "Students")
+    val noStudents get() = t("Пока никого", "Hozircha hech kim yo‘q", "Nobody yet")
+    val endTask get() = t("Закончить задание", "Topshiriqni tugatish", "End task")
+    val journal get() = t("Журнал", "Jurnal", "Log")
+    val noEvents get() = t("Событий нет", "Voqealar yo‘q", "No events")
+    val average get() = t("Средний результат", "O‘rtacha natija", "Average result")
+    fun finished(n: Int, of: Int) = t("Закончили: $n из $of", "Tugatdi: $n / $of", "Finished: $n of $of")
+    fun attempts(n: Int) = t("попыток: $n", "urinish: $n", "attempts: $n")
+    fun leftApp(n: Int) = t("выходов из приложения: $n", "ilovadan chiqish: $n", "left the app: $n")
+    val flagged get() = t("Стоит взглянуть в журнал", "Jurnalga qarash kerak", "Worth a look in the log")
+    fun event(e: ClassEvent): String = when (e.kind) {
+        ClassEventKind.JOINED -> t("вошёл", "kirdi", "joined")
+        ClassEventKind.REJOINED -> t("вошёл заново: новая попытка", "qayta kirdi: yangi urinish", "re-entered: new attempt")
+        ClassEventKind.RESUMED -> t("вернулся, попытка продолжена", "qaytdi, urinish davom etdi", "came back, attempt resumed")
+        ClassEventKind.NAME_TAKEN -> t("пытался занять чужое имя", "birovning ismini olmoqchi bo‘ldi", "tried to take another name")
+        ClassEventKind.RENAME_IGNORED -> t("пытался сменить имя", "ismini almashtirmoqchi bo‘ldi", "tried to change the name")
+        ClassEventKind.BAD_CODE -> t("неверный код", "noto‘g‘ri kod", "wrong code")
+        ClassEventKind.TASK_ASSIGNED -> t("задание выдано", "topshiriq berildi", "task given")
+        ClassEventKind.QUESTION_ISSUED -> t("вопрос ${e.questionIndex + 1} показан", "${e.questionIndex + 1}-savol ko‘rsatildi", "question ${e.questionIndex + 1} shown")
+        ClassEventKind.ANSWERED -> t("ответил на ${e.questionIndex + 1} (${e.detail})", "${e.questionIndex + 1}-savolga javob berdi (${e.detail})", "answered ${e.questionIndex + 1} (${e.detail})")
+        ClassEventKind.TIMEOUT -> t("не успел на ${e.questionIndex + 1}", "${e.questionIndex + 1}-savolga ulgurmadi", "ran out of time on ${e.questionIndex + 1}")
+        ClassEventKind.LATE_ANSWER -> t("ответ после срока на ${e.questionIndex + 1}", "${e.questionIndex + 1}-savolga muddatdan keyin javob", "late answer on ${e.questionIndex + 1}")
+        ClassEventKind.STALE_TOKEN -> t("ответ со старым токеном", "eski tokenli javob", "answer with a stale token")
+        ClassEventKind.BAD_ANSWER -> t("неверный формат ответа", "javob formati noto‘g‘ri", "malformed answer")
+        ClassEventKind.LEFT_APP -> if (e.duringQuestion) t("вышел из приложения во время вопроса", "savol vaqtida ilovadan chiqdi", "left the app during a question") else t("вышел из приложения", "ilovadan chiqdi", "left the app")
+        ClassEventKind.RETURNED -> t("вернулся в приложение", "ilovaga qaytdi", "returned to the app")
+        ClassEventKind.ABANDONED -> t("попытка закрыта", "urinish yopildi", "attempt closed")
+        ClassEventKind.RENAMED -> t("учитель сменил ник (было: ${e.detail})", "o‘qituvchi nikni almashtirdi (avval: ${e.detail})", "teacher changed the nick (was: ${e.detail})")
+        ClassEventKind.KICKED -> if (e.detail.isEmpty()) t("исключён из класса", "sinfdan chiqarildi", "removed from the class") else t("вход закрыт: исключён", "kirish yopiq: chiqarilgan", "entry refused: removed")
+        ClassEventKind.ALLOWED -> t("вход снова открыт", "kirish yana ochildi", "entry reopened")
+        ClassEventKind.NAMES_LOCKED -> if (e.detail == "true") t("смена ников закрыта", "nikni almashtirish yopildi", "nick changes locked") else t("смена ников открыта", "nikni almashtirish ochildi", "nick changes unlocked")
+    }
+
+    val nickByTeacher get() = t("ник задан учителем", "nikni o‘qituvchi bergan", "nick set by teacher")
+    val nick get() = t("Ник", "Nik", "Nick")
+    val save get() = t("Сохранить", "Saqlash", "Save")
+    val kick get() = t("Исключить", "Chiqarish", "Remove")
+    val allow get() = t("Вернуть", "Qaytarish", "Allow back")
+    val kickedMark get() = t("исключён", "chiqarilgan", "removed")
+    val lockNames get() = t("Закрыть смену ников ученикам", "O‘quvchilarga nikni almashtirishni yopish", "Lock nick changes for students")
+    val unlockNames get() = t("Открыть смену ников ученикам", "O‘quvchilarga nikni almashtirishni ochish", "Unlock nick changes for students")
+    val nickRejected get() = t("Ник: от 1 до 24 знаков, без управляющих", "Nik: 1–24 belgi, boshqaruv belgilarisiz", "Nick: 1 to 24 characters, no control characters")
+    val kickedJoin get() = t("Учитель закрыл вход с этого устройства", "O‘qituvchi bu qurilmadan kirishni yopgan", "The teacher closed entry from this device")
+    val removedNow get() = t("Исключён из класса", "Sinfdan chiqarildi", "Removed from the class")
+
+    val join get() = t("Войти в класс", "Sinfga kirish", "Join class")
+    val name get() = t("Имя", "Ism", "Name")
+    val addressHint get() = t("Адрес учителя", "O‘qituvchi manzili", "Teacher address")
+    val found get() = t("Найдено в сети", "Tarmoqda topildi", "Found on the network")
+    val wrongCode get() = t("Неверный код", "Noto‘g‘ri kod", "Wrong code")
+    val locked get() = t("Слишком много попыток. Подождать минуту.", "Urinishlar juda ko‘p. Bir daqiqa kutish kerak.", "Too many tries. Wait a minute.")
+    val nameTaken get() = t("Такое имя уже занято", "Bu ism band", "That name is taken")
+    val full get() = t("Класс заполнен", "Sinf to‘la", "The class is full")
+    val closed get() = t("Класс закрыт", "Sinf yopilgan", "The class is closed")
+    val noNet get() = t("Нет связи с учителем", "O‘qituvchi bilan aloqa yo‘q", "No connection to the teacher")
+    val waiting get() = t("Ждём задание от учителя", "O‘qituvchidan topshiriq kutilmoqda", "Waiting for the teacher")
+    val send get() = t("Ответить", "Javob berish", "Answer")
+    val nextQ get() = t("Дальше", "Keyingisi", "Next")
+    val right get() = t("Верно", "To‘g‘ri", "Correct")
+    val wrong get() = t("Неверно", "Noto‘g‘ri", "Incorrect")
+    val late get() = t("Время вышло", "Vaqt tugadi", "Time is up")
+    val stale get() = t("Ответ не принят", "Javob qabul qilinmadi", "Answer not accepted")
+    val answerHidden get() = t("Ответ принят", "Javob qabul qilindi", "Answer accepted")
+    val typeAnswer get() = t("Ответ", "Javob", "Answer")
+    val fillHint get() = t("Слова по порядку, через запятую", "So‘zlar tartibda, vergul bilan", "Words in order, comma-separated")
+    val matchHint get() = t("Каждой букве — цифра: A1, B2…", "Har bir harfga raqam: A1, B2…", "A letter for each number: A1, B2…")
+    val orderHint get() = t("Порядок: нажимать варианты по очереди", "Tartib: variantlarni navbat bilan bosish", "Order: tap the options in turn")
+    fun attemptLabel(n: Int) = t("Попытка $n", "$n-urinish", "Attempt $n")
+    fun question(i: Int, n: Int) = t("Вопрос ${i + 1} из $n", "${i + 1}-savol, jami $n", "Question ${i + 1} of $n")
+    fun seconds(ms: Long) = t("${(ms + 999) / 1000} с", "${(ms + 999) / 1000} s", "${(ms + 999) / 1000} s")
+    fun result(percent: Int, earned: Int, max: Int) = t("Результат: $percent % ($earned из $max)", "Natija: $percent % ($earned / $max)", "Result: $percent % ($earned of $max)")
+    val passed get() = t("Зачтено", "Qabul qilindi", "Passed")
+    val failed get() = t("Не зачтено", "Qabul qilinmadi", "Not passed")
+    fun attemptsLeft(n: Int) = t("Осталось попыток: $n", "Qolgan urinishlar: $n", "Attempts left: $n")
+    val rejoin get() = t("Пройти заново", "Qayta o‘tish", "Try again")
+    val leave get() = t("Выйти", "Chiqish", "Leave")
+}
+
+/** Строки QR на экране: русский, узбекский латиницей, английский; без «ты» и «вы». */
+internal object QL {
+    private fun t(ru: String, uz: String, en: String): String = when (I18n.lang) { Lang.RU -> ru; Lang.UZ -> uz; Lang.EN -> en }
+
+    val head get() = t("QR на экране", "Ekranda QR", "QR on screen")
+    val note get() = t(
+        "Для тех, у кого нет приложения, например на iPhone: камера открывает веб-версию. До $QR_MAX кодов рядом; в зал уходят только открытые адреса.",
+        "Ilovasi yo‘qlar uchun, masalan iPhone: kamera veb-versiyani ochadi. Yonma-yon $QR_MAX tagacha kod; zalga faqat ochiq manzillar chiqadi.",
+        "For people without the app, such as iPhone users: the camera opens the web version. Up to $QR_MAX codes side by side; only public addresses reach the hall.",
+    )
+    fun title(k: QrKind) = when (k) {
+        QrKind.CLASS -> t("Войти в класс", "Sinfga kirish", "Join the class")
+        QrKind.WATCH -> t("Смотреть трансляцию", "Translyatsiyani ko‘rish", "Watch the broadcast")
+        QrKind.BOOK -> t("Открыть учебник", "Darslikni ochish", "Open the textbook")
+        QrKind.CUSTOM -> t("Свой текст или ссылка", "O‘z matni yoki havolasi", "Own text or link")
+    }
+    /** Подпись под QR по умолчанию — из вида. */
+    fun caption(k: QrKind) = when (k) {
+        QrKind.CLASS -> t("Войти в класс", "Sinfga kirish", "Join the class")
+        QrKind.WATCH -> t("Смотреть трансляцию", "Translyatsiyani ko‘rish", "Watch the broadcast")
+        QrKind.BOOK -> t("Открыть учебник", "Darslikni ochish", "Open the textbook")
+        QrKind.CUSTOM -> ""
+    }
+    val classCode get() = t("Код класса (по желанию)", "Sinf kodi (ixtiyoriy)", "Class code (optional)")
+    val customHint get() = t("Текст или ссылка", "Matn yoki havola", "Text or link")
+    val captionHint get() = t("Подпись под QR", "QR ostidagi yozuv", "Caption under the QR")
+    val sizeLabel get() = t("Размер", "O‘lcham", "Size")
+    val fullScreen get() = t("Весь экран", "To‘liq ekran", "Full screen")
+    val center get() = t("По центру", "Markazda", "Center")
+    val noAddress get() = t("Нет адреса экрана в сети: QR построить не из чего", "Ekranning tarmoq manzili yo‘q: QR yasab bo‘lmaydi", "The screen has no network address: nothing to encode")
+    val needText get() = t("Нужен текст или ссылка", "Matn yoki havola kerak", "Text or a link is needed")
+    val tooMany get() = t("Рядом не больше $QR_MAX кодов: сначала убрать один", "Yonma-yon $QR_MAX tadan ko‘p kod bo‘lmaydi: avval bittasini olib tashlang", "No more than $QR_MAX codes at once: remove one first")
+    val tooLong get() = t("Текст слишком длинный для QR", "Matn QR uchun juda uzun", "The text is too long for a QR")
+    val removeAll get() = t("Убрать все QR", "Barcha QRlarni olib tashlash", "Remove all QR codes")
+
+    val teacherHead get() = t("Вход учителя", "O‘qituvchi kirishi", "Teacher sign-in")
+    val teacherNote get() = t(
+        "Секретный QR: даёт вход администратором с другого устройства. Одноразовый, действует 5 минут, в зал не выводится никогда; показывать только на этом пульте.",
+        "Maxfiy QR: boshqa qurilmadan administrator sifatida kirish. Bir martalik, 5 daqiqa amal qiladi, zalga hech qachon chiqarilmaydi; faqat shu pultda ko‘rsatiladi.",
+        "Secret QR: signs in as administrator from another device. Single-use, valid for 5 minutes, never sent to the hall; show it only on this remote.",
+    )
+    val teacherShow get() = t("Показать код входа", "Kirish kodini ko‘rsatish", "Show sign-in code")
+    val teacherBig get() = t("Показать на экране оператора", "Operator ekranida ko‘rsatish", "Show on the operator screen")
+    val teacherSmall get() = t("Свернуть", "Yig‘ish", "Collapse")
+    val teacherRefresh get() = t("Обновить", "Yangilash", "Refresh")
+    val teacherHide get() = t("Скрыть", "Yashirish", "Hide")
+    val teacherFail get() = t("Экран не выдал код: нужны права администратора и свежая версия экрана", "Ekran kod bermadi: administrator huquqi va ekranning yangi versiyasi kerak", "The screen did not issue a code: administrator rights and a recent screen version are needed")
+    val teacherExpired get() = t("Срок кода вышел. Обновить — и показать новый.", "Kod muddati tugadi. Yangilang — yangisini ko‘rsating.", "The code has expired. Refresh to get a new one.")
+    fun teacherLeft(minutes: Int) = t("Ещё около $minutes мин; после входа код гаснет", "Yana taxminan $minutes daq; kirgandan keyin kod o‘chadi", "About $minutes min left; the code stops working after one sign-in")
+}
+
+/** Строки приглашения докладчика: русский, узбекский латиницей, английский; без «ты» и «вы». */
+internal object GL {
+    private fun t(ru: String, uz: String, en: String): String = when (I18n.lang) { Lang.RU -> ru; Lang.UZ -> uz; Lang.EN -> en }
+
+    val head get() = t("Приглашённый докладчик", "Taklif etilgan ma’ruzachi", "Guest speaker")
+    val note get() = t(
+        "QR для докладчика: он показывает и присылает файлы, но не управляет залом и настройками. Одноразовый, в зал не выводится; показывать только на этом пульте.",
+        "Ma’ruzachi uchun QR: u fayllarni ko‘rsatadi va yuboradi, lekin zal va sozlamalarni boshqarmaydi. Bir martalik, zalga chiqarilmaydi; faqat shu pultda ko‘rsatiladi.",
+        "QR for a speaker: shows and sends files but does not control the hall or settings. Single-use, never sent to the hall; show it only on this remote.",
+    )
+    val show get() = t("Пригласить докладчика", "Ma’ruzachini taklif qilish", "Invite a speaker")
+    val revoke get() = t("Отозвать", "Bekor qilish", "Revoke")
+    val hide get() = t("Скрыть", "Yashirish", "Hide")
+    val revoked get() = t("Приглашения отозваны", "Takliflar bekor qilindi", "Invitations revoked")
+    val revokeFail get() = t("Не удалось отозвать приглашения", "Takliflarni bekor qilib bo‘lmadi", "Could not revoke the invitations")
+    val fail get() = t("Экран не выдал приглашение: нужны права администратора и свежая версия экрана", "Ekran taklif bermadi: administrator huquqi va ekranning yangi versiyasi kerak", "The screen did not issue an invitation: administrator rights and a recent screen version are needed")
+    val expired get() = t("Срок приглашения вышел. Создать новое.", "Taklif muddati tugadi. Yangisini yarating.", "The invitation has expired. Create a new one.")
+    fun hours(n: Int) = t("$n ч", "$n soat", "$n h")
+    fun left(minutes: Int) = t("Ещё около $minutes мин; после входа приглашение гаснет", "Yana taxminan $minutes daq; kirgandan keyin taklif o‘chadi", "About $minutes min left; the invitation stops working after one sign-in")
 }

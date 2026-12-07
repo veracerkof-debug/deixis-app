@@ -19,13 +19,11 @@ enum class ReportLog(val minutes: Long) { NONE(0), TEN(10), HOUR(60), ALL(Long.M
  * Ничего не уходит само. В отчёте: версия, система, язык, число материалов и сетлистов — без названий и текстов; идея — без журнала.
  */
 fun reportText(c: Controller, what: String, log: ReportLog, idea: Boolean): String = buildString {
-    // i18n:off
     appendLine(what.trim().ifEmpty { "-" }.take(if (idea) 900 else 2000))
     appendLine()
     appendLine("— ${c.platform.appLabel}")
     val d = c.data.value
-    appendLine("— ${c.platform.edition.appName} · ${d.settings.lang} · материалов ${d.items.size}, сетлистов ${d.setlists.size}")
-    // i18n:on
+    appendLine("— ${c.platform.edition.appName} · ${d.settings.lang} · ${L.reportCounts(d.items.size, d.setlists.size)}")
     if (!idea && log != ReportLog.NONE) {
         val from = System.currentTimeMillis() - log.minutes * 60_000
         val lines = Log.recent().filter { it.at >= from }.takeLast(400)

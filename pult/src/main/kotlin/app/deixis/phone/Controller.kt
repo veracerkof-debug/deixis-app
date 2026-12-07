@@ -123,7 +123,7 @@ data class LargeFile(val uri: String, val name: String, val mime: String)
 /** Запрос на подключение к экрану [target]: решает оператор. */
 data class Approval(val target: Target, val request: app.deixis.core.ConnectRequest)
 
-private class Output(@Volatile var target: Target, val client: SenderClient) {
+internal class Output(@Volatile var target: Target, val client: SenderClient) {
     val syncing = MutableStateFlow(0)
     /** Команды («чёрный», пауза, громкость), которые этот экран не принял: пульт показывает «не дошло» и повторяет после возврата связи. */
     val missed = MutableStateFlow<Set<Missed>>(emptySet())
@@ -551,6 +551,10 @@ class Controller(val platform: Platform) {
     private var browseJob: Job? = null
     private var dlnaSearch: Job? = null
 
+    private val files = FileTransfers(scope, data, ::edit, { outs.value }, { activeSet.value }, ::item, messages, ::sourceFor)
+    private val demoSet = DemoSet(scope, platform, data, profiles, live, preview, ::edit, ::describe, ::backgroundFrom) { outs.value.forEach { it.client.mode(Mode.BLACK) } }
+    private val importer = LibraryImport(scope, platform, profiles, data, messages, progress, ::edit, ::editIn)
+
     init {
         // Журналы экранов забираются сами: с проектора или ТВ-бокса их не достать, а разбирать лаги и сбои надо по ним.
         scope.launch(Dispatchers.IO) { delay(10_000); while (true) { runCatching { collectScreenLogs() }; delay(SCREEN_LOG_EVERY_MS) } }
@@ -571,7 +575,7 @@ class Controller(val platform: Platform) {
         scope.launch(Dispatchers.IO) { runCatching { backups.daily(store.data) } }
         edit { it.copy(settings = forEdition(it.settings)) }
         seedDemo()
-        convertOldDocuments()
+        importer.convertOldDocuments()
         // Прежние настройки (до библиотеки) переносятся один раз.
         val old = platform.prefs("settings")
         if (old.contains("caps") || old.contains("church")) {
@@ -1981,150 +1985,6 @@ class Controller(val platform: Platform) {
         return PdfContent(conv.file, next.index)
     }
 
-    /** Файл элемента на экране: хэш считается один раз, передача — только если файла там ещё нет. */
-    private suspend fun fileOn(o: Output, item: LibItem): FileRef {
-        val known = data.value.hashes[item.id]
-        if (known != null && known.sha256 in o.delivered) return known
-        // Одна передача на файл и экран: листание во время передачи ждёт её, а не начинает вторую
-        // (экран принимает файл один раз и вторую отклонил бы).
-        val key = "${o.target.id}/${item.id}"
-        val job = synchronized(sending) {
-            sending[key]?.takeIf { it.isActive } ?: scope.async {
-                try { sendFile(o, item) } finally { synchronized(sending) { sending.remove(key) } }
-            }.also { sending[key] = it }
-        }
-        return job.await()
-    }
-
-    private val sending = mutableMapOf<String, Deferred<FileRef>>()
-    private val WEAK_LINK_MS = 300
-    private val WEAK_LINK_AHEAD = 2
-
-    /**
-     * Файлы элемента — на все подключённые экраны заранее, в фоне: в зале остаётся то, что там идёт,
-     * а показ потом начинается сразу. Презентация с телефона, PDF, фото и видео.
-     */
-    fun sendAhead(item: LibItem): Int {
-        if (!canSendAhead(item)) return 0
-        val ready = outs.value.filter { it.client.connection.value is Connection.Connected }
-        ready.forEach { o ->
-            val key = "${o.target.id}/${item.id}"
-            val sha = data.value.hashes[item.id]?.sha256
-            if (sha != null && sha in o.delivered) return@forEach
-            val job = scope.launch {
-                var failures = 0
-                try {
-                    // Очередь переживает обрыв связи: пока экрана нет, она ждёт его возвращения (попытки не тратятся), потом
-                    // докачивает с места обрыва. Отказ при живой связи — не больше [AHEAD_FAILURES] раз подряд.
-                    while (isActive && o in outs.value) {
-                        transfers.update { if (key in it) it else it + (key to Transfer(item.id, o.target.id, o.target.name, item.title, 0, item.size, queued = true)) }
-                        o.client.connection.first { it is Connection.Connected }
-                        try {
-                            // По одному файлу на экран: каждый доходит быстрее, чем все вместе по общему каналу.
-                            o.ahead.withLock { fileOn(o, item) }
-                            return@launch
-                        } catch (e: kotlinx.coroutines.CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            if (o.client.connection.value !is Connection.Connected) continue
-                            if (++failures >= AHEAD_FAILURES) { messages.emit("«${o.target.name}»: ${e.message}"); return@launch }
-                            delay(AHEAD_RETRY_MS)
-                        }
-                    }
-                } finally {
-                    transfers.update { if (it[key]?.queued == true) it - key else it }
-                }
-            }
-            o.aheadJobs += job
-            job.invokeOnCompletion { o.aheadJobs -= job }
-        }
-        return ready.size
-    }
-
-    /** Все фото, видео и PDF выбранного сетлиста — на экраны заранее, по очереди. Возвращает, сколько файлов. */
-    fun sendSetAhead(): Int {
-        val ids = activeSet.value?.items.orEmpty()
-        val files = ids.mapNotNull(::item).filter(::canSendAhead)
-        if (outs.value.none { it.client.connection.value is Connection.Connected }) return -1
-        // Связь слабая (отклик экрана ≥ 300 мс): заранее — только ближайшие файлы, остальные уйдут сами, когда понадобятся.
-        val weak = outs.value.any { (it.client.latency.value ?: 0) >= WEAK_LINK_MS }
-        val chosen = if (weak) files.take(WEAK_LINK_AHEAD) else files
-        chosen.forEach { sendAhead(it) }
-        if (weak && chosen.size < files.size) scope.launch { messages.emit(L.weakLinkGentle) }
-        return chosen.size
-    }
-
-    /** У элемента есть файл, который экран хранит у себя: фото, видео, PDF. */
-    fun canSendAhead(item: LibItem): Boolean = item.uri != null && when (item.kind) {
-        Kind.PHOTO, Kind.VIDEO -> true
-        Kind.PRESENTATION, Kind.FILE -> item.mime == "application/pdf"
-        else -> false
-    }
-
-    private suspend fun sendFile(o: Output, item: LibItem): FileRef {
-        val uri = item.uri ?: error(L.fileNotFound(item.title))
-        val source = sourceFor(uri, item)
-        // Запомненный хэш годится, пока размер файла тот же: файл пересохранили — хэш считается заново.
-        var known = data.value.hashes[item.id]?.takeIf { source.size <= 0 || it.size == source.size }
-        val key = "${o.target.id}/${item.id}"
-        var shown = -1
-        // Ход передачи: только вперёд и не чаще, чем меняется десятая доля процента.
-        fun report(bytes: Long, preparing: Boolean) {
-            val total = source.size
-            val tenths = if (total > 0) (bytes * 1000 / total).toInt() else 1000
-            if (!preparing && tenths <= shown) return
-            if (!preparing) shown = tenths
-            val before = transfers.value[key]
-            if (before != null && !preparing && !before.preparing && bytes < before.sent) return
-            // Скорость: раз в полсекунды, сглаживание — полоса не прыгает.
-            var speed = before?.speed ?: 0L
-            if (!preparing) {
-                val now = System.currentTimeMillis()
-                val mark = speedMarks.getOrPut(key) { longArrayOf(now, bytes) }
-                if (now - mark[0] >= 500) {
-                    val inst = (bytes - mark[1]).coerceAtLeast(0) * 1000 / (now - mark[0])
-                    speed = if (speed == 0L) inst else (speed * 7 + inst * 3) / 10
-                    mark[0] = now; mark[1] = bytes
-                }
-            }
-            transfers.update { it + (key to Transfer(item.id, o.target.id, o.target.name, item.title, bytes, total, preparing, speed = speed)) }
-        }
-        o.syncing.value++
-        try {
-            report(0, preparing = true)
-            // Хэш большого файла считается долго: показываем ход и запоминаем его сразу — второй экран
-            // и проверка «что уже на экране» его не считают заново.
-            var rehashed = known == null
-            while (true) {
-                val sha = known?.sha256 ?: withContext(Dispatchers.IO) {
-                    var last = -1
-                    source.open().use { input ->
-                        hashWithProgress(input, source.size) { p -> if (p != last) { last = p; report(source.size * p / 100, preparing = true) } }
-                    }
-                }.also { sha -> edit { d -> d.copy(hashes = d.hashes + (item.id to FileRef(sha, source.name, source.size, source.mime))) } }
-                try {
-                    val ref = o.client.upload(source, sha256 = sha) { sent, _ -> report(sent, preparing = false) }
-                    o.delivered += ref.sha256
-                    noteStored(o, FileStatus(ref.sha256, ref.size, true))
-                    return ref
-                } catch (e: app.deixis.core.UploadRejectedException) {
-                    // Экран не принял файл (хэш или размер не сошлись): запомненный хэш устарел. Сбрасывается и считается один раз заново.
-                    if (rehashed || e.noSpace) throw e
-                    rehashed = true
-                    known = null
-                    edit { d -> d.copy(hashes = d.hashes - item.id) }
-                    o.delivered -= sha
-                    shown = -1
-                    report(0, preparing = true)
-                }
-            }
-        } finally {
-            o.syncing.value--
-            speedMarks.remove(key)
-            transfers.update { it - key }
-        }
-    }
-
     // ——— Файлы на экранах ———
 
     /** Передача файла на экран; ключ — «экран/элемент». */
@@ -2151,77 +2011,21 @@ class Controller(val platform: Platform) {
         }
     }
 
-    val transfers = MutableStateFlow<Map<String, Transfer>>(emptyMap())
-    private val speedMarks = java.util.concurrent.ConcurrentHashMap<String, LongArray>()
+    val transfers: MutableStateFlow<Map<String, Transfer>> get() = files.transfers
+    /** Что лежит на экранах: id экрана → хэш → сколько байт там уже есть. */
+    val stored: MutableStateFlow<Map<String, Map<String, FileStatus>>> get() = files.stored
+    private suspend fun fileOn(o: Output, item: LibItem): FileRef = files.fileOn(o, item)
+    private fun refreshStored(o: Output) = files.refreshStored(o)
+    fun sendAhead(item: LibItem): Int = files.sendAhead(item)
+    fun sendSetAhead(): Int = files.sendSetAhead()
+    fun canSendAhead(item: LibItem): Boolean = files.canSendAhead(item)
+    fun onScreens(item: LibItem, screens: List<OutputView>, transfers: Map<String, Transfer>, stored: Map<String, Map<String, FileStatus>>): OnScreens? = files.onScreens(item, screens, transfers, stored)
 
     /** Ход для окна «Сейчас»: перевод, Holyrics или передача файла, которого ждёт зал. Фоновые — не здесь. */
     val busy: StateFlow<String?> by lazy {
         combine(progress, transfers, live) { p, t, l ->
             p ?: l?.source?.itemId?.let { id -> t.values.firstOrNull { it.itemId == id && !it.queued }?.text }
         }.stateIn(scope, SharingStarted.Eagerly, null)
-    }
-
-    /** Что лежит на экранах: id экрана → хэш → сколько байт там уже есть. */
-    val stored = MutableStateFlow<Map<String, Map<String, FileStatus>>>(emptyMap())
-
-    private fun noteStored(o: Output, st: FileStatus) {
-        val id = o.target.id
-        stored.update { it + (id to (it[id].orEmpty() + (st.sha256 to st))) }
-    }
-
-    /**
-     * Экран подключился: спросить, какие файлы библиотеки на нём уже есть (отправленные раньше
-     * лежат там сутки). Целиком лежащие больше не передаются — показ начинается сразу.
-     */
-    private fun refreshStored(o: Output) {
-        o.refresh?.cancel()
-        o.refresh = scope.launch {
-            val hashes = data.value.items.filter(::canSendAhead).mapNotNull { data.value.hashes[it.id]?.sha256 }.distinct()
-            if (hashes.isEmpty()) return@launch
-            // Одним запросом: что на экране лежит целиком (память экрана). Без него (старый экран, нет прав) — по файлу, но пока связь жива.
-            val onScreen = withContext(Dispatchers.IO) { try { o.client.storage() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null } }
-                ?.files?.associateBy { it.sha.lowercase() }
-            val inSet = activeSet.value?.items.orEmpty().mapNotNull(::item).mapNotNull { data.value.hashes[it.id]?.sha256?.lowercase() }.toSet()
-            for (sha in hashes) {
-                ensureActive()
-                if (o.client.connection.value !is Connection.Connected) return@launch
-                val file = onScreen?.get(sha.lowercase())
-                if (file != null) { o.delivered += sha; noteStored(o, FileStatus(sha, file.size, true)); continue }
-                // Целиком файла нет; обрывок (докачка) проверяется только у того, что нужно в ближайшем показе, а не у всей библиотеки.
-                if (onScreen != null && sha.lowercase() !in inSet) { noteStored(o, FileStatus(sha, 0, false)); continue }
-                val st = try { o.client.fileStatus(sha) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null } ?: continue
-                if (st.complete) o.delivered += sha
-                noteStored(o, st)
-            }
-        }
-    }
-
-    /** Как файл элемента лежит на подключённых экранах; null — у элемента нет такого файла или экранов нет. */
-    fun onScreens(item: LibItem, screens: List<OutputView>, transfers: Map<String, Transfer>, stored: Map<String, Map<String, FileStatus>>): OnScreens? {
-        if (!canSendAhead(item)) return null
-        val online = screens.filter { it.state == OutState.ONLINE || it.state == OutState.SYNC }.filter { it.target.kind != Target.Kind.DLNA }
-        if (online.isEmpty()) return null
-        val sha = data.value.hashes[item.id]?.sha256
-        val done = online.count { o -> sha != null && stored[o.target.id]?.get(sha)?.complete == true }
-        val moving = online.mapNotNull { o -> transfers["${o.target.id}/${item.id}"] }
-        val partial = sha != null && online.any { o -> stored[o.target.id]?.get(sha)?.let { !it.complete && it.bytes > 0 } == true }
-        return OnScreens(online.size, done, moving.firstOrNull { !it.queued } ?: moving.firstOrNull(), partial)
-    }
-
-    private fun hashWithProgress(input: InputStream, size: Long, onProgress: (Int) -> Unit): String {
-        val md = java.security.MessageDigest.getInstance("SHA-256")
-        val buf = ByteArray(1 shl 16)
-        var done = 0L
-        var last = -1
-        while (true) {
-            val n = input.read(buf)
-            if (n < 0) break
-            md.update(buf, 0, n)
-            done += n
-            val p = if (size > 0) (done * 100 / size).toInt() else 0
-            if (p != last) { last = p; onProgress(p) }
-        }
-        return md.digest().joinToString("") { "%02x".format(it) }
     }
 
     private suspend fun contentForDlna(cue: Cue): Content? {
@@ -2236,219 +2040,19 @@ class Controller(val platform: Platform) {
         }
     }
 
-    private suspend fun sourceFor(uri: String, item: LibItem): UploadSource = withContext(Dispatchers.IO) {
-        // Переведённая на телефоне презентация уходит как PDF.
-        val name = if (item.mime == "application/pdf" && !item.title.lowercase().endsWith(".pdf")) item.title.substringBeforeLast('.') + ".pdf" else item.title
-        if (item.kind == Kind.PHOTO && (name.lowercase().endsWith(".heic") || name.lowercase().endsWith(".heif"))) heicToJpeg(uri, name)
-        else if (item.size > 0) object : UploadSource {
-            override val name = name
-            override val size = item.size
-            override val mime = item.mime ?: mimeOf(name)
-            override fun open(): InputStream = platform.open(uri) ?: error(L.fileUnavailable(name))
-        } else {
-            val tmp = File(platform.cacheDir, "upload-" + name.replace('/', '_'))
-            (platform.open(uri) ?: error(L.fileUnavailable(name))).use { input -> tmp.outputStream().use { input.copyTo(it) } }
-            fileSource(tmp, name)
-        }
-    }
-
     // ——— Библиотека ———
+    private fun seedDemo(force: Boolean = false) = demoSet.seedDemo(force)
+    private fun isDemo(it: LibItem) = demoSet.isDemo(it)
+    fun restoreDemo() = demoSet.restoreDemo()
+    fun hasDemo(): Boolean = demoSet.hasDemo()
+    fun removeDemo(keepFiles: Boolean = false) = demoSet.removeDemo(keepFiles)
+
+
     /** Файлы телефона в библиотеку: доступ к ним сохраняется, сам файл не копируется. */
-    fun importFiles(uris: List<String>, preferPresentation: Boolean = false, then: (LibItem) -> Unit = {}) = scope.launch {
-        // Перевод презентации идёт секунды: если за это время сменили профиль, файл ложится в тот профиль,
-        // где его добавляли, а не в открытый.
-        val target = profiles.value.active
-        for (uri in uris) {
-            try {
-                val item = withContext(Dispatchers.IO) { describe(uri, preferPresentation) }
-                if (item == null) { messages.emit(L.unsupported); continue }
-                if (target != profiles.value.active) { editIn(target) { d -> d.copy(items = listOf(item) + d.items) }; continue }
-                edit { d -> d.copy(items = listOf(item) + d.items) }
-                then(item)
-            } catch (e: Exception) {
-                messages.emit(e.message ?: L.cantOpenFile)
-            }
-        }
-    }
+    fun importFiles(uris: List<String>, preferPresentation: Boolean = false, then: (LibItem) -> Unit = {}) = importer.importFiles(uris, preferPresentation, then)
 
-    /**
-     * Демо-материалы при первом запуске: презентация, PDF, фото, видео, песни, текст, Писание и сетлист «Демо»,
-     * чтобы приложение можно было попробовать сразу. Удаляются как обычные элементы библиотеки.
-     */
-    private fun seedDemo(force: Boolean = false) = scope.launch {
-        if (data.value.demoSeeded && !force) return@launch
-        edit { it.copy(demoSeeded = true) }
-        val files = withContext(Dispatchers.IO) {
-            val dir = File(platform.filesDir, "demo").apply { mkdirs() }
-            platform.demoFiles().sorted().mapNotNull { name ->
-                runCatching {
-                    val f = File(dir, name)
-                    // Новая версия демо-набора заменяет прежние файлы с тем же именем.
-                    // Размер в APK известен только у несжатых файлов (фото, видео); сжатые копируются всегда.
-                    val size = runCatching { platform.demoSize(name) }.getOrDefault(-1L)
-                    if (!f.isFile || size < 0 || f.length() != size) platform.openDemo(name).use { input -> f.outputStream().use { input.copyTo(it) } }
-                    describe(platform.fileUri(f), preferPresentation = false)?.let { it.copy(title = name.substringBeforeLast('.'), demo = true) }
-                }.getOrNull()
-            }
-        }
-        // i18n:off — содержимое демо-набора (песни, тексты, имена файлов и тем), а не интерфейс.
-        val star = LibItem(Store.newId(), Kind.SONG, "Коль славен наш Господь в Сионе", slides = listOf(
-            "Коль славен наш Господь в Сионе,\nНе может изъяснить язык.\nВелик Он в небесах на троне,\nВ былинках на земле велик.",
-            "Везде, Господь, везде Ты славен,\nВо дни, в нощи сияньем равен.",
-            "Тебя Твой агнец златорунный\nВ себе изображает нам;\nПсалтирью мы десятиструнной\nТебе приносим фимиам.",
-        ), labels = listOf("Куплет 1", "Припев", "Куплет 2"))
-        val grace = LibItem(Store.newId(), Kind.SONG, "Amazing Grace", slides = listOf(
-            "Amazing grace! How sweet the sound\nThat saved a wretch like me!\nI once was lost, but now am found;\nWas blind, but now I see.",
-            "'Twas grace that taught my heart to fear,\nAnd grace my fears relieved;\nHow precious did that grace appear\nThe hour I first believed.",
-        ), labels = listOf("Verse 1", "Verse 2"))
-        val news = LibItem(Store.newId(), Kind.TEXT, "Объявления", slides = listOf(
-            "Добро пожаловать!\nНачало в 10:00",
-            "Чай после встречи\nв малом зале",
-            "Молодёжная встреча\nв пятницу в 19:00",
-        ))
-        val john = LibItem(Store.newId(), Kind.BIBLE, "Ин 3:16–17", bible = BiblePick(500, 3, 16, 17, DefaultBibles.FILES, ScriptureOptions(sideBySide = true)))
-        // Псалмы у Синодального и KJV пронумерованы по-разному (Пс 22 — это Ps 23): псалом — одним переводом.
-        val psalm = LibItem(Store.newId(), Kind.BIBLE, "Пс 22:1–4", bible = BiblePick(230, 22, 1, 4, listOf(DefaultBibles.FILES.first()), ScriptureOptions()))
-        val texts = listOf(star, grace, news, john, psalm).map { it.copy(demo = true) }
-
-        // Темы на фото и видео из набора: так сразу видно, как выглядят свои темы в зале.
-        suspend fun bg(prefix: String) = files.firstOrNull { it.title.startsWith(prefix) }?.uri?.let { u -> runCatching { backgroundFrom(u) }.getOrNull() }
-        val sunset = bg("Горы на закате")
-        val night = bg("Звёздная ночь")
-        val morning = bg("Утро в горах")
-        val glow = bg("Огни")
-        fun theme(name: String, style: TextStyle) = Theme(Store.newId(), name, style.copy(name = name), demo = true)
-        val themes = listOfNotNull(
-            sunset?.let { theme("Горы на закате", TextStyle(backgroundImage = it, shadow = true, shadowColor = 0xCC000000)) },
-            night?.let { theme("Звёздная ночь", TextStyle(backgroundImage = it, color = 0xFFF4EEDF, shadow = true)) },
-            morning?.let { theme("Утренний туман", TextStyle(backgroundImage = it, color = 0xFF14232E, shadow = false, valign = VAlign.TOP)) },
-            glow?.let { theme("Тёплые огни", TextStyle(backgroundVideo = it, color = 0xFFFFF4E6, shadow = true)) },
-        )
-        // Живые фоны — часть демо-набора: песни с частями (куплет, припев, бридж) на интерактивных темах; «Вернуть демо» ставит их заново.
-        val liveDemo = listOf(
-            Triple("Господь — мой Пастырь", "cross", listOf("Куплет 1" to "Господь — мой Пастырь,\nя ни в чём не буду нуждаться", "Припев" to "Слава Ему вовеки,\nОн — наш Бог и Спаситель", "Бридж" to "Аллилуйя,\nАллилуйя")),
-            Triple("Слава в вышних", "heart", listOf("Куплет 1" to "Слава в вышних Богу,\nи на земли мир", "Припев" to "В человецех благоволение,\nславим Имя Твоё")),
-            Triple("Огонь Твой", "cross", listOf("Куплет 1" to "Огонь Твой сошёл на нас,\nмы горим для Тебя", "Припев" to "Свят, свят, свят,\nГосподь Саваоф")),
-            Triple("Тихая ночь", "star", listOf("Куплет 1" to "Тихая ночь, святая ночь,\nвсё спит, лишь звезда горит")),
-        )
-        val liveSongs = liveDemo.map { (title, _, parts) -> LibItem(Store.newId(), Kind.SONG, title, slides = parts.map { it.second }, labels = parts.map { it.first }).copy(demo = true) }
-        val liveThemes = liveDemo.map { (_, look, _) -> theme(L.sceneName(look), TextStyle(color = 0xFFFFFFFF, shadow = true, backgroundScene = app.deixis.core.SceneBackground(look))) }
-        val liveStyles = liveSongs.mapIndexed { i, song -> "item:${song.id}" to liveThemes[i].style }.toMap()
-        fun styleOf(name: String) = themes.firstOrNull { it.name == name }?.style
-        val styles = listOfNotNull(
-            styleOf("Звёздная ночь")?.let { "item:${star.id}" to it },
-            styleOf("Тёплые огни")?.let { "item:${grace.id}" to it },
-            styleOf("Утренний туман")?.let { "item:${news.id}" to it },
-            styleOf("Горы на закате")?.let { "item:${john.id}" to it },
-            styleOf("Звёздная ночь")?.let { "item:${psalm.id}" to it },
-        ).toMap()
-
-        // Сетлист — как настоящая встреча: объявления, песни, Писание, лекция, фото, видео.
-        fun file(prefix: String) = files.firstOrNull { it.title.startsWith(prefix) }
-        val order = liveSongs + listOfNotNull(news, star, john, grace, psalm, file("Лекция"), file("Город"), file("Конспект"),
-            file("Горы на закате"), file("Звёздная ночь"), file("Утро"), file("Тёплые"), file("Огни"))
-        // i18n:on
-        val all = liveSongs + texts + files
-        val demo = Setlist(Store.newId(), DEMO_SET, LocalDate.now().toString(), (order + all).map { it.id }.distinct())
-        edit { d ->
-            d.copy(
-                items = all + d.items,
-                // Первый запуск: пустой «Сегодня» уступает место «Демо»; при «Вернуть демо» своё не трогаем.
-                setlists = d.setlists.filter { force || it.items.isNotEmpty() || it.id != d.active } + demo,
-                active = demo.id,
-                themes = d.themes + themes + liveThemes,
-                styles = d.styles + styles + liveStyles,
-            )
-        }
-    }
-
-    /** Вернуть демо-набор (после «Убрать»): песни, тексты, файлы, темы и сетлист «Демо» заново. */
-    fun restoreDemo() {
-        if (hasDemo()) removeDemo(keepFiles = true)
-        seedDemo(force = true)
-    }
-
-    private fun describe(uri: String, preferPresentation: Boolean): LibItem? {
-        platform.keep(uri)
-        val meta = platform.meta(uri)
-        val name = meta.name.ifBlank { "file" }
-        val size = meta.size
-        val mime = meta.mime ?: mimeOf(name)
-        val kind = when (mediaKindOf(name) ?: kindFromMime(mime)) {
-            MediaKind.IMAGE -> Kind.PHOTO
-            MediaKind.VIDEO -> Kind.VIDEO
-            MediaKind.PDF -> if (preferPresentation) Kind.PRESENTATION else Kind.FILE
-            MediaKind.PRESENTATION -> Kind.PRESENTATION
-            MediaKind.DOCUMENT -> Kind.FILE
-            MediaKind.TEXT -> Kind.TEXT
-            null -> return null
-        }
-        val id = Store.newId()
-        val ext = name.substringAfterLast('.', "").lowercase()
-        // PPTX и DOCX переводятся в PDF прямо на телефоне: превью страниц и показ на любом экране без компьютера.
-        if ((kind == Kind.PRESENTATION || ext in Docx.FORMATS) && platform.canConvertHere(ext)) return convertHere(id, name, uri, kind)
-        return when (kind) {
-            Kind.TEXT -> {
-                val text = (platform.open(uri) ?: error(L.cantOpenFile)).use { it.readBytes().decodeToString() }
-                // ChordPro и OpenLyrics — песня с частями «Куплет», «Припев»; чужой XML не подходит вовсе.
-                val song = SongFormats.import(name, text)
-                when {
-                    song != null && song.slides.isNotEmpty() ->
-                        LibItem(id, Kind.SONG, song.title.ifBlank { name.substringBeforeLast('.') }, slides = song.slides, labels = song.labels)
-                    name.lowercase().endsWith(".xml") -> return null
-                    else -> LibItem(id, Kind.TEXT, name.substringBeforeLast('.'), slides = splitIntoSlides(text))
-                }
-            }
-            Kind.VIDEO -> {
-                val dur = runCatching { platform.videoDurationMs(uri) }.getOrDefault(0L)
-                LibItem(id, kind, name, uri = uri, mime = mime, size = size, durationMs = dur)
-            }
-            else -> {
-                val pages = if (mime == "application/pdf" || name.lowercase().endsWith(".pdf"))
-                    runCatching { platform.pdfPages(uri) }.getOrDefault(0)
-                else 0
-                LibItem(id, kind, name, uri = uri, mime = if (pages > 0) "application/pdf" else mime, size = size, pages = pages)
-            }
-        }
-    }
-
-    /** Перевод презентации или документа Word в PDF на самом телефоне; элемент библиотеки — уже PDF. */
-    private fun convertHere(id: String, name: String, uri: String, kind: Kind): LibItem {
-        progress.value = L.convertingPdf(name)
-        try {
-            val ext = name.substringAfterLast('.', "").lowercase()
-            val src = File(platform.cacheDir, "convert-$id.$ext")
-            (platform.open(uri) ?: error(L.cantOpenFile)).use { input -> src.outputStream().use { input.copyTo(it) } }
-            val out = File(File(platform.filesDir, "converted").apply { mkdirs() }, "$id.pdf")
-            val warning = try { platform.convertToPdf(src, ext, out) } finally { src.delete() }
-            val outUri = platform.fileUri(out)
-            val pages = platform.pdfPages(outUri)
-            warning?.let { messages.tryEmit(it) }
-            return LibItem(id, kind, name, uri = outUri, mime = "application/pdf", size = out.length(), pages = pages)
-        } finally {
-            progress.value = null
-        }
-    }
-
-    /**
-     * Документы Word, добавленные до встроенного перевода, показывались заглушкой «Переведётся при показе»:
-     * переводятся один раз, в фоне, тот же элемент становится PDF со страницами.
-     */
-    private fun convertOldDocuments() = scope.launch {
-        val profile = profiles.value.active
-        val old = data.value.items.filter { it.uri != null && it.mime != "application/pdf" && it.pages == 0 && it.title.substringAfterLast('.', "").lowercase() in Docx.FORMATS }
-        for (item in old) {
-            val done = withContext(Dispatchers.IO) { runCatching { convertHere(item.id, item.title, item.uri!!, item.kind) }.getOrNull() } ?: continue
-            // Профиль могли сменить, пока шёл перевод: документ остаётся в своём профиле и только заменяется там.
-            editIn(profile) { d ->
-                if (d.items.none { it.id == item.id }) d
-                else d.copy(items = d.items.map { if (it.id == item.id) done.copy(style = item.style) else it },
-                    // Прежний хэш — от файла Word: передаётся теперь PDF.
-                    hashes = d.hashes - item.id, conversions = d.conversions - item.id)
-            }
-        }
-    }
-
+    private fun describe(uri: String, preferPresentation: Boolean): LibItem? = importer.describe(uri, preferPresentation)
+    private suspend fun sourceFor(uri: String, item: LibItem): UploadSource = importer.sourceFor(uri, item)
     /** Перенесённое из Holyrics — в библиотеку, темы и сетлист плейлиста (повторный перенос обновляет). */
     fun importHolyrics(haul: HolyricsHaul) = edit { d -> HolyricsImport.merge(d, haul) }
 
@@ -2503,46 +2107,6 @@ class Controller(val platform: Platform) {
         val rest = d.setlists.filter { it.id != id }
         val next = if (d.active == id) rest.minByOrNull { kotlin.math.abs(it.day.toEpochDay() - LocalDate.now().toEpochDay()) }?.id else d.active
         d.copy(setlists = rest, active = next, styles = d.styles - "set:$id").let { if (d.setlists.firstOrNull { s -> s.id == id }?.title == DEMO_SET) it else it.withDeleted("setlist:$id") }
-    }
-
-    /** Есть ли ещё что-то из демо-набора первого запуска. */
-    fun hasDemo(): Boolean = data.value.let { d -> d.items.any(::isDemo) || d.setlists.any { it.title == DEMO_SET } }
-
-    /**
-     * Демо-элемент: с меткой или из папки демо-файлов. Старые наборы (до метки) узнаются по содержимому, а не только
-     * по названию: своя песня «Amazing Grace» или свои «Объявления» не демо.
-     */
-    private fun isDemo(it: LibItem) = it.demo || it.uri?.contains("/files/demo/") == true || when (it.kind) {
-        Kind.SONG, Kind.TEXT -> DEMO_STARTS[it.title]?.let { start -> it.slides.firstOrNull()?.startsWith(start) } == true
-        Kind.BIBLE -> it.title in DEMO_TITLES && it.bible?.book in setOf(500, 230)
-        else -> false
-    }
-
-    /** Убирает демо-набор: песни, тексты, файлы, сетлист «Демо», демо-темы. Своё не трогает. */
-    fun removeDemo(keepFiles: Boolean = false) {
-        val d0 = data.value
-        val ids = d0.items.filter(::isDemo).map { it.id }.toSet()
-        if (live.value?.source?.itemId in ids) { live.value = null; outs.value.forEach { it.client.mode(Mode.BLACK) } }
-        if (preview.value?.source?.itemId in ids) preview.value = null
-        edit { d ->
-            // Сетлист «Демо» уходит, только если в нём одни демо-элементы; в свой «Демо» пользователь мог добавить своё.
-            val sets = d.setlists.filter { s -> !(s.title == DEMO_SET && s.items.all { it in ids }) }.map { s -> s.copy(items = s.items.filter { it !in ids }) }
-            d.copy(
-                items = d.items.filter { it.id !in ids },
-                setlists = sets,
-                active = d.active?.takeIf { a -> sets.any { it.id == a } } ?: sets.firstOrNull()?.id,
-                recent = d.recent.filter { it !in ids },
-                themes = d.themes.filter { t -> !t.demo && !(t.name == "Горы" && t.style.backgroundImage?.let { b -> d.localFiles[b.sha256]?.contains("/files/demo/") } == true) },
-                styles = d.styles.filterKeys { k -> ids.none { id -> k == "item:$id" || k.startsWith("slide:$id:") } },
-                hashes = d.hashes - ids, conversions = d.conversions - ids,
-            )
-        }
-        // Папка демо-файлов общая для всех профилей: стирается, только если профиль один.
-        val shared = profiles.value.list.size > 1
-        if (!keepFiles) scope.launch(Dispatchers.IO) {
-            if (!shared) File(platform.filesDir, "demo").deleteRecursively()
-            ids.forEach { File(File(platform.filesDir, "converted"), "$it.pdf").delete() }
-        }
     }
 
     /**
@@ -2758,29 +2322,6 @@ class Controller(val platform: Platform) {
     fun largeFor(item: LibItem): LargeFile? =
         if (item.size > FILE_LIMIT_BYTES && item.uri != null) LargeFile(item.uri, item.title, item.mime ?: mimeOf(item.title)) else null
 
-    private fun heicToJpeg(uri: String, name: String): UploadSource {
-        val jpegName = name.substringBeforeLast('.') + ".jpg"
-        val tmp = File(platform.cacheDir, "upload-$jpegName")
-        if (!platform.heicToJpeg(uri, tmp)) error(L.cantRead(name))
-        return fileSource(tmp, jpegName)
-    }
-
-    private fun fileSource(file: File, name: String) = object : UploadSource {
-        override val name = name
-        override val size = file.length()
-        override val mime = mimeOf(name)
-        override fun open(): InputStream = file.inputStream()
-    }
-
-    private fun kindFromMime(mime: String?): MediaKind? = when {
-        mime == null -> null
-        mime.startsWith("image/") -> MediaKind.IMAGE
-        mime.startsWith("video/") || mime.startsWith("audio/") -> MediaKind.VIDEO
-        mime == "application/pdf" -> MediaKind.PDF
-        mime.startsWith("text/") -> MediaKind.TEXT
-        else -> null
-    }
-
     private fun key(t: Target) = when (t.kind) {
         Target.Kind.CABLE, Target.Kind.MIRACAST -> "cable"
         Target.Kind.LOCAL -> "local"
@@ -2795,13 +2336,10 @@ class Controller(val platform: Platform) {
     /** Итог последнего обмена и идёт ли он сейчас. */
     data class SyncState(val running: Boolean = false, val lastAt: Long = 0, val pulled: Int = 0, val pushed: Int = 0, val failed: Int = 0, val conflicts: Int = 0, val peers: Int = 0)
 
-    val syncState = MutableStateFlow(SyncState())
+    private val deepSync = DeepSync(scope, platform, deviceName, settings, ::setSettings, { syncStore }, ::multicastOn, ::multicastOff, { ledger.synced(it) })
+    val syncState: MutableStateFlow<SyncState> get() = deepSync.state
     /** Записи, что ждут согласия оператора (тяжелее 100 МБ) или места у принимающего устройства. */
-    val syncWaiting = MutableStateFlow<List<app.deixis.core.sync.WaitingItem>>(emptyList())
-
-    private val syncKick = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
-    private val syncApproved = mutableSetOf<String>()
-    @Volatile private var syncPeers: List<app.deixis.core.sync.FoundSyncPeer> = emptyList()
+    val syncWaiting: MutableStateFlow<List<app.deixis.core.sync.WaitingItem>> get() = deepSync.waiting
 
     /** Данные пульта для синхронизации. Правки идут через главный поток, как и все остальные. */
     val syncStore: PultSyncStore by lazy {
@@ -2826,80 +2364,12 @@ class Controller(val platform: Platform) {
     }
 
     /** «Синхронизировать»: обменяться сейчас; ждущее согласия (тяжелее 100 МБ) — принять. */
-    fun syncNow(approveWaiting: Boolean = true) {
-        if (approveWaiting) synchronized(syncApproved) { syncApproved += syncWaiting.value.map { it.entry.id } }
-        syncKick.trySend(Unit)
-    }
-
-    private fun startSync() {
-        scope.launch {
-            settings.map { it.deepSync && app.deixis.core.Ecosystem.valid(it.ecosystemKey) }.distinctUntilChanged().collectLatest { on ->
-                syncState.value = SyncState()
-                syncWaiting.value = emptyList()
-                // i18n:off
-                if (on) runCatching { runSync() }.onFailure { if (it !is kotlinx.coroutines.CancellationException) app.deixis.diag.Log.w("sync", "синхронизация остановлена", it) }
-                // i18n:on
-            }
-        }
-    }
-
-    private suspend fun runSync() = withContext(Dispatchers.IO) {
-        if (settings.value.deviceUid.isEmpty()) withContext(Dispatchers.Main) { setSettings { it.copy(deviceUid = "dx-" + Store.newId() + Store.newId()) } }
-        val uid = settings.value.deviceUid
-        val key = { settings.value.ecosystemKey.takeIf { app.deixis.core.Ecosystem.valid(it) } }
-        val tmp = File(platform.cacheDir, "sync").apply { mkdirs() }
-        val name = settings.value.deviceLabel.ifEmpty { deviceName }
-        val host = app.deixis.core.sync.SyncHost(syncStore, key, uid, name, tmpDir = tmp)
-        val client = app.deixis.core.sync.SyncClient(syncStore, key, uid, tmpDir = tmp, findPeers = { syncPeers })
-        multicastOn()
-        try {
-            host.start()
-            val watcher = launch {
-                while (true) {
-                    runCatching {
-                        app.deixis.core.sync.SyncDiscovery.browse().collect { list ->
-                            val known = syncPeers.map { it.id }.toSet()
-                            syncPeers = list
-                            if (list.any { it.id != uid && it.id !in known }) syncKick.trySend(Unit)
-                        }
-                    // i18n:off
-                    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it else app.deixis.diag.Log.w("sync", "поиск своих устройств не удался", it) }
-                    // i18n:on
-                    delay(SYNC_RETRY_MS)
-                }
-            }
-            val ticker = launch { while (true) { delay(SYNC_EVERY_MS); syncKick.trySend(Unit) } }
-            syncKick.trySend(Unit)
-            try {
-                for (k in syncKick) syncCycle(client, uid)
-            } finally { watcher.cancel(); ticker.cancel() }
-        } finally {
-            host.stop()
-            client.close()
-            syncPeers = emptyList()
-            multicastOff()
-        }
-    }
-
-    private suspend fun syncCycle(client: app.deixis.core.sync.SyncClient, uid: String) {
-        syncState.update { it.copy(running = true) }
-        val approved = synchronized(syncApproved) { syncApproved.toSet() }
-        val reports = runCatching { client.syncAll(approved) }.getOrDefault(emptyList())
-        // Пир с другим ключом или не ответивший — не ошибка оператору: он просто не «свой».
-        val ok = reports.filter { it.error == null }
-        val waiting = ok.flatMap { it.waiting }.distinctBy { it.entry.id to it.direction }
-        synchronized(syncApproved) { syncApproved.retainAll(waiting.map { it.entry.id }.toSet()) }
-        syncWaiting.value = waiting
-        if (platform.edition == Edition.DEV) ok.forEach { ledger.synced(it.peer) }
-        syncState.value = SyncState(false, System.currentTimeMillis(), ok.sumOf { it.pulled }, ok.sumOf { it.pushed }, ok.sumOf { it.failed }, ok.sumOf { it.conflicts }, syncPeers.count { it.id != uid })
-    }
+    fun syncNow(approveWaiting: Boolean = true) = deepSync.now(approveWaiting)
 
     // Запуск — в самом конце: к этому месту все поля класса уже созданы.
-    init { startSync() }
+    init { deepSync.start() }
 }
 
-private const val SYNC_EVERY_MS = 5 * 60_000L
-private const val SYNC_RETRY_MS = 30_000L
 private const val LEDGER_EVERY_MS = 60_000L
 private const val LEDGER_LOG_BATCH = 5_000
 
@@ -2909,8 +2379,6 @@ private const val SCREEN_LOG_EVERY_MS = 45_000L
 /** Сколько последних плашек и строк помнит пульт. */
 private const val OVERLAY_DRAFTS = 8
 
-/** Демо-набор первого запуска: сетлист и элементы, которые убираются кнопкой в настройках. */
-private const val DEMO_SET = "Демо"
 /** Через сколько проверить, принял ли экран звук (три попытки соединения). */
 private const val SOUND_CHECK_MS = 4_000L
 /** Сколько введённых вручную адресов экранов помнится между запусками. */
@@ -2923,15 +2391,3 @@ private const val KNOWN_PROBE_MS = 45_000L
 private const val SAVE_WARNING_MS = 30_000L
 /** Сообщение о сбое фоновой работы — не чаще раза в это время. */
 private const val CRASH_TOAST_MS = 10_000L
-/** Отправка «заранее»: сколько отказов подряд при живой связи терпится и пауза между ними. */
-private const val AHEAD_FAILURES = 3
-private const val AHEAD_RETRY_MS = 2_000L
-/** Начало первого слайда демо-песен и текстов старых наборов (до метки demo). */
-// i18n:off — названия демо-набора: по ним узнаются его старые элементы, это данные, а не интерфейс.
-private val DEMO_STARTS = mapOf(
-    "Коль славен наш Господь в Сионе" to "Коль славен наш Господь в Сионе",
-    "Amazing Grace" to "Amazing grace! How sweet the sound",
-    "Объявления" to "Добро пожаловать!",
-)
-private val DEMO_TITLES = setOf("Коль славен наш Господь в Сионе", "Amazing Grace", "Объявления", "Ин 3:16–17", "Пс 22:1–4")
-// i18n:on

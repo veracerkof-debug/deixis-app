@@ -29,59 +29,6 @@ import app.deixis.core.withoutQr
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** Строки QR на экране: русский, узбекский латиницей, английский; без «ты» и «вы». */
-private object QL {
-    private fun t(ru: String, uz: String, en: String): String = when (I18n.lang) { Lang.RU -> ru; Lang.UZ -> uz; Lang.EN -> en }
-
-    // i18n:off
-    val head get() = t("QR на экране", "Ekranda QR", "QR on screen")
-    val note get() = t(
-        "Для тех, у кого нет приложения, например на iPhone: камера открывает веб-версию. До $QR_MAX кодов рядом; в зал уходят только открытые адреса.",
-        "Ilovasi yo‘qlar uchun, masalan iPhone: kamera veb-versiyani ochadi. Yonma-yon $QR_MAX tagacha kod; zalga faqat ochiq manzillar chiqadi.",
-        "For people without the app, such as iPhone users: the camera opens the web version. Up to $QR_MAX codes side by side; only public addresses reach the hall.",
-    )
-    fun title(k: QrKind) = when (k) {
-        QrKind.CLASS -> t("Войти в класс", "Sinfga kirish", "Join the class")
-        QrKind.WATCH -> t("Смотреть трансляцию", "Translyatsiyani ko‘rish", "Watch the broadcast")
-        QrKind.BOOK -> t("Открыть учебник", "Darslikni ochish", "Open the textbook")
-        QrKind.CUSTOM -> t("Свой текст или ссылка", "O‘z matni yoki havolasi", "Own text or link")
-    }
-    /** Подпись под QR по умолчанию — из вида. */
-    fun caption(k: QrKind) = when (k) {
-        QrKind.CLASS -> t("Войти в класс", "Sinfga kirish", "Join the class")
-        QrKind.WATCH -> t("Смотреть трансляцию", "Translyatsiyani ko‘rish", "Watch the broadcast")
-        QrKind.BOOK -> t("Открыть учебник", "Darslikni ochish", "Open the textbook")
-        QrKind.CUSTOM -> ""
-    }
-    val classCode get() = t("Код класса (по желанию)", "Sinf kodi (ixtiyoriy)", "Class code (optional)")
-    val customHint get() = t("Текст или ссылка", "Matn yoki havola", "Text or link")
-    val captionHint get() = t("Подпись под QR", "QR ostidagi yozuv", "Caption under the QR")
-    val sizeLabel get() = t("Размер", "O‘lcham", "Size")
-    val fullScreen get() = t("Весь экран", "To‘liq ekran", "Full screen")
-    val center get() = t("По центру", "Markazda", "Center")
-    val noAddress get() = t("Нет адреса экрана в сети: QR построить не из чего", "Ekranning tarmoq manzili yo‘q: QR yasab bo‘lmaydi", "The screen has no network address: nothing to encode")
-    val needText get() = t("Нужен текст или ссылка", "Matn yoki havola kerak", "Text or a link is needed")
-    val tooMany get() = t("Рядом не больше $QR_MAX кодов: сначала убрать один", "Yonma-yon $QR_MAX tadan ko‘p kod bo‘lmaydi: avval bittasini olib tashlang", "No more than $QR_MAX codes at once: remove one first")
-    val tooLong get() = t("Текст слишком длинный для QR", "Matn QR uchun juda uzun", "The text is too long for a QR")
-    val removeAll get() = t("Убрать все QR", "Barcha QRlarni olib tashlash", "Remove all QR codes")
-
-    val teacherHead get() = t("Вход учителя", "O‘qituvchi kirishi", "Teacher sign-in")
-    val teacherNote get() = t(
-        "Секретный QR: даёт вход администратором с другого устройства. Одноразовый, действует 5 минут, в зал не выводится никогда; показывать только на этом пульте.",
-        "Maxfiy QR: boshqa qurilmadan administrator sifatida kirish. Bir martalik, 5 daqiqa amal qiladi, zalga hech qachon chiqarilmaydi; faqat shu pultda ko‘rsatiladi.",
-        "Secret QR: signs in as administrator from another device. Single-use, valid for 5 minutes, never sent to the hall; show it only on this remote.",
-    )
-    val teacherShow get() = t("Показать код входа", "Kirish kodini ko‘rsatish", "Show sign-in code")
-    val teacherBig get() = t("Показать на экране оператора", "Operator ekranida ko‘rsatish", "Show on the operator screen")
-    val teacherSmall get() = t("Свернуть", "Yig‘ish", "Collapse")
-    val teacherRefresh get() = t("Обновить", "Yangilash", "Refresh")
-    val teacherHide get() = t("Скрыть", "Yashirish", "Hide")
-    val teacherFail get() = t("Экран не выдал код: нужны права администратора и свежая версия экрана", "Ekran kod bermadi: administrator huquqi va ekranning yangi versiyasi kerak", "The screen did not issue a code: administrator rights and a recent screen version are needed")
-    val teacherExpired get() = t("Срок кода вышел. Обновить — и показать новый.", "Kod muddati tugadi. Yangilang — yangisini ko‘rsating.", "The code has expired. Refresh to get a new one.")
-    fun teacherLeft(minutes: Int) = t("Ещё около $minutes мин; после входа код гаснет", "Yana taxminan $minutes daq; kirgandan keyin kod o‘chadi", "About $minutes min left; the code stops working after one sign-in")
-    // i18n:on
-}
-
 private val KINDS = listOf(QrKind.CLASS, QrKind.WATCH, QrKind.BOOK, QrKind.CUSTOM)
 private val SIZES = listOf(QrSize.S, QrSize.M, QrSize.L, QrSize.FULL)
 private val POSITIONS = listOf(QrPosition.TOP_LEFT, QrPosition.TOP_RIGHT, QrPosition.BOTTOM_LEFT, QrPosition.BOTTOM_RIGHT, QrPosition.CENTER)

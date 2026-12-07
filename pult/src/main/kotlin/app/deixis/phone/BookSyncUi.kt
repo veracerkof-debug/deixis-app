@@ -16,7 +16,6 @@ import kotlinx.coroutines.withContext
 /** Учебник обновляется с сайта по кнопке в версиях Dev, Teacher и Education (у ученика и в обычном Deixis — нет). */
 val Edition.textbookSync: Boolean get() = this == Edition.DEV || this == Edition.TEACHER || this == Edition.EDUCATION
 
-// i18n:off
 /** Состояние обновления учебника: версия на устройстве и запуск проверки. Сеть — только по нажатию (CLAUDE.md). */
 class TextbookSync(private val c: Controller, private val ui: Ui, private val scope: kotlinx.coroutines.CoroutineScope) {
     private val prefs = c.platform.prefs("textbook-sync")
@@ -28,7 +27,7 @@ class TextbookSync(private val c: Controller, private val ui: Ui, private val sc
     suspend fun installBundled() {
         val (version, raw) = c.platform.bundledTextbook() ?: return
         if (have == version && c.books.list.value.isNotEmpty()) { raw.close(); return }
-        busy = true; progress = "Установка учебника…"
+        busy = true; progress = L.tbInstallingBook
         val ok = withContext(Dispatchers.IO) {
             runCatching {
                 var bytes = app.deixis.core.BundledBook.readAll(raw)
@@ -49,25 +48,25 @@ class TextbookSync(private val c: Controller, private val ui: Ui, private val sc
     fun run() {
         if (busy) return
         // Вшитая версия — с ответами к упражнениям; на сайте книга без ответов, поэтому заменять её нельзя (обновляется новой сборкой).
-        if (have.endsWith("+otvety")) { ui.toast("Вшита версия учебника с ответами; она обновляется вместе с новой сборкой"); return }
+        if (have.endsWith("+otvety")) { ui.toast(L.tbBundledKept); return }
         busy = true
-        progress = "Проверка версии…"
+        progress = L.tbChecking
         scope.launch {
             val r = runCatching {
                 withContext(Dispatchers.IO) {
                     val meta = app.deixis.core.book.BookSync.remote()
-                    if (meta.version == have && c.books.list.value.isNotEmpty()) return@withContext "Учебник последней версии ($have)"
-                    progress = "Загрузка учебника…"
+                    if (meta.version == have && c.books.list.value.isNotEmpty()) return@withContext L.tbLatest(have)
+                    progress = L.tbDownloading
                     val dir = java.io.File(c.platform.cacheDir, "textbook").also { it.mkdirs() }
                     val out = java.io.File(dir, "book.json")
-                    app.deixis.core.book.BookSync.fetchTo(java.io.File(dir, "book.gz"), out) { n -> progress = "Загружено ${n / 1_048_576} МБ" }
-                    progress = "Установка…"
+                    app.deixis.core.book.BookSync.fetchTo(java.io.File(dir, "book.gz"), out) { n -> progress = L.tbDownloaded((n / 1_048_576).toInt()) }
+                    progress = L.tbInstalling
                     val id = c.books.importTrusted(out)
                     out.delete()
-                    if (id == null) "Файл учебника не прошёл проверку"
-                    else { prefs.edit { putString("version", meta.version) }; have = meta.version; "Учебник обновлён: версия ${meta.version}" }
+                    if (id == null) L.tbBadFile
+                    else { prefs.edit { putString("version", meta.version) }; have = meta.version; L.tbUpdated(meta.version) }
                 }
-            }.getOrElse { "Не вышло: ${it.message ?: "нет связи"}" }
+            }.getOrElse { L.tbFailed(it.message) }
             prefs.edit { putString("checked", java.text.SimpleDateFormat("d.MM HH:mm", java.util.Locale.ROOT).format(java.util.Date())) }
             progress = ""
             busy = false
@@ -91,10 +90,9 @@ fun TextbookSyncBar(sync: TextbookSync?) {
     if (sync == null) return
     androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(horizontal = T.gutter), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
         Txt(
-            if (sync.busy) sync.progress else if (sync.have.isBlank()) "Учебник не загружен" else "Версия учебника ${sync.have}",
+            if (sync.busy) sync.progress else if (sync.have.isBlank()) L.tbNotLoaded else L.tbVersion(sync.have),
             T.fLabel, P.current.l2, modifier = Modifier.weight(1f), lines = 1,
         )
-        IconBtn("refresh", if (sync.busy) "Идёт загрузка" else "Проверить и обновить учебник") { sync.run() }
+        IconBtn("refresh", if (sync.busy) L.tbBusy else L.tbCheckUpdate) { sync.run() }
     }
 }
-// i18n:on

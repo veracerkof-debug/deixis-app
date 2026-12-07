@@ -396,14 +396,12 @@ private fun SettingsScreensPage(c: Controller) {
     c.platform.audioOut?.let { ao ->
         var sel by remember { mutableStateOf(ao.selected()) }
         val devs = remember { ao.devices() }
-        // i18n:off
-        GHead("Звуковой выход")
+        GHead(L.audioOutHead)
         Group {
-            Cell("По умолчанию", "Выход, выбранный в системе", if (sel == null) "check" else null, chevron = null, onClick = { ao.select(null); sel = null })
+            Cell(L.byDefault, L.audioOutDefaultSub, if (sel == null) "check" else null, chevron = null, onClick = { ao.select(null); sel = null })
             devs.forEach { d -> Sep(); Cell(d, null, if (sel == d) "check" else null, chevron = null, onClick = { ao.select(d); sel = d }) }
         }
-        Note("Звук трансляции экрана и видео играет на выбранном устройстве: другая колонка, Bluetooth, USB-карта, наушники. Отключили устройство — играет выход по умолчанию. Применяется к следующей трансляции.")
-        // i18n:on
+        Note(L.audioOutNote)
     }
     // Брандмауэр Windows: окно «Разрешить доступ» часто закрывают, а общедоступная сеть по умолчанию закрыта — телефон не подключается.
     c.platform.firewall?.let { fw ->
@@ -656,26 +654,25 @@ fun MirrorSheet(c: Controller, ui: Ui) {
     val acts = LocalActs.current
     val st by c.settings.collectAsState()
     Note(L.mirrorNote, Modifier)
-    // i18n:off
     // Куда транслировать: любой подключённый экран (по умолчанию — главный, первый).
     val outs by c.outputs.collectAsState()
     val chosen by c.mirrorTarget.collectAsState()
     val online = outs.filter { it.state == OutState.ONLINE }
     if (online.size > 1) {
-        GHead("Куда")
+        GHead(L.mirrorWhere)
         Group {
             online.forEachIndexed { i, o ->
                 if (i > 0) Sep()
                 val on = chosen == o.target.id || (chosen == null && i == 0)
-                Cell(o.target.name, if (i == 0) "главный" else null, if (on) "check" else null, chevron = null, onClick = { c.mirrorTarget.value = o.target.id })
+                Cell(o.target.name, if (i == 0) L.mirrorMain else null, if (on) "check" else null, chevron = null, onClick = { c.mirrorTarget.value = o.target.id })
             }
         }
     }
     // Смарт-ТВ и любой экран без Deixis: ссылка на трансляцию экрана для браузера.
     val browser = c.mirrorBrowserUrl()
     if (browser != null) {
-        GHead("В браузере экрана")
-        Note("Открыть ссылку в браузере смарт-ТВ или компьютера в этой сети (или навести камеру на QR) — и запустить трансляцию.", Modifier)
+        GHead(L.mirrorBrowserHead)
+        Note(L.mirrorBrowserNote, Modifier)
         Group { Cell(browser, null, "cast", chevron = null) }
         Qr(browser)
     }
@@ -684,18 +681,15 @@ fun MirrorSheet(c: Controller, ui: Ui) {
         var apOn by remember { mutableStateOf(ap.enabled()) }
         Group(Modifier.padding(top = T.gap)) { SwitchRow(L.airPlayReceive, apOn, L.airPlaySub(ap.name), "cast") { v -> ap.set(v); apOn = v } }
     }
-    // i18n:on
     Group(Modifier.padding(top = T.gap)) {
         if (LocalHost.current.platform.features.shareSound) {
             SwitchRow(L.withSound, st.shareSound, L.withSoundSub) { v -> c.setSettings { it.copy(shareSound = v) } }
-            // i18n:off
             if (st.shareSound) {
                 Sep()
-                Cell("Звук в зале", "Колонки экрана, куда идёт трансляция", if (!st.soundOnPhone) "check" else null, chevron = null, onClick = { c.setSettings { it.copy(soundOnPhone = false) } })
+                Cell(L.soundHall, L.soundHallSub, if (!st.soundOnPhone) "check" else null, chevron = null, onClick = { c.setSettings { it.copy(soundOnPhone = false) } })
                 Sep()
-                Cell("Звук на телефоне", "Динамик, наушники, Bluetooth или USB-выход — как выбрано в системе телефона; в зал звук не идёт", if (st.soundOnPhone) "check" else null, chevron = null, onClick = { c.setSettings { it.copy(soundOnPhone = true) } })
+                Cell(L.soundPhone, L.soundPhoneSub, if (st.soundOnPhone) "check" else null, chevron = null, onClick = { c.setSettings { it.copy(soundOnPhone = true) } })
             }
-            // i18n:on
         } else {
             Cell(L.noSound, L.noSoundSub, "vol", chevron = null)
         }
