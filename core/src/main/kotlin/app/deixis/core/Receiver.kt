@@ -275,7 +275,7 @@ class ReceiverCore(
         is Show -> show(msg.content, msg.next)
         is SetMode -> {
             val missing = msg.logoImage?.takeIf { files.file(it.sha256) == null }
-            if (missing != null) { Log.w(Log.Tag.SHOW, "Режим не сменён: нет файла логотипа ${missing.sha256.take(8)}"); ErrorMsg("missing_file", "На приёмнике нет файла «${missing.name}»") }
+            if (missing != null) { Log.w(Log.Tag.SHOW, "Режим не сменён: нет файла логотипа ${missing.sha256.take(8)}"); ErrorMsg("missing_file", "На приёмнике нет файла «${missing.name}»", missing.name) }
             else {
                 Log.d(Log.Tag.SHOW, "Режим: ${msg.mode}")
                 msg.logoImage?.let { files.touch(it.sha256) }
@@ -315,7 +315,7 @@ class ReceiverCore(
         }
         is SetOverlays -> {
             val missing = msg.overlays.files.firstOrNull { files.file(it.sha256) == null }
-            if (missing != null) ErrorMsg("missing_file", "На приёмнике нет файла «${missing.name}»")
+            if (missing != null) ErrorMsg("missing_file", "На приёмнике нет файла «${missing.name}»", missing.name)
             // QR слоя — только открытые адреса: действующий код администратора в зал не выводится никогда.
             else { _state.update { it.copy(overlays = msg.overlays.sanitized { text -> pairing.leaksAdminCode(text) || pairing.leaksGuestInvite(text) }) }; null }
         }
@@ -334,7 +334,7 @@ class ReceiverCore(
             if (files.file(ref.sha256) == null) {
                 // В журнал — только отпечаток файла: имя файла — материал пользователя.
                 Log.w(Log.Tag.SHOW, "Показ не удался: нет файла ${ref.sha256.take(8)} на экране; остаётся прежний слайд (${_state.value.content.logLabel()})")
-                return ErrorMsg("missing_file", "На приёмнике нет файла «${ref.name}»")
+                return ErrorMsg("missing_file", "На приёмнике нет файла «${ref.name}»", ref.name)
             }
             files.touch(ref.sha256)
         }

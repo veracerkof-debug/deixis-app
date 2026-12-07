@@ -46,7 +46,7 @@ class AirPlayHost(
     val password: String? @Synchronized get() = if (access == AirPlayAccess.PASSWORD) loadPassword() else null
 
     private fun loadPassword(): String {
-        runCatching { passwordFile.takeIf { it.isFile }?.readText()?.trim() }.getOrNull()?.takeIf { it.length == 4 && it.all(Char::isDigit) }?.let { return it }
+        runCatching { passwordFile.takeIf { it.isFile }?.readText()?.trim() }.getOrNull()?.takeIf(::validPassword)?.let { return it }
         return newPassword()
     }
 
@@ -78,6 +78,19 @@ class AirPlayHost(
         if (server != null) { close(); start() }
     }
 
+    /**
+     * Задаёт пароль режима «по паролю» (ровно 4 цифры). false — пароль не принят (не цифры, другой режим или файл не записался);
+     * прежний остаётся. Работающий приём перезапускается: пароль объявляется в сети при старте.
+     */
+    @Synchronized
+    fun setPassword(p: String): Boolean {
+        if (access != AirPlayAccess.PASSWORD || !validPassword(p)) return false
+        dataDir.mkdirs()
+        if (!app.deixis.core.tryWriteDurably(passwordFile, p, "пароль AirPlay")) return false
+        if (server != null) { close(); start() }
+        return true
+    }
+
     private fun open() {
         val out = MirrorOutput(core)
         output = out
@@ -104,9 +117,12 @@ class AirPlayHost(
     }
 }
 
+/** Пароль AirPlay: ровно 4 цифры. */
+fun validPassword(p: String): Boolean = p.length == 4 && p.all { it in '0'..'9' }
+
 /**
  * Состояние приёма AirPlay для пульта. [access] — "ask", "open" или "password"; в запросе null — не менять.
- * [password] приходит только в режиме «по паролю» и только авторизованному пульту.
+ * [password] приходит только в режиме «по паролю» и только авторизованному пульту; в запросе (режим «по паролю») задаёт новый пароль.
  */
 @kotlinx.serialization.Serializable
 data class AirPlayState(val enabled: Boolean, val access: String? = null, val password: String? = null)

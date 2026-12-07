@@ -49,7 +49,7 @@ class ReceiverRuntime(
 ) {
     private val appContext = context.applicationContext
     /** Ключ экрана для шифрованного входа пультов; у приёмника этого же телефона по кабелю шифрование не нужно. */
-    private val tlsId: TlsIdentity? = if (loopbackOnly) null else runCatching { TlsIdentity.loadOrCreate(File(dataDir, "tls"), name) }.getOrNull()
+    private val tlsId: TlsIdentity? = if (loopbackOnly) null else runCatching { TlsIdentity.loadOrCreate(File(dataDir, "tls"), app.deixis.core.DeviceSettingsStore.announcedName(dataDir, name)) }.getOrNull()
     val core: ReceiverCore
     @Volatile private var server: ReceiverServer
 
@@ -90,7 +90,9 @@ class ReceiverRuntime(
         val metrics = appContext.resources.displayMetrics
         // Презентации PPTX и документы DOCX экран переводит сам (встроенный перевод), без компьютера.
         val (w, h) = screen ?: (metrics.widthPixels to metrics.heightPixels)
-        val info = ReceiverInfo(id, name, platform, ApkUpdates.currentVersion(appContext), w, h, convert = true, documents = true)
+        // Название из «Устройство (Dev)» (device-settings.json) побеждает имя по умолчанию; пусто — как раньше. Вступает в силу при запуске.
+        val announced = app.deixis.core.DeviceSettingsStore.announcedName(dataDir, name)
+        val info = ReceiverInfo(id, announced, platform, ApkUpdates.currentVersion(appContext), w, h, convert = true, documents = true)
         val pairing = Pairing(FileTokenStore(File(dataDir, "tokens.json")), policyFile = File(dataDir, "access.json"))
         core = ReceiverCore(info, FileStore(File(dataDir, "files"), limitBytes = cacheLimit(dataDir)), pairing, loadViewKey(File(dataDir, "view-key")))
         _pin = MutableStateFlow(pairing.pin)

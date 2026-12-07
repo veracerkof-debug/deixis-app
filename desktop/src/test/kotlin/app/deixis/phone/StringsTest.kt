@@ -40,7 +40,8 @@ class StringsTest {
                     }
                 }
                 for (args in argSets) {
-                    val s = m.invoke(L, *args) as String
+                    // Функции с необязательным ответом (например, screenError с неизвестным кодом) дают null — проверяем только строки.
+                    val s = m.invoke(L, *args) as String? ?: continue
                     if (s.isBlank()) bad += "${lang.code} ${m.name}: пусто"
                     if (lang != Lang.RU && cyrillic.containsMatchIn(s)) bad += "${lang.code} ${m.name}: кириллица «$s»"
                 }

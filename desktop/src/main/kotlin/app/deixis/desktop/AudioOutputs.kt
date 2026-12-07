@@ -1,5 +1,7 @@
 package app.deixis.desktop
 
+import app.deixis.core.readDurably
+import app.deixis.core.writeDurably
 import java.io.File
 import javax.sound.sampled.AudioSystem
 import javax.sound.sampled.Line
@@ -21,11 +23,11 @@ object AudioOutputs {
         }.map { it.name }.distinct()
     }.getOrDefault(emptyList())
 
-    fun preferred(): String? = runCatching { file?.takeIf { it.exists() }?.readText()?.trim()?.takeIf { it.isNotEmpty() } }.getOrNull()
+    fun preferred(): String? = file?.let { f -> readDurably(f, "audio-output") { it.trim().takeIf { s -> s.isNotEmpty() } } }
 
     fun set(name: String?) {
         val f = file ?: return
-        runCatching { if (name == null) f.delete() else f.writeText(name) }
+        runCatching { if (name == null) f.delete() else writeDurably(f, name) }
     }
 
     /** Линия на выбранное устройство; null — выбора нет или устройство недоступно (тогда берётся выход по умолчанию). */

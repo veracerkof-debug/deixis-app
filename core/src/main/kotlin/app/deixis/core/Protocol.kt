@@ -127,7 +127,13 @@ data class Status(val state: ReceiverState) : Msg
 data class Pong(val t: Long) : Msg
 
 @Serializable @SerialName("error")
-data class ErrorMsg(val code: String, val message: String) : Msg
+data class ErrorMsg(
+    val code: String,
+    /** Запасной текст (русский): старый пульт показывает его как есть. */
+    val message: String,
+    /** Необязательный параметр кода (например, имя файла): новый пульт подставляет его в свой перевод. Старый поле игнорирует. */
+    val arg: String? = null,
+) : Msg
 
 @Serializable
 enum class DenyReason {

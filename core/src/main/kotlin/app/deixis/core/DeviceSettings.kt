@@ -54,6 +54,17 @@ data class DeviceSettingsInfo(
 
 /** Хранилище настроек устройства: файл, состояние для платформы, проверка при записи. Сбой чтения — настройки по умолчанию. */
 class DeviceSettingsStore(private val file: File) {
+    companion object {
+        /** Файл настроек в каталоге данных экрана (рядом с `files/`: тот же путь, что берёт [ReceiverCore]). */
+        fun fileIn(dataDir: File): File = File(dataDir, "device-settings.json")
+
+        /**
+         * Сетевое имя экрана до создания [ReceiverCore] (mDNS, приветствие, QR берут его из [ReceiverInfo.name]): название из настроек
+         * устройства или [platformDefault], если оно пусто или файла нет. Читает файл один раз при запуске; смена названия вступает в силу после перезапуска.
+         */
+        fun announcedName(dataDir: File, platformDefault: String): String = DeviceSettingsStore(fileIn(dataDir)).effectiveName(platformDefault)
+    }
+
     private val _settings = MutableStateFlow(load())
     val settings: StateFlow<DeviceSettings> get() = _settings
 

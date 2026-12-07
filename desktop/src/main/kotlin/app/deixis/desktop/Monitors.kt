@@ -1,5 +1,7 @@
 package app.deixis.desktop
 
+import app.deixis.core.readDurably
+import app.deixis.core.writeDurably
 import app.deixis.core.DeixisJson
 import app.deixis.core.MonitorOutput
 import app.deixis.core.MonitorRequest
@@ -28,21 +30,12 @@ data class MonitorSettings(val monitors: Map<String, SavedMonitor> = emptyMap())
 
 /** Настройки мониторов в JSON-файле. Испорченный файл даёт умолчания, а не ошибку на старте показа. */
 class MonitorSettingsStore(private val file: File) {
-    fun load(): MonitorSettings = try {
-        if (file.isFile) DeixisJson.decodeFromString(MonitorSettings.serializer(), file.readText()) else MonitorSettings()
-    } catch (e: Exception) {
-        MonitorSettings()
-    }
+    fun load(): MonitorSettings =
+        readDurably(file, "monitors") { DeixisJson.decodeFromString(MonitorSettings.serializer(), it) } ?: MonitorSettings()
 
     @Synchronized
     fun save(settings: MonitorSettings) {
-        file.parentFile?.mkdirs()
-        val tmp = File(file.path + ".tmp")
-        tmp.writeText(DeixisJson.encodeToString(MonitorSettings.serializer(), settings))
-        if (!tmp.renameTo(file)) {
-            file.delete()
-            tmp.renameTo(file)
-        }
+        writeDurably(file, DeixisJson.encodeToString(MonitorSettings.serializer(), settings))
     }
 }
 

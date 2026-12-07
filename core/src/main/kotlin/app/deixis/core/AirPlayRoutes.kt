@@ -26,11 +26,19 @@ internal fun Route.airPlayRoutes(core: ReceiverCore, authorized: ApplicationCall
         val host = core.airPlay ?: return@post call.respondText("", status = HttpStatusCode.NotImplemented)
         val req = runCatching { DeixisJson.decodeFromString(AirPlayState.serializer(), call.receiveText()) }.getOrNull()
             ?: return@post call.respondText("", status = HttpStatusCode.BadRequest)
-        // Запуск и остановка трогают сеть (mDNS): не в потоке ответа.
-        withContext(Dispatchers.IO) {
-            req.access?.let { host.setAccess(app.deixis.core.airplay.AirPlayAccess.of(it)) }
-            host.setEnabled(req.enabled)
+        // Режим и пароль — известные значения; чужое не принимается молча за «спрашивать».
+        if (req.access != null && app.deixis.core.airplay.AirPlayAccess.entries.none { it.id == req.access }) return@post call.respondText("", status = HttpStatusCode.BadRequest)
+        if (req.password != null && !app.deixis.core.airplay.validPassword(req.password)) return@post call.respondText("", status = HttpStatusCode.BadRequest)
+        // Запуск и остановка трогают сеть (mDNS): не в потоке ответа. Сбой записи — 500, прежнее остаётся.
+        val ok = withContext(Dispatchers.IO) {
+            runCatching {
+                req.access?.let { host.setAccess(app.deixis.core.airplay.AirPlayAccess.of(it)) }
+                val passwordOk = req.password?.let { host.setPassword(it) } ?: true
+                host.setEnabled(req.enabled)
+                passwordOk
+            }.getOrDefault(false)
         }
+        if (!ok) return@post call.respondText("", status = HttpStatusCode.InternalServerError)
         call.reply(host)
     }
 }

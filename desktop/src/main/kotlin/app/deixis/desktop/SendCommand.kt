@@ -1,5 +1,7 @@
 package app.deixis.desktop
 
+import app.deixis.core.readDurably
+import app.deixis.core.writeDurably
 import app.deixis.core.BibleModule
 import app.deixis.core.ClockOverlay
 import app.deixis.core.Corner
@@ -303,13 +305,12 @@ class SendCommand(private val opts: Map<String, String>, private val tokensFile:
     private val tokenMap = MapSerializer(String.serializer(), String.serializer())
 
     private fun tokens(): Map<String, String> =
-        runCatching { DeixisJson.decodeFromString(tokenMap, tokensFile.readText()) }.getOrDefault(emptyMap())
+        readDurably(tokensFile, "tokens") { DeixisJson.decodeFromString(tokenMap, it) } ?: emptyMap()
 
     private fun saveToken(key: String, token: String?) {
         val map = tokens().toMutableMap()
         if (token == null) map.remove(key) else map[key] = token
-        tokensFile.parentFile.mkdirs()
-        tokensFile.writeText(DeixisJson.encodeToString(tokenMap, map))
+        writeDurably(tokensFile, DeixisJson.encodeToString(tokenMap, map))
     }
 
     private fun senderName() = runCatching { InetAddress.getLocalHost().hostName }.getOrDefault("Компьютер")

@@ -1,5 +1,7 @@
 package app.deixis.desktop
 
+import app.deixis.core.readDurably
+import app.deixis.core.writeDurably
 import java.awt.BorderLayout
 import java.awt.Color
 import java.awt.Cursor
@@ -30,10 +32,10 @@ enum class Role(val title: String, val note: String) {
 
 /** Роль в текстовом файле. Испорченный файл — как первый запуск. */
 class RoleStore(private val file: File) {
-    fun load(): Role? = runCatching { Role.valueOf(file.readText().trim()) }.getOrNull()
+    fun load(): Role? = readDurably(file, "role") { Role.valueOf(it.trim()) }
 
     fun save(role: Role) {
-        runCatching { file.parentFile?.mkdirs(); file.writeText(role.name) }
+        runCatching { writeDurably(file, role.name) }
     }
 }
 

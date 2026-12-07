@@ -960,6 +960,10 @@ class Controller(val platform: Platform) {
     suspend fun screenAirPlay(t: Target, on: Boolean? = null): Boolean? =
         outs.value.firstOrNull { it.target.id == t.id }?.client?.let { runCatching { it.airPlay(on) }.getOrNull() }
 
+    /** Состояние AirPlay экрана с режимом допуска и паролем: без [req] — прочитать, с ним — записать. null — нет AirPlay, отказ или сбой. */
+    suspend fun screenAirPlayState(t: Target, req: app.deixis.core.airplay.AirPlayState? = null): app.deixis.core.airplay.AirPlayState? =
+        outs.value.firstOrNull { it.target.id == t.id }?.client?.let { withContext(Dispatchers.IO) { runCatching { it.airPlayState(req) }.getOrNull() } }
+
     fun disconnect(t: Target) {
         if (dlnaTarget.value?.id == t.id) { dlna.close(); dlnaTarget.value = null; return }
         val o = outs.value.firstOrNull { it.target.id == t.id } ?: return
@@ -1148,10 +1152,12 @@ class Controller(val platform: Platform) {
             // «forbidden» — гость нажал то, что ему не положено: экран ничего не менял, это не сбой.
             scope.launch {
                 c.errors.collect {
+                    // Известный код — текст на языке пульта, иначе запасной текст экрана.
+                    val text = L.screenError(it.code, it.arg) ?: it.message
                     when (it.code) {
                         "forbidden" -> Unit
-                        "missing_file" -> onMissingFile(o, it.message)
-                        else -> messages.emit(it.message)
+                        "missing_file" -> onMissingFile(o, text)
+                        else -> messages.emit(text)
                     }
                 }
             },

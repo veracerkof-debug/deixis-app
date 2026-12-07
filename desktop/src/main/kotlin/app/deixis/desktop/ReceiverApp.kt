@@ -141,7 +141,8 @@ class ReceiverApp(private val opts: ReceiverOptions) : OutputHost {
             println("Deixis $APP_VERSION · ${app.deixis.diag.Diagnostics.system()}")
         }
         val id = app.deixis.core.loadOrCreateId(File(opts.dataDir, "id"))
-        val name = opts.name ?: runCatching { InetAddress.getLocalHost().hostName }.getOrNull() ?: "Компьютер"
+        // Название из «Устройство (Dev)» (device-settings.json) побеждает имя компьютера; пусто — как раньше. Вступает в силу при запуске.
+        val name = app.deixis.core.DeviceSettingsStore.announcedName(opts.dataDir, opts.name ?: runCatching { InetAddress.getLocalHost().hostName }.getOrNull() ?: "Компьютер")
         // Пульт строит превью в пропорциях зала: размер первого монитора, который показывает зал.
         val screen = hallSize()
         // Компьютер может стоять рядом с Holyrics: тогда фото и видео из Holyrics берутся прямо из его папки.

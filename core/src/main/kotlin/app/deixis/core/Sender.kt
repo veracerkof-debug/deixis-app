@@ -589,16 +589,20 @@ class SenderClient(
     }
 
     /** Приём AirPlay на экране: без [enabled] — состояние, с ним — включить или выключить. null — экран без AirPlay. */
-    suspend fun airPlay(enabled: Boolean? = null): Boolean? {
+    suspend fun airPlay(enabled: Boolean? = null): Boolean? =
+        airPlayState(enabled?.let { app.deixis.core.airplay.AirPlayState(it) })?.enabled
+
+    /** Полное состояние AirPlay (с режимом допуска и паролем): без [req] — прочитать, с ним — записать. null — нет AirPlay, отказ или сбой. */
+    suspend fun airPlayState(req: app.deixis.core.airplay.AirPlayState? = null): app.deixis.core.airplay.AirPlayState? {
         val t = token ?: return null
         val url = "${base()}/api/airplay"
-        val r = if (enabled == null) http.get(url) { header("Authorization", "Bearer $t") }
+        val r = if (req == null) http.get(url) { header("Authorization", "Bearer $t") }
         else http.post(url) {
             header("Authorization", "Bearer $t")
-            setBody(DeixisJson.encodeToString(app.deixis.core.airplay.AirPlayState.serializer(), app.deixis.core.airplay.AirPlayState(enabled)))
+            setBody(DeixisJson.encodeToString(app.deixis.core.airplay.AirPlayState.serializer(), req))
         }
         if (r.status != HttpStatusCode.OK) return null
-        return DeixisJson.decodeFromString(app.deixis.core.airplay.AirPlayState.serializer(), r.bodyAsText()).enabled
+        return DeixisJson.decodeFromString(app.deixis.core.airplay.AirPlayState.serializer(), r.bodyAsText())
     }
 
     /**

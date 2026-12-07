@@ -3,6 +3,8 @@ package app.deixis.phone
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -212,6 +214,7 @@ fun ScreenLibrary(c: Controller, t: Target) {
 @Composable
 fun ScreenInputs(c: Controller, t: Target) {
     val scope = rememberCoroutineScope()
+    val ui = LocalUi.current
     // Экран компьютера: какой монитор, окно или виртуальный экран транслировать.
     var cap by remember { mutableStateOf<app.deixis.core.CaptureState?>(null) }
     // Пока экран выполняет выбор (создание виртуального экрана ждёт окна прав Windows), кнопки не жмутся повторно.
@@ -246,12 +249,30 @@ fun ScreenInputs(c: Controller, t: Target) {
         st.note?.let { Note(it) }
         Note(L.capNote)
     }
-    var airPlay by remember { mutableStateOf<Boolean?>(null) }
-    LaunchedEffect(t.id) { airPlay = c.screenAirPlay(t) }
-    airPlay?.let { on ->
+    var airPlay by remember { mutableStateOf<app.deixis.core.airplay.AirPlayState?>(null) }
+    LaunchedEffect(t.id) { airPlay = c.screenAirPlayState(t) }
+    airPlay?.let { st ->
+        // Запись: включение и режим одним запросом; при отказе остаётся прежнее и показывается сообщение.
+        fun send(req: app.deixis.core.airplay.AirPlayState) = scope.launch {
+            val got = c.screenAirPlayState(t, req)
+            if (got == null) ui.toast(L.failedShort) else airPlay = got
+        }
+        val modes = listOf("ask", "open", "password")
         GHead("AirPlay")
-        Group { SwitchRow(L.airPlayReceive, on) { v -> airPlay = v; scope.launch { airPlay = c.screenAirPlay(t, v) ?: on } } }
+        Group { SwitchRow(L.airPlayReceive, st.enabled) { v -> send(st.copy(enabled = v, password = null)) } }
         Note(L.airPlayNote)
+        GHead(L.airPlayAccess)
+        Seg(listOf(L.airPlayAccessAsk, L.airPlayAccessOpen, L.airPlayAccessPassword), modes.indexOf(st.access).coerceAtLeast(0), Modifier.fillMaxWidth()) { i ->
+            if (modes[i] != (st.access ?: "ask")) send(st.copy(access = modes[i], password = null))
+        }
+        Note(L.airPlayAccessNote(st.access))
+        if (st.access == "password") {
+            var pass by remember(st.password) { mutableStateOf(st.password.orEmpty()) }
+            val valid = app.deixis.core.airplay.validPassword(pass)
+            Field(pass, L.airPlayPassword, keyboard = androidx.compose.ui.text.input.KeyboardType.NumberPassword) { v -> if (v.length <= 4 && v.all { it in '0'..'9' }) pass = v }
+            Spacer(Modifier.height(T.gapS))
+            Btn(L.save, Modifier.fillMaxWidth(), icon = "check", kind = BtnKind.TINT, enabled = valid && pass != st.password) { send(st.copy(password = pass)) }
+        }
     }
     // Слабый экран (проектор, дешёвый бокс): фоны идут готовым видео. Считает компьютер, поэтому переключатель только у него.
     if (c.platform.sceneVideo != null) {

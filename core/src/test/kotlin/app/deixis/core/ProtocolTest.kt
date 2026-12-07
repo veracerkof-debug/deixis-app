@@ -23,6 +23,7 @@ class ProtocolTest {
             Paired("t"), Denied(DenyReason.WRONG_PIN),
             Status(ReceiverState(ImageContent(file), Mode.LOGO, VideoState(true, 1, 2))),
             ErrorMsg("missing_file", "нет"),
+            ErrorMsg("missing_file", "нет", "a.mp4"),
         )
         for (m in messages) assertEquals(m, decodeMsg(m.encode()))
     }
@@ -36,5 +37,12 @@ class ProtocolTest {
     @Test
     fun unknownFieldsAreIgnored() {
         assertEquals(Ping(5), decodeMsg("""{"type":"ping","t":5,"future":"field"}"""))
+    }
+
+    @Test
+    fun errorArgIsOptionalAndBackwardCompatible() {
+        // Старый экран шлёт без arg — новый пульт разбирает; новый с arg — старый поле игнорирует (ignoreUnknownKeys).
+        assertEquals(ErrorMsg("missing_file", "нет"), decodeMsg("""{"type":"error","code":"missing_file","message":"нет"}"""))
+        assertEquals(ErrorMsg("missing_file", "нет", "a.mp4"), decodeMsg("""{"type":"error","code":"missing_file","message":"нет","arg":"a.mp4"}"""))
     }
 }

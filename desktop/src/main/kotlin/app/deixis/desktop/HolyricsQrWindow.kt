@@ -1,5 +1,7 @@
 package app.deixis.desktop
 
+import app.deixis.core.readDurably
+import app.deixis.core.writeDurably
 import app.deixis.core.HolyricsClient
 import app.deixis.core.HolyricsDiscovery
 import app.deixis.core.HolyricsLink
@@ -51,7 +53,7 @@ object HolyricsQrWindow {
         head.add(status)
         root.add(head, BorderLayout.NORTH)
 
-        val saved = runCatching { tokenFile.readText().trim() }.getOrNull().orEmpty()
+        val saved = readDurably(tokenFile, "holyrics-token") { it.trim() }.orEmpty()
         val port = JTextField(HolyricsClient.DEFAULT_PORT.toString(), 6)
         val token = JPasswordField(saved, 24)
         val check = JButton("Показать QR-код")
@@ -85,7 +87,7 @@ object HolyricsQrWindow {
                         runCatching { HolyricsClient("127.0.0.1", p, tok).use { c -> c.hello() to runCatching { c.checkPermissions(HolyricsClient.REMOTE) }.getOrNull() } }
                     }
                     version.onSuccess { (v, rights) ->
-                        runCatching { dataDir.mkdirs(); tokenFile.writeText(tok.trim()) }
+                        runCatching { writeDurably(tokenFile, tok.trim()) }
                         val host = lanHost ?: "127.0.0.1"
                         val name = if (v.isBlank()) "Holyrics" else "Holyrics $v"
                         status.text = when {

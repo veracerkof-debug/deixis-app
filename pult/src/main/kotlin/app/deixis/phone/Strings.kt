@@ -1823,6 +1823,14 @@ object L {
         "«$name» bu pultdan yangi va u tushunmaydigan ma’lumot yubordi. Pultni yangilash kerak",
         "“$name” is newer than this remote and sent something it cannot read. Update the remote",
     )
+    /** Ошибка экрана по коду протокола (`error {code, arg}`); неизвестный код — null, тогда показывается текст экрана. */
+    fun screenError(code: String, arg: String?): String? = when (code) {
+        "missing_file" -> t("На приёмнике нет файла «${arg.orEmpty()}»", "Qabul qiluvchida «${arg.orEmpty()}» fayli yo‘q", "The receiver has no file “${arg.orEmpty()}”")
+        "bad_area" -> t("Область показа задана неверно", "Ko‘rsatish hududi noto‘g‘ri berilgan", "The display area is invalid")
+        "no_video" -> t("Сейчас не идёт видео", "Hozir video ijro etilmayapti", "No video is playing now")
+        "forbidden" -> t("Гостю эта команда недоступна", "Mehmon uchun bu buyruq mavjud emas", "This command is not available to a guest")
+        else -> null
+    }
 
     // ——— Подсказка «почему не нашлось» (экран подключения) ———
     val hintNoNet: String get() = t(
@@ -1900,6 +1908,18 @@ object L {
 
     // Отчёт о проблеме: счётчики без названий и текстов.
     fun reportCounts(items: Int, setlists: Int) = t("материалов $items, сетлистов $setlists", "materiallar: $items, setlistlar: $setlists", "items $items, setlists $setlists")
+
+    // ——— Допуск AirPlay ———
+    val airPlayAccess: String get() = t("Допуск AirPlay", "AirPlay ruxsati", "AirPlay access")
+    val airPlayAccessAsk: String get() = t("Спрашивать", "So‘rash", "Ask")
+    val airPlayAccessOpen: String get() = t("Без вопроса", "So‘roqsiz", "No prompt")
+    val airPlayAccessPassword: String get() = t("По паролю", "Parol bilan", "Password")
+    val airPlayPassword: String get() = t("Пароль: 4 цифры", "Parol: 4 raqam", "Password: 4 digits")
+    fun airPlayAccessNote(mode: String?): String = when (mode) {
+        "open" -> t("Любое устройство Apple в этой сети сразу показывает экран, без вопроса и пароля. Только для своей сети, где чужих нет.", "Bu tarmoqdagi istalgan Apple qurilmasi ekranni so‘roqsiz va parolsiz darhol ko‘rsatadi. Faqat begonalar yo‘q o‘z tarmog‘i uchun.", "Any Apple device on this network shows its screen at once, with no prompt or password. Only for your own network with no strangers.")
+        "password" -> t("Устройство Apple запрашивает этот пароль; оператора не спрашивают. После смены пароля приём перезапускается.", "Apple qurilmasi shu parolni so‘raydi; operatordan so‘ralmaydi. Parol o‘zgargach qabul qayta ishga tushadi.", "The Apple device asks for this password; the operator is not asked. Receiving restarts after the password changes.")
+        else -> t("Каждое новое устройство ждёт ответа «Пустить?» на пульте; до ответа в зал ничего не идёт.", "Har bir yangi qurilma pultdagi «Ruxsat berasizmi?» javobini kutadi; javobgacha zalga hech narsa chiqmaydi.", "Each new device waits for “Allow?” on the remote; nothing reaches the hall until answered.")
+    }
 }
 
 /** Строки блока «Питание»: свои, чтобы не трогать общий словарь [L]; те же три языка, без «ты» и «вы». */
