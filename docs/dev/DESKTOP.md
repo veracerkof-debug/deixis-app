@@ -59,9 +59,9 @@
 3. Только теперь `Log.toFile(dataDir)`: `log.txt`, прежний — в `log.old.txt`. Так второй запуск не перетирает журнал первого.
 4. `operatorToken()` — токен «Этот компьютер» выдаётся сразу (через `pairing.pair(pin, "Этот компьютер")`) и пишется в `operator-token`, чтобы повторный запуск мог активировать программу даже при роли «Экран», где пульт не открывали.
 5. `core.pairingUri`, `core.onActivate`, `core.onOperatorClosed` (последний — только для пульта в браузере: закрытие страницы → `quit()`, если роль не «Экран»).
-6. **mDNS — в фоне** (`Dispatchers.IO`): `Discovery.advertise(...)`. JmDNS может ждать сеть десятки секунд (так было на Маке), а зал и пульт должны открыться сразу. Если за это время начался выход (`exiting`), объявление сразу закрывается.
+6. **mDNS — в фоне** (`Dispatchers.IO`, `watchNetwork`): `Discovery.advertise(...)`; адрес компьютера (`address`) перечитывается раз в 5 с (`Discovery.netFlow`), при смене — объявление, AirPlay и поиск открываются заново, без адреса не объявляется ничего и QR не показывается. JmDNS может ждать сеть десятки секунд (так было на Маке), а зал и пульт должны открыться сразу. Если за это время начался выход (`exiting`), объявление сразу закрывается.
 7. `airPlay.start()` в фоне (слушает, только если включён флагом `airplay-on`).
-8. `Discovery.browse(...)` → `relay.found(...)` — экраны Deixis в сети для пересылки.
+8. `Discovery.browse(address, prefix)` → `relay.found(...)` — экраны Deixis в сети для пересылки (внутри `watchNetwork`, на каждом адресе заново).
 9. Роль: `--role` → `RoleStore(role).load()` → окно `RoleChooser` (если `askRole` и есть экран) → `Role.SCREEN`. Закрыли окно без выбора — `quit()`. Выбранное в окне сохраняется в файл `role` (если роль не пришла из `--role`).
 10. В потоке окон (`invokeAndWait`): `JPopupMenu.setDefaultLightWeightPopupEnabled(false)` (меню над «тяжёлым» окном VLC), `refreshScreens()`, `applyRole(...)`, `Tray.install(trayActions)`, на Маке `MacScreen.install(quit, openOperator, dockMenu())`, `reconcile()`, `startTimers()`.
 11. `observe()` — подписки на `core.peers.state`, `core.videoCommands`, `connectCard`, `core.state + pinFlow` → `update(frameState())` во все окна.

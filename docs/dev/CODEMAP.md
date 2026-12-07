@@ -47,7 +47,7 @@ diag  ←api─  core  ←implementation─  desktop  (+ исходники pult
 | `core/.../core/Pairing.kt` | `Pairing` — PIN, токены, блокировка перебора по адресу (loopback без паузы); `PairedSender`, `TokenStore`, `MemoryTokenStore`, `FileTokenStore` (JSON через временный файл). |
 | `core/.../core/PairingCode.kt` | `PairingCode` — веб-ссылка для QR на экране приёмника (понимается и прежняя `deixis://`); `qrMatrix` (zxing). |
 | `core/.../core/Peers.kt` | `PeerDesk` — запросы на подключение и подключённые пульты: кто подтверждает новое устройство, отключение (`ConnectRequest`, `ConnectedRemote`, `PeersState`). |
-| `core/.../core/Discovery.kt` | `object Discovery` — mDNS (`_deixis._tcp`) через jmdns; `FoundReceiver`, `localHostName`, `AddressCandidate` (выбор локального адреса, «подозрительные» интерфейсы в конец). |
+| `core/.../core/Discovery.kt` | `object Discovery` — mDNS (`_deixis._tcp`) через jmdns; `FoundReceiver`, `localHostName`, `AddressCandidate`, `LocalNet`, `HostPort` (выбор адреса и маски: `localNet`, `chooseNet`; `netFlow` — слежение за сетью; `scanSubnet`/`subnetHosts`/`scanDelayMs` — опрос подсети), `netSource` — источник платформы (Android: `AndroidNet`). |
 | `core/.../core/Tls.kt` | `TlsIdentity` (ключ и сертификат экрана), `fingerprintOf`, `PinnedTrustManager` (проверка по запомненному отпечатку), `UntrustedScreenException`, `TlsGateway` (TLS-вход → внутренний `127.0.0.1`), `SelfSigned` (X.509 v3 без сторонних библиотек). |
 | `core/.../core/FileStore.kt` | `FileStore` — кэш файлов приёмника по SHA-256, `.part` для недокачанных, вытеснение старых; `StoreException`, `sha256Of`. |
 | `core/.../core/Stream.kt` | Трансляция экрана: `ScreenContent`, `FILE_LIMIT_BYTES` (1 ГБ), `StreamFrame` (формат на проводе), `StreamSample`, `StreamHub` (подписчики, отставший прыгает на ключевой кадр), разбор Annex-B/NAL/SPS (`splitNalUnits`, `annexBSamples`, `avcFrameSize`, `avcCodecString`), `Fmp4Muxer` (fMP4 для MSE в браузере). |
@@ -343,6 +343,7 @@ diag  ←api─  core  ←implementation─  desktop  (+ исходники pult
 | `LocalOperatorTest.kt` | Пульт этого компьютера: закрытие окна, сигнал ухода, перезагрузка страницы, второй запуск. |
 | `LocalAddressTest.kt` | Выбор локального адреса: частные сети, CGNAT, Wi-Fi выше остальных, понижение подозрительных интерфейсов. |
 | `DiscoveryTest.kt` | Приёмник находится через mDNS. |
+| `DiscoveryNetTest.kt` | Выбор адреса и маски (маршрут, VPN, мобильные, точка доступа), границы опроса подсети (/22), периоды опроса. |
 | `FileStoreTest.kt` | Докачка, неверное смещение, порча, размер, выход за кэш, вытеснение (кроме показываемого), очистка старше суток. |
 | `UploadErrorTest.kt` | Текст ошибки передачи: таймаут → «экран не отвечает». |
 | `StreamTest.kt` | Annex-B, размер из SPS, кадры на проводе, подписчики и ключевые кадры, fMP4, трансляция до зала и зрителей, звук, запас звука, требование сопряжения. |

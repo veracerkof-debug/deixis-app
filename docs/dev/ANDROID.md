@@ -137,6 +137,7 @@ libVLC (`org.videolan.android:libvlc-all`): почти любой формат, 
 `PhoneApp : Application` — всё долгоживущее, чтобы поворот или пересоздание окна не рвали связь и передачу:
 - лениво: `platform` (`AndroidPlatform`), `controller` (`Controller`), `holyrics` (`HolyricsSource`), `host` (`PhoneHost`), `cast` (`CastOutput`), `updater` (`ApkUpdates.updater(..., UpdateTarget.PHONE, ...)`; перед установкой — `controller.backupNow("before-update-<версия>")`);
 - `onCreate`: журнал в файл, перехват необработанных ошибок, **прогрев контроллера в фоне** — `appScope.launch { runCatching { controller } }` на `Dispatchers.Default`: библиотека читается, пока создаётся окно; окно, если успеет раньше, дождётся того же `lazy`;
+- `onCreate` ставит `AndroidNet.install(this)`: адрес устройства в сети (`Discovery.localAddress()`, QR и ссылки раздачи, поиск экранов) берётся из `ConnectivityManager` — Wi-Fi или Ethernet без VPN, с длиной маски из `LinkProperties`; точку доступа, которую раздаёт само устройство, система как сеть не показывает, её находит перебор интерфейсов (`ap*`, `swlan*`);
 - падение пишется в `filesDir/last-crash.txt`; при следующем запуске `MainActivity` показывает `CrashScreen` с кнопками «Отправить отчёт» (`Feedback.crash`) и «Продолжить».
 
 `MainActivity`:
@@ -144,8 +145,16 @@ libVLC (`org.videolan.android:libvlc-all`): почти любой формат, 
 - иначе — `DeixisPhone(controller, holyrics, ui)` под `LocalHost provides app.host`, плюс `CastPresentation` (запасной вывод на второй экран, если своё окно там не открылось);
 - ссылки из QR: `deixis://…` → `controller.addManual`, `deixis-holyrics://…` → `holyrics.connect`;
 - `dispatchKeyEvent` → `clickerKey`: Bluetooth-кликер и педаль (`PAGE_DOWN/UP`, `MEDIA_NEXT/PREVIOUS`; стрелки, пробел и `B` — только когда нет открытой шторки), кнопки громкости — если включены в настройках;
-- `onStart`: `remoteVisible = true`, поиск экранов, `keepAlive`, `cast.start()`; `onStop`: `StoreWriter.flush()` в отдельном потоке, остановка поиска;
+- `onStart`: `remoteVisible = true`, поиск экранов (`Controller.startDiscovery`: следит за сетью и открывает поиск заново при её смене, см. ниже), `keepAlive`, `cast.start()`; `onStop`: `StoreWriter.flush()` в отдельном потоке, остановка поиска;
 - отладочная сборка: `am start --ef deixis.test.ratio 0.5625` — превью в пропорциях вертикального зала без экрана.
+
+### 2.1.1. Сеть пульта: адрес и поиск экранов (2026-12-07)
+
+- `android/receiver/.../AndroidNet.kt`: `localNet(context)` — адрес и маска активной Wi-Fi/Ethernet; `install` — подключает это как `Discovery.netSource`; `kicks(context)` — поток событий `NetworkCallback` (Wi-Fi или провод появились, сменились, пропали; запрос без требования интернета, как у `ReceiverRuntime.watchNetwork`). Нет сети из системы — `Discovery.localNet()` идёт дальше: маршрут по умолчанию, если он не через rmnet/tun/p2p, затем перебор интерфейсов (`wlan`, `eth`, `ap`, `swlan` — выше, rmnet/tun/p2p/docker — ниже).
+- `Controller.startDiscovery()` собирает `Discovery.netFlow(kicks = platform.networkKicks)`: адрес читается сразу, раз в 5 с и после каждого события сети (пауза 400 мс — события идут пачкой). Сменился — прежний `Discovery.browse` закрывается, список найденного очищается, поиск открывается на новом адресе с маской сети. Адреса нет (Wi-Fi ещё не включён) — поиск не запускается и ничего не опрашивается, пока адрес не появится. Связь с уже подключёнными экранами не трогается.
+- Опрос подсети: по маске сети, не шире /22 (`Discovery.subnetHosts`), плюс последние известные `host:port` запомненных экранов и введённых вручную (`knownAddresses`, `netPrefs`: `addr.<id>`, `manual`). Период: список пуст — 4 с (после 90 с — 15 с); часть найдена — 10 с; все запомненные экраны на связи (`allRememberedConnected`) — 45 с (`Discovery.scanDelayMs`).
+- Введённые вручную и QR-адреса, на которые пульт хоть раз подключился, помнятся (8 последних, `netPrefs` «manual») и при запуске попадают в список; запомненные экраны подключаются сами, как только отвечают.
+- Не проверено на устройстве: смена Wi-Fi на ходу, включение точки доступа на самом пульте, VPN и мобильные данные одновременно.
 
 ### 2.2. `ScreenActivity` — «Стать экраном»
 

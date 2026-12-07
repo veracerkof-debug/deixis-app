@@ -273,6 +273,8 @@ class AndroidPlatform(private val app: Application) : Platform {
         } else runCatching { multicastLock?.release() }
     }
 
+    override val networkKicks: kotlinx.coroutines.flow.Flow<Unit> get() = app.deixis.receiver.AndroidNet.kicks(app)
+
     override fun stopScreenShare() = ScreenShareService.stop(app)
 
     override val visible: Boolean get() = (app as? PhoneApp)?.remoteVisible != false

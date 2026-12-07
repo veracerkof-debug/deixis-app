@@ -16,6 +16,7 @@ import app.deixis.core.OverlaySamples
 import app.deixis.core.DenyReason
 import app.deixis.core.DefaultBibles
 import app.deixis.core.Discovery
+import app.deixis.core.HostPort
 import app.deixis.core.FILE_LIMIT_BYTES
 import app.deixis.core.FileRef
 import app.deixis.core.ImageContent
@@ -407,7 +408,8 @@ class Controller(val platform: Platform) {
     /** Имя экрана Deixis по адресу (Deixis для компьютера рядом с Holyrics): подпись найденного Holyrics. */
     fun screenName(host: String): String? = found.value.firstOrNull { it.host == host }?.name
     private val cable = MutableStateFlow<Target?>(null)
-    private val manual = MutableStateFlow<List<Target>>(emptyList())
+    /** Адреса экранов, введённые вручную или взятые из QR: те, что уже подключались, помнятся между запусками ([persistManual]). */
+    private val manual = MutableStateFlow<List<Target>>(readManual())
     val dlna: DlnaOut = platform.dlna ?: NoDlna
 
     /** Все экраны, которые видит телефон: кабель или Миракаст, найденные в сети, введённые вручную, DLNA. */
@@ -553,15 +555,72 @@ class Controller(val platform: Platform) {
         if (browseJob != null) return
         platform.multicast(true)
         browseJob = scope.launch(Dispatchers.IO) {
-            runCatching {
-                Discovery.browse().collect { list ->
-                    found.value = list.map { Target(it.id, it.name, it.host, it.port, Target.Kind.NETWORK, it.platform) }
-                    relocateOutputs(found.value)
+            // Сеть сменилась (Wi-Fi включили, переключили, точка доступа появилась или пропала) — поиск открывается заново на новом
+            // адресе: JmDNS привязан к интерфейсу, опрос — к подсети. Сети нет — ждём её, ничего не опрашивая.
+            Discovery.netFlow(kicks = platform.networkKicks).collectLatest { net ->
+                // Найденное в прежней сети теперь недостижимо: показывать его — вводить в заблуждение. Связь с подключёнными не трогается.
+                found.value = emptyList()
+                if (net == null) return@collectLatest
+                try {
+                    Discovery.browse(net.address, net.prefix, known = ::knownAddresses, calm = ::allRememberedConnected).collect { list ->
+                        found.value = list.map { Target(it.id, it.name, it.host, it.port, Target.Kind.NETWORK, it.platform) }
+                        relocateOutputs(found.value)
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    app.deixis.diag.Log.w("net", "поиск экранов остановился", e)
                 }
             }
         }
         dlnaSearch = dlna.search(scope)
     }
+
+    // ——— Адреса экранов между запусками ———
+    private val netPrefs = platform.prefs("net")
+
+    /** Все запомненные экраны на связи: опрос подсети можно делать редко. Пусто или кто-то не на связи — обычная частота. */
+    private fun allRememberedConnected(): Boolean {
+        val want = prefs.getStringSet("outputs", emptySet()).orEmpty()
+        return want.isNotEmpty() && want.all { id -> outs.value.any { it.target.id == id && it.client.connection.value is Connection.Connected } }
+    }
+
+    /**
+     * Куда ещё стучаться при поиске, кроме своей подсети: последний известный адрес каждого запомненного экрана
+     * (он мог остаться на нестандартном порту или в соседней сети) и введённые вручную. Те, что сейчас на связи, не нужны.
+     */
+    private fun knownAddresses(): List<HostPort> {
+        val live = outs.value.filter { it.client.connection.value is Connection.Connected }.map { it.target.id }.toSet()
+        val out = LinkedHashSet<HostPort>()
+        for (id in prefs.getStringSet("outputs", emptySet()).orEmpty()) {
+            if (id in live) continue
+            val a = netPrefs.getString("addr.$id", null) ?: continue
+            val port = a.substringAfterLast(':', "").toIntOrNull() ?: continue
+            out += HostPort(a.substringBeforeLast(':'), port)
+        }
+        for (t in manual.value) if (t.id !in live && t.kind == Target.Kind.MANUAL) out += HostPort(t.host, t.port)
+        return out.toList()
+    }
+
+    /** Экран ответил по этому адресу: запомнить его как последний известный (и, если введён вручную, — на следующий запуск). */
+    private fun rememberAddress(t: Target) {
+        if (t.kind != Target.Kind.NETWORK && t.kind != Target.Kind.MANUAL) return
+        netPrefs.edit { putString("addr.${t.id}", "${t.host}:${t.port}") }
+        if (t.kind == Target.Kind.MANUAL) persistManual(t)
+    }
+
+    private fun persistManual(t: Target) {
+        val rows = (readManual().filter { it.id != t.id && !(it.host == t.host && it.port == t.port) } + t).takeLast(MANUAL_KEEP)
+        netPrefs.edit { putString("manual", rows.joinToString("\n") { listOf(it.id, it.host, it.port, it.name, it.platform).joinToString("\t") { f -> f.toString().replace('\t', ' ').replace('\n', ' ') } }) }
+    }
+
+    private fun readManual(): List<Target> = runCatching {
+        platform.prefs("net").getString("manual", null).orEmpty().lines().mapNotNull { row ->
+            val f = row.split('\t')
+            if (f.size < 5 || f[1].isBlank()) null
+            else f[2].toIntOrNull()?.let { port -> Target(f[0], f[3], f[1], port, Target.Kind.MANUAL, f[4]) }
+        }
+    }.getOrDefault(emptyList())
 
     /**
      * Экран, с которым связь потеряна, снова найден в сети с тем же id, но по другому адресу (сменился IP, другая сеть):
@@ -571,7 +630,7 @@ class Controller(val platform: Platform) {
         for (o in outs.value) {
             val f = list.firstOrNull { it.id == o.target.id && it.kind == Target.Kind.NETWORK } ?: continue
             if (o.target.kind == Target.Kind.LOCAL || (f.host == o.target.host && f.port == o.target.port)) continue
-            if (o.client.relocate(f.host, f.port)) o.target = o.target.copy(host = f.host, port = f.port)
+            if (o.client.relocate(f.host, f.port)) { o.target = o.target.copy(host = f.host, port = f.port); rememberAddress(o.target) }
         }
     }
 
@@ -932,6 +991,7 @@ class Controller(val platform: Platform) {
                     // ровно это, ничего не шлётся: видео не начинается заново, слайд не мигает.
                     val now = it is Connection.Connected
                     if (now && !was) {
+                        rememberAddress(o.target)
                         refreshStored(o)
                         // Первое подключение к экрану за это включение пульта: предложить заранее отправить файлы текущего сетлиста.
                         if (syncAsked.add(o.target.id) && activeSet.value?.items.orEmpty().mapNotNull(::item).any(::canSendAhead)) syncOffer.value = o.target.name
@@ -2502,6 +2562,8 @@ private const val OVERLAY_DRAFTS = 8
 private const val DEMO_SET = "Демо"
 /** Через сколько проверить, принял ли экран звук (три попытки соединения). */
 private const val SOUND_CHECK_MS = 4_000L
+/** Сколько введённых вручную адресов экранов помнится между запусками. */
+private const val MANUAL_KEEP = 8
 /** Предупреждение «не сохраняется» — не чаще раза в 30 секунд, а не на каждое изменение. */
 private const val SAVE_WARNING_MS = 30_000L
 /** Начало первого слайда демо-песен и текстов старых наборов (до метки demo). */

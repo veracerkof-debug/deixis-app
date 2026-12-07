@@ -29,6 +29,8 @@ import app.deixis.core.loadViewKey
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -92,7 +94,8 @@ class ReceiverApp(private val opts: ReceiverOptions) : OutputHost {
     @Volatile private var advertisement: AutoCloseable? = null
     private var browsing: Job? = null
     private var port = 0
-    private val address: InetAddress? = Discovery.localAddress()
+    /** Адрес компьютера в сети. Меняется, когда сменилась сеть (Wi-Fi, кабель, точка доступа): [watchNetwork] следит и объявляет заново. */
+    @Volatile private var address: InetAddress? = Discovery.localAddress()
 
     /** Окна вывода по мониторам; меняются только в потоке окон. */
     private val windows = LinkedHashMap<String, OutputWindow>()
@@ -250,19 +253,10 @@ class ReceiverApp(private val opts: ReceiverOptions) : OutputHost {
         // там пульт открывают лишь изредка, а зал должен оставаться.
         // Это — для пульта в браузере (запасной путь): у своего окна закрытие видно сразу.
         core.onOperatorClosed = { _ -> if (!embeddedOperator && role != Role.SCREEN && !exiting) SwingUtilities.invokeLater { quit() } }
-        // Объявление в сети — в фоне: JmDNS может ждать сеть десятки секунд (так бывает на Маке),
-        // а зал и пульт открываются сразу и без него.
-        scope.launch(Dispatchers.IO) {
-            val ad = runCatching { Discovery.advertise(core.publicInfo(), port, address) }
-                .onFailure { System.err.println("Поиск в сети недоступен: ${it.message}"); app.deixis.diag.Log.w("net", "объявление в сети не удалось", it) }
-                .getOrNull()
-            if (exiting) runCatching { ad?.close() } else advertisement = ad
-        }
+        // Объявление в сети и поиск экранов — в фоне: JmDNS может ждать сеть десятки секунд (так бывает на Маке),
+        // а зал и пульт открываются сразу и без него. Дальше следим за адресом: сеть сменилась — всё объявляется заново.
+        browsing = scope.launch(Dispatchers.IO) { watchNetwork() }
         scope.launch(Dispatchers.IO) { airPlay.start() }
-        // Экраны Deixis в сети для пересылки показа.
-        browsing = scope.launch {
-            runCatching { Discovery.browse(address).collect { relay.found(it) } }
-        }
         app.deixis.diag.Log.i("timing", "сервер запущен: ${System.currentTimeMillis() - bootAt} мс после начала")
         println("Deixis: «${core.info.name}» на ${address?.hostAddress ?: "127.0.0.1"}:$port, PIN ${core.pairing.pin}")
         val chosen = opts.role ?: roleStore.load() ?: if (opts.askRole && !GraphicsEnvironment.isHeadless()) askRole(null) else Role.SCREEN
@@ -531,6 +525,35 @@ class ReceiverApp(private val opts: ReceiverOptions) : OutputHost {
             val stage = windows.values.filter { it.layout == OutputLayout.STAGE }
             if (stage.isNotEmpty()) { val fs = frameState(); stage.forEach { it.update(fs) } }
         }.start()
+    }
+
+    /**
+     * Адрес компьютера читается раз в несколько секунд ([Discovery.netFlow]). Сменился (роутер выдал другой IP, переключили Wi-Fi,
+     * воткнули кабель) — объявление mDNS, приём AirPlay и поиск экранов открываются заново на новом адресе, QR и ссылки строятся
+     * по нему же. Сети нет — ничего не объявляется и не ищется, QR не показывается (старый адрес был бы ложным); ждём сеть.
+     */
+    private suspend fun watchNetwork() {
+        var first = true
+        Discovery.netFlow().collectLatest { net ->
+            val changed = net?.address != address
+            address = net?.address
+            if (!first && changed) {
+                app.deixis.diag.Log.i("net", "сеть сменилась: ${net?.address?.hostAddress ?: "адреса нет"}")
+                Discovery.logNetwork(address)
+            }
+            runCatching { advertisement?.close() }
+            advertisement = null
+            if (!first && changed) { airPlay.close(); scope.launch(Dispatchers.IO) { airPlay.start() } }
+            first = false
+            val n = net ?: return@collectLatest
+            val a = n.address
+            val ad = runCatching { Discovery.advertise(core.publicInfo(), port, a) }
+                .onFailure { System.err.println("Поиск в сети недоступен: ${it.message}"); app.deixis.diag.Log.w("net", "объявление в сети не удалось", it) }
+                .getOrNull()
+            // Пока объявлялись, сеть могла смениться снова или программа закрыться: такое объявление уже не нужно.
+            if (exiting || currentCoroutineContext()[Job]?.isActive == false) runCatching { ad?.close() } else advertisement = ad
+            runCatching { Discovery.browse(a, n.prefix).collect { relay.found(it) } }
+        }
     }
 
     private fun hallWindow() = windows.values.firstOrNull { it.primary }

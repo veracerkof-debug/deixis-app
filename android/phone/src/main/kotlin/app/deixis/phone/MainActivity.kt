@@ -56,6 +56,8 @@ class PhoneApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // Адрес в сети — по Wi-Fi и точке доступа из системы, а не по маршруту (мобильные данные, VPN): поиск экранов, QR и ссылки раздачи.
+        app.deixis.receiver.AndroidNet.install(this)
         // Журнал пульта — в файл log.txt (для «Диагностики»), необработанные ошибки — с причиной.
         app.deixis.diag.Log.toFile(filesDir)
         app.deixis.diag.Log.catchUncaught()
