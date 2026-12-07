@@ -226,7 +226,19 @@ class ReceiverApp(private val opts: ReceiverOptions) : OutputHost {
         // даже если пульт в этот раз ещё не открывали (роль «Экран»).
         runCatching { operatorToken() }
         Discovery.logNetwork(address)
-        scope.launch(Dispatchers.IO) { WindowsFirewall.logState() }
+        scope.launch(Dispatchers.IO) {
+            WindowsFirewall.logState()
+            // Без правила брандмауэра Windows не пускает ответы поиска (mDNS) и входящие соединения: «ничего не находится и не подключается».
+            // Правило просим автоматически при первых запусках (окно прав администратора); дальше — кнопка в настройках.
+            if (WindowsFirewall.isWindows && !WindowsFirewall.allowed()) {
+                val counter = File(opts.dataDir, "firewall-asked.txt")
+                val asked = runCatching { counter.readText().trim().toInt() }.getOrDefault(0)
+                if (asked < 3) {
+                    runCatching { counter.writeText((asked + 1).toString()) }
+                    WindowsFirewall.allow()
+                }
+            }
+        }
         core.pairingUri = { address?.let { PairingCode(it.hostAddress, port, core.pairing.pin, core.info.id, core.info.name, core.tls?.port ?: 0, core.tls?.fingerprint.orEmpty()).toUri() } }
         core.pairingAppUri = { address?.let { PairingCode(it.hostAddress, port, core.pairing.pin, core.info.id, core.info.name, core.tls?.port ?: 0, core.tls?.fingerprint.orEmpty()).toAppUri() } }
         core.onActivate = {
