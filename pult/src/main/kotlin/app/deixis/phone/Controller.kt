@@ -128,6 +128,8 @@ private class Output(@Volatile var target: Target, val client: SenderClient) {
     val pendingVideo = java.util.concurrent.ConcurrentHashMap<String, VideoCommand>()
     /** Экрану отправлен «Чёрный»/«Логотип» вместо слайда: при возврате в обычный режим слайд посылается заново. */
     @Volatile var stale = false
+    /** Слайд, который уже раз досылался из-за пропавшего на экране файла: второй раз подряд — сообщение оператору. */
+    @Volatile var missingFor: Cue? = null
     var jobs: List<Job> = emptyList()
     /** Хэши файлов, которые уже целиком на этом экране. */
     val delivered = mutableSetOf<String>()
@@ -551,7 +553,54 @@ class Controller(val platform: Platform) {
         }
     }
 
+    /** Место в уроке, на котором остановились: книга, глава, урок и страница. Запоминается при каждом листании. */
+    data class LastLesson(val bookId: String, val chapterId: String, val lessonId: String, val page: Int, val title: String = "")
+
+    private val lessonPos = platform.prefs("bookpos")
+
+    fun lastLesson(): LastLesson? {
+        val b = lessonPos.getString("book", null) ?: return null
+        val ch = lessonPos.getString("chapter", null) ?: return null
+        val l = lessonPos.getString("lesson", null) ?: return null
+        return LastLesson(b, ch, l, lessonPos.getInt("page", 0), lessonPos.getString("title", null).orEmpty())
+    }
+
+    /** Пульт на виду у оператора (экран открыт). Сам по себе поиск не включает: см. [searching] и [DISCOVERY_NEED_MS]. */
+    private val pultVisible = MutableStateFlow(false)
+    /** Сколько экранов интерфейса сейчас показывают список экранов («Подключить», «Устройства»). */
+    private val searchScreens = MutableStateFlow(0)
+    private var discoveryWatch: Job? = null
+
+    /**
+     * Экран подключения открыт ([on]) или закрыт: пока он открыт, идёт поиск экранов. Вызывается парой из composable
+     * (DisposableEffect), счётчик не даёт двум открытым спискам выключить поиск друг другу.
+     */
+    fun searching(on: Boolean) { searchScreens.update { (it + if (on) 1 else -1).coerceAtLeast(0) } }
+
+    /**
+     * Сеть — только по действию оператора: поиск идёт, пока пульт на виду и (открыт список экранов, либо потеряна связь
+     * с запомненным экраном — первые [DISCOVERY_NEED_MS] после потери или запуска). Остальное время опрос молчит.
+     */
     fun startDiscovery() {
+        pultVisible.value = true
+        if (discoveryWatch != null) return
+        discoveryWatch = scope.launch {
+            pultVisible.flatMapLatest { visible ->
+                if (!visible) flowOf(false)
+                else combine(searchScreens, lostRemembered()) { n, lost -> n > 0 || lost }
+            }.distinctUntilChanged().collectLatest { on -> if (on) startBrowse() else stopBrowse() }
+        }
+    }
+
+    fun stopDiscovery() { pultVisible.value = false }
+
+    /** Есть запомненный экран без связи; через [DISCOVERY_NEED_MS] перестаёт быть правдой, чтобы недоступный экран не держал опрос вечно. */
+    private fun lostRemembered(): kotlinx.coroutines.flow.Flow<Boolean> = outputs.map {
+        val want = prefs.getStringSet("outputs", emptySet()).orEmpty()
+        want.any { id -> it.none { v -> v.target.id == id && (v.state == OutState.ONLINE || v.state == OutState.SYNC) } }
+    }.distinctUntilChanged().flatMapLatest { lost -> if (!lost) flowOf(false) else kotlinx.coroutines.flow.flow { emit(true); delay(DISCOVERY_NEED_MS); emit(false) } }
+
+    private fun startBrowse() {
         if (browseJob != null) return
         platform.multicast(true)
         browseJob = scope.launch(Dispatchers.IO) {
@@ -614,6 +663,21 @@ class Controller(val platform: Platform) {
         netPrefs.edit { putString("manual", rows.joinToString("\n") { listOf(it.id, it.host, it.port, it.name, it.platform).joinToString("\t") { f -> f.toString().replace('\t', ' ').replace('\n', ' ') } }) }
     }
 
+    /**
+     * «Забыть» запомненный адрес, введённый вручную: он уходит из списка, опрос по нему прекращается и на следующий запуск
+     * не вспоминается. Экран, найденный в сети обычным поиском, остаётся в списке. Сопряжение (токен) не трогается.
+     */
+    fun forgetManual(t: Target) {
+        if (t.kind != Target.Kind.MANUAL) return
+        manual.value = manual.value.filter { it.id != t.id && !(it.host == t.host && it.port == t.port) }
+        val rows = readManual().filter { it.id != t.id && !(it.host == t.host && it.port == t.port) }
+        netPrefs.edit {
+            putString("manual", rows.joinToString("\n") { listOf(it.id, it.host, it.port, it.name, it.platform).joinToString("\t") { f -> f.toString().replace('\t', ' ').replace('\n', ' ') } })
+            putString("addr.${t.id}", null)
+        }
+        if (found.value.none { it.id == t.id } && outs.value.none { it.target.id == t.id }) remember(t, false)
+    }
+
     private fun readManual(): List<Target> = runCatching {
         platform.prefs("net").getString("manual", null).orEmpty().lines().mapNotNull { row ->
             val f = row.split('\t')
@@ -634,7 +698,7 @@ class Controller(val platform: Platform) {
         }
     }
 
-    fun stopDiscovery() {
+    private fun stopBrowse() {
         browseJob?.cancel(); browseJob = null
         dlnaSearch?.cancel(); dlnaSearch = null
         platform.multicast(false)
@@ -971,7 +1035,15 @@ class Controller(val platform: Platform) {
         if (!near) remember(t, true)
         o.jobs = listOf(
             // «forbidden» — гость нажал то, что ему не положено: экран ничего не менял, это не сбой.
-            scope.launch { c.errors.collect { if (it.code != "forbidden") messages.emit(it.message) } },
+            scope.launch {
+                c.errors.collect {
+                    when (it.code) {
+                        "forbidden" -> Unit
+                        "missing_file" -> onMissingFile(o, it.message)
+                        else -> messages.emit(it.message)
+                    }
+                }
+            },
             scope.launch {
                 var was = false
                 c.connection.collect {
@@ -1016,12 +1088,69 @@ class Controller(val platform: Platform) {
         val c = o.client
         val want = localMode.value
         if (want != Mode.NORMAL || Missed.MODE in o.missed.value) sendMode(o, want)
+        // Идёт урок или игра: экран получает их текущую страницу или вопрос, а не слайд, оставшийся в библиотеке.
+        val other = surface()
+        if (other != Surface.LIVE) {
+            if (want != Mode.NORMAL) { o.stale = true; retryVideo(o); return }
+            o.stale = false
+            redeliver(o)
+            retryVideo(o)
+            return
+        }
         val cue = live.value
         val last = o.lastShown
         val same = cue == null || (last != null && last.first == cue && c.state.value?.content == last.second)
         if (want != Mode.NORMAL) { o.stale = !same; retryVideo(o); return }
         o.stale = false
-        if (same) retryVideo(o) else scope.launch { deliverTo(o, cue!!).join(); retryVideo(o) }
+        if (same) retryVideo(o) else scope.launch {
+            // Видео — с того места, где оно идёт на первом экране, а не с начала.
+            val at = if (cue!!.slide is Slide.Movie) leaderVideoMs(o) else null
+            deliverTo(o, if (at != null) cue.copy(startMs = at) else cue).join()
+            if (at != null) o.lastShown = o.lastShown?.let { cue to it.second }
+            retryVideo(o)
+        }
+    }
+
+    /** Заново послать одному экрану то, что сейчас в зале: страницу урока, вопрос игры или слайд показа. */
+    private fun redeliver(o: Output) {
+        when (surface()) {
+            Surface.BOOK -> book.current()?.let { content -> scope.launch { runCatching { o.client.show(content) } } }
+            Surface.QUIZ -> quiz.current()?.let { content -> scope.launch { runCatching { o.client.show(content) } } }
+            Surface.LIVE -> live.value?.let { deliverTo(o, it) }
+        }
+    }
+
+    /** Где идёт видео на другом подключённом экране (первом по списку); null — другого экрана с видео нет. */
+    private fun leaderVideoMs(except: Output): Long? = outs.value.firstOrNull { it !== except && it.client.connection.value is Connection.Connected && it.client.state.value?.video != null }
+        ?.client?.state?.value?.video?.positionMs
+
+    /** «Синхронизировать видео»: все экраны перематываются на место, где идёт видео на первом из них. */
+    fun syncVideo() {
+        val lead = outs.value.firstOrNull { it.client.connection.value is Connection.Connected && it.client.state.value?.video != null } ?: return
+        val pos = lead.client.state.value?.video?.positionMs ?: return
+        outs.value.filter { it !== lead }.forEach { sendVideo(it, VideoCommand(VideoAction.SEEK, positionMs = pos)) }
+    }
+
+    /** Больше одного подключённого экрана: кнопка «Синхронизировать видео» имеет смысл. */
+    val canSyncVideo: StateFlow<Boolean> = outputs.map { l -> l.count { it.state == OutState.ONLINE || it.state == OutState.SYNC } > 1 }
+        .stateIn(scope, SharingStarted.Eagerly, false)
+
+    /** Связь хотя бы с одним экраном потеряна: читалка урока говорит об этом, страницы в зал не доходят. */
+    val linkLost: StateFlow<Boolean> = outputs.map { l -> l.any { it.state == OutState.OFFLINE } }
+        .stateIn(scope, SharingStarted.Eagerly, false)
+
+    /**
+     * Файл пропал на экране (он чистит старые через сутки), а пульт считал его переданным: список переданных сбрасывается
+     * и показ идёт заново, файл досылается. Если не вышло и со второго раза на тот же слайд — тогда говорим оператору.
+     */
+    private fun onMissingFile(o: Output, message: String) {
+        o.delivered.clear()
+        val cue = live.value
+        val files = cue != null && (cue.slide is Slide.Movie || cue.slide is Slide.Picture || cue.slide is Slide.Page)
+        if (cue != null && files && surface() == Surface.LIVE && o.missingFor != cue && !(o.lastShown?.first == cue)) {
+            o.missingFor = cue
+            deliverTo(o, cue)
+        } else scope.launch { messages.emit(message) }
     }
 
     private fun retryVideo(o: Output) {
@@ -1241,6 +1370,7 @@ class Controller(val platform: Platform) {
         // Отсчёт, который снова идёт в зал после нуля, начинается заново.
         if (cue.slide is Slide.Countdown) timer.value?.takeIf { it.itemId == cue.source.itemId && it.left() <= 0 }?.let { timer.value = null }
         live.value = cue
+        surfaceNow = Surface.LIVE
         localMode.value = Mode.NORMAL
         if (preview.value?.same(cue) == true) preview.value = null
         // Сначала — в зал; список «Недавнее» обновляется после и только когда в нём что-то меняется.
@@ -1248,7 +1378,27 @@ class Controller(val platform: Platform) {
         cue.source.itemId?.let { id -> if (data.value.recent.firstOrNull() != id) edit { d -> d.copy(recent = (listOf(id) + d.recent.filter { it != id }).take(12)) } }
     }
 
+    /** Что сейчас в зале из того, что ведёт пульт: показ из библиотеки, страница открытого урока или вопрос игры. */
+    enum class Surface { LIVE, BOOK, QUIZ }
+    @Volatile private var surfaceNow = Surface.LIVE
+
+    /** Активный источник: урок или игра считаются активными, только пока открыты на пульте и были показаны последними. */
+    fun surface(): Surface = when {
+        surfaceNow == Surface.BOOK && book.state.value != null -> Surface.BOOK
+        surfaceNow == Surface.QUIZ && quiz.state.value != null -> Surface.QUIZ
+        else -> Surface.LIVE
+    }
+
+    /**
+     * «Дальше / назад» с кнопок шторки, Bluetooth-кликера и клавиш громкости. Открытый урок листает страницы; идущая игра
+     * кнопками не листается (вопрос не должен затираться слайдом); иначе — слайды показа.
+     */
     fun step(delta: Int) {
+        when (surface()) {
+            Surface.BOOK -> { book.go(delta); return }
+            Surface.QUIZ -> return
+            Surface.LIVE -> Unit
+        }
         val c = live.value ?: return
         val i = c.index + delta
         if (i < 0 || i >= c.source.slides.size) return
@@ -1288,7 +1438,7 @@ class Controller(val platform: Platform) {
         outs.value.forEach { o ->
             sendMode(o, next)
             // Экран вернулся в «Чёрном» и слайд ему не слали: вернулся обычный режим — слайд, который идёт в зале, посылается заново.
-            if (next == Mode.NORMAL && o.stale) { o.stale = false; live.value?.let { deliverTo(o, it) } }
+            if (next == Mode.NORMAL && o.stale) { o.stale = false; redeliver(o) }
         }
         dlna.logo = settings.value.logo
         dlna.logoPicture = settings.value.logoImage?.let { localFile(it.sha256) }
@@ -2278,12 +2428,22 @@ class Controller(val platform: Platform) {
 
     /** Прохождение викторины: вопросы идут на все подключённые экраны, пульт ведёт игру сам. */
     val quiz = QuizSession(scope, { content ->
+        surfaceNow = Surface.QUIZ
         for (o in outs.value) if (o.client.connection.value is Connection.Connected) runCatching { o.client.show(content) }
     })
 
     /** Книги (учебники): файлы в папке `books`; урок книги идёт на экраны страницами под формат главного экрана. */
     val books = BookStore(File(platform.filesDir, "books"))
-    val book = BookSession({ content -> for (o in outs.value) if (o.client.connection.value is Connection.Connected) runCatching { o.client.show(content) } }, { screenRatio(receiverInfo.value) }, { x, y, on -> for (o in outs.value) if (o.client.connection.value is Connection.Connected) runCatching { o.client.bookPointer(x, y, on) } })
+    val book = BookSession({ content -> surfaceNow = Surface.BOOK; for (o in outs.value) if (o.client.connection.value is Connection.Connected) runCatching { o.client.show(content) } }, { screenRatio(receiverInfo.value) }, { x, y, on -> for (o in outs.value) if (o.client.connection.value is Connection.Connected) runCatching { o.client.bookPointer(x, y, on) } })
+
+    init {
+        scope.launch {
+            book.state.map { s -> s?.let { LastLesson(it.book.id, it.chapter.id, it.lesson.id, it.index, BookText.plain(it.lesson.title)) } }
+                .distinctUntilChanged().collect { p ->
+                    if (p != null) lessonPos.edit { putString("book", p.bookId); putString("chapter", p.chapterId); putString("lesson", p.lessonId); putInt("page", p.page); putString("title", p.title) }
+                }
+        }
+    }
 
     /** Ведущий живой игры: игра идёт на главном экране, пульт открывает её и шлёт команды. */
     /** Свои уроки: файлы в папке пульта; редактор держит открытый урок в [lessonDraft]. */
@@ -2564,6 +2724,8 @@ private const val DEMO_SET = "Демо"
 private const val SOUND_CHECK_MS = 4_000L
 /** Сколько введённых вручную адресов экранов помнится между запусками. */
 private const val MANUAL_KEEP = 8
+/** Сколько после потери связи с запомненным экраном (или запуска пульта) идёт поиск без открытого списка экранов. */
+private const val DISCOVERY_NEED_MS = 120_000L
 /** Предупреждение «не сохраняется» — не чаще раза в 30 секунд, а не на каждое изменение. */
 private const val SAVE_WARNING_MS = 30_000L
 /** Начало первого слайда демо-песен и текстов старых наборов (до метки demo). */

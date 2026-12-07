@@ -441,20 +441,24 @@ function render(s) {
   const c = s.content;
   setBackdrop(c && c.style && c.style.backgroundVideo);
   setOverlays(s.overlays, s.mode);
-  const k = JSON.stringify([c, s.mode, s.mode === "LOGO" ? [s.logo, s.logoImage && s.logoImage.sha256] : null]);
+  const k = JSON.stringify([c, s.mode, s.mode === "LOGO" ? [s.logo, s.logoImage && s.logoImage.sha256] : null, c && c.type === "book" ? s.bookRev : null]);
   if (k !== lastKey) {
     lastKey = k;
     // Фото и страницы PDF сначала загружаются, потом подменяют прежний кадр: без чёрной вспышки между слайдами.
-    if (s.mode === "NORMAL" && c && (c.type === "image" || c.type === "pdf")) {
+    if (s.mode === "NORMAL" && c && (c.type === "image" || c.type === "pdf" || (c.type === "book" && s.bookRev))) {
       const img = new Image();
       img.alt = "";
       img.decoding = "async";
       // Размер просим по экрану: приёмник отдаёт уменьшенную копию (фото) или картинку страницы нужной ширины.
       const dpr = devicePixelRatio || 1;
       if (c.type === "image") img.src = url(`/view/file/${c.file.sha256}?w=${Math.min(2400, Math.round(Math.max(stage.clientWidth, stage.clientHeight, 640) * dpr))}`);
+      else if (c.type === "book") img.src = url(`/view/book/${s.bookRev}?w=${Math.min(2400, Math.round(Math.max(stage.clientWidth, 640) * dpr))}`);
       else img.src = url(`/view/page/${c.file.sha256}/${c.page}?w=${Math.min(2400, Math.round(Math.max(stage.clientWidth, 640) * dpr))}`);
+      // Страницу книги не удалось получить (приёмник без рисования, страница сменилась): надпись вместо битой картинки.
+      const fail = () => { if (lastKey !== k) return; stopScreen(); video = null; layout(); stage.style.background = "#000"; stage.replaceChildren(note(t.lookHall)); updateButtons(); };
       const swap = () => { if (lastKey !== k) return; stopScreen(); video = null; layout(); stage.style.background = "#000"; stage.replaceChildren(img); updateButtons(); };
-      (img.decode ? img.decode() : Promise.reject()).then(swap, () => { img.onload = swap; img.onerror = swap; if (img.complete) swap(); });
+      const bad = c.type === "book" ? fail : swap;
+      (img.decode ? img.decode() : Promise.reject()).then(swap, () => { img.onload = swap; img.onerror = bad; if (img.complete) (img.naturalWidth > 0 ? swap : bad)(); });
       return;
     }
     layout();
@@ -496,7 +500,7 @@ function render(s) {
     } else if (c.type === "screen") {
       showScreen();
     } else if (c.type === "book" || c.type === "quiz") {
-      // Страницу книги и вопрос игры браузер не рисует: надпись вместо чёрного экрана (на выводе — чёрный).
+      // Вопрос игры (и страница книги, пока приёмник не прислал картинку) — надпись вместо чёрного экрана (на выводе — чёрный).
       stage.append(note(t.lookHall));
     }
     updateButtons();

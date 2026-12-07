@@ -197,6 +197,12 @@ class Pairing(
     private class Attempts(var failures: Int = 0, var lockedUntil: Long = 0L, var lockMs: Long = LOCK_FIRST_MS)
     private val attempts = LinkedHashMap<String, Attempts>()
 
+    /** Код этого экрана (`ReceiverInfo.id`): подпись входа Dev вида `dev2:` годится только на нём. Пусто — такие подписи не принимаются, остаётся прежний вид. */
+    @Volatile var screenId: String = ""
+
+    /** Подписи входа Dev, уже принятые: повтор подслушанной подписи не пускает. */
+    private val devReplay = DevAuth.Replay()
+
     /** Вызывается при смене PIN, чтобы экран приёмника показал новый. */
     var onPinChanged: (String) -> Unit = {}
 
@@ -210,7 +216,7 @@ class Pairing(
         val local = from == null || from in LOOPBACK_ADDRESSES
         val a = if (local) null else { if (from!! !in attempts) trimAttempts(); attempts.getOrPut(from) { Attempts() } }
         // Администратор: подпись закрытым ключом автора — вход без PIN и без счётчика попыток, права Dev.
-        val admin = edition == DEV_EDITION && DevAuth.verify(sender, pin, now)
+        val admin = edition == DEV_EDITION && DevAuth.verify(sender, pin, now, screenId = screenId, replay = devReplay)
         if (a != null && !admin && now < a.lockedUntil) { Log.w(Log.Tag.PAIR, "Сопряжение отклонено: пауза после неверных PIN, адрес $from"); return Result.Denied(DenyReason.TOO_MANY_ATTEMPTS) }
         val open = policy.mode == AccessMode.OPEN
         val eco = policy.ecosystemKey?.let { Ecosystem.verify(it, sender, pin, now) } == true

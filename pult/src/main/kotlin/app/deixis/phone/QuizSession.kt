@@ -27,7 +27,7 @@ import java.io.InputStream
  */
 class QuizSession(
     private val scope: CoroutineScope,
-    private val show: (Content) -> Unit,
+    private val showOut: (Content) -> Unit,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     data class State(
@@ -45,6 +45,12 @@ class QuizSession(
         val finished: Boolean,
         val timedOut: Boolean = false,
     )
+
+    /** Последнее, что ушло в зал: им догоняется экран, вернувшийся после обрыва связи. */
+    @Volatile private var last: Content? = null
+    private fun show(content: Content) { last = content; showOut(content) }
+    /** Вопрос (или итог), который сейчас в зале; null — игра не идёт. */
+    fun current(): Content? = if (run != null) last else null
 
     private var run: QuizRun? = null
     private var timer: Job? = null
@@ -103,6 +109,7 @@ class QuizSession(
     fun close() {
         timer?.cancel()
         run = null
+        last = null
         _state.value = null
     }
 

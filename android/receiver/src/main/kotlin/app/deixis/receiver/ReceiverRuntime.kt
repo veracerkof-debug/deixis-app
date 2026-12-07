@@ -97,6 +97,8 @@ class ReceiverRuntime(
             // Страница — из общей памяти страниц PDF (её же показывает зал): не освобождается здесь.
             java.io.ByteArrayOutputStream().also { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
         }
+        // Страница учебника — картинкой для зрителей в браузере (экран зала рисует её сам, BookCanvas).
+        app.deixis.core.BookImages.renderer = app.deixis.core.BookRenderer { book, width -> BookBitmap.png(appContext, book, width) }
         // Для веб-пульта (iPhone): модули Библии хранятся на ТВ, страницы PDF считаются здесь.
         core.bible = app.deixis.core.BibleStore(File(dataDir, "bible")) { AndroidSql(it) }
         core.conversions = app.deixis.core.Conversions(core, PptxPdf.converter(appContext), File(dataDir, "convert"))

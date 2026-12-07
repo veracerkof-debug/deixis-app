@@ -5,6 +5,7 @@ import io.ktor.client.engine.cio.CIO
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsBytes
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.engine.embeddedServer
@@ -106,5 +107,36 @@ class DlnaTest {
             http.close()
             server.stop()
         }
+    }
+
+    @Test
+    fun installerDownloadHasRealNameChecksumAndShortPage() = runBlocking<Unit> {
+        val f = File(createTempDirectory("dl").toFile(), "Deixis-Dev-0.10.64-all.apk").apply { writeBytes(ByteArray(5_000) { (it % 7).toByte() }) }
+        val server = DlnaFileServer("127.0.0.1")
+        server.start()
+        val http = HttpClient(CIO)
+        try {
+            val sha = sha256File(f)
+            val url = server.shareDownload(f, "127.0.0.1", sha, "0.10.64")
+            val r = http.get(url)
+            assertEquals(HttpStatusCode.OK, r.status)
+            assertTrue(r.headers["Content-Disposition"]!!.contains("filename=\"Deixis-Dev-0.10.64-all.apk\""), r.headers["Content-Disposition"])
+            assertEquals("application/vnd.android.package-archive", r.headers["Content-Type"])
+            assertEquals(sha, r.headers["X-Content-SHA256"])
+            assertTrue(r.bodyAsBytes().contentEquals(f.readBytes()))
+            val page = http.get(server.pageUrl("127.0.0.1")).bodyAsText()
+            assertTrue(sha in page && "0.10.64" in page && "Deixis-Dev-0.10.64-all.apk" in page, page)
+            assertEquals(0, server.activeTransfers, "после скачивания потоков не осталось")
+        } finally {
+            http.close()
+            server.stop()
+        }
+    }
+
+    @Test
+    fun dispositionKeepsCyrillicNames() {
+        val d = contentDisposition("Установщик 1.apk")
+        assertTrue(d.contains("filename*=UTF-8''%D0%A3"), d)
+        assertTrue(d.contains("filename=\"_________"), d)
     }
 }

@@ -431,7 +431,8 @@ const TR = {
   byName: ["Открыть экран по имени в сети", "Ekranni tarmoqdagi nomi bilan ochish", "Open the screen by its network name"],
   enterPin: ["Подключиться по PIN", "PIN orqali ulanish", "Connect with a PIN"],
   wrongPin: ["Неверный PIN", "PIN noto‘g‘ri", "Wrong PIN"],
-  pin4: ["PIN — четыре цифры", "PIN — to‘rt raqam", "The PIN has four digits"],
+  pin4: ["PIN — от четырёх до восьми цифр", "PIN — to‘rtdan sakkizgacha raqam", "The PIN has four to eight digits"],
+  macro: ["Файлы с макросами (.pptm, .docm, .xlsm) не принимаются: сохраните без макросов или как PDF", "Makrosli fayllar (.pptm, .docm, .xlsm) qabul qilinmaydi: makrossiz yoki PDF qilib saqlang", "Files with macros (.pptm, .docm, .xlsm) are not accepted: save without macros or as PDF"],
   tooMany: ["Слишком много попыток. Попытки ненадолго закрыты, потом — новый PIN с экрана", "Urinishlar ko‘p. Biroz kutib, ekrandagi yangi PIN bilan", "Too many attempts. Wait a little, then use the new PIN on the screen"],
   oldVersion: ["Версии Deixis не совпадают", "Deixis versiyalari mos emas", "Deixis versions differ"],
   forgot: ["Экран не узнал это устройство. Нужен PIN", "Ekran bu qurilmani tanimadi. PIN kerak", "The screen did not recognise this device. A PIN is needed"],
@@ -563,7 +564,7 @@ const TR = {
   preparing: ["подготовка", "tayyorlanmoqda", "preparing"],
   preparingShort: ["Подготовка…", "Tayyorlanmoqda…", "Preparing…"],
   converting: ["перевод в PDF…", "PDF ga o‘girilmoqda…", "converting to PDF…"],
-  tooBig: ["Файл больше 1 ГБ. Такой файл лучше показать с компьютера.", "Fayl 1 GB dan katta. Uni kompyuterdan ko‘rsatgan ma’qul.", "The file is over 1 GB. Show it from a computer instead."],
+  tooBig: ["Файл больше 4 ГБ. Такой файл лучше показать с компьютера.", "Fayl 4 GB dan katta. Uni kompyuterdan ko‘rsatgan ma’qul.", "The file is over 4 GB. Show it from a computer instead."],
   unsupported: ["Этот формат не поддерживается", "Bu format qo‘llab-quvvatlanmaydi", "This format is not supported"],
   pptx: ["Этот экран не переводит презентации: нужен PDF или компьютер с Deixis", "Bu ekran taqdimotlarni o‘girmaydi: PDF yoki Deixis o‘rnatilgan kompyuter kerak", "This screen does not convert presentations: a PDF or a computer with Deixis is needed"],
   docs: ["Документы переводит компьютер с Microsoft Office или LibreOffice: нужен PDF", "Hujjatlarni Microsoft Office yoki LibreOffice o‘rnatilgan kompyuter o‘giradi: PDF kerak", "Documents are converted by a computer with Microsoft Office or LibreOffice: a PDF is needed"],
@@ -1297,7 +1298,8 @@ function splitSlides(text) {
 // ——— Файлы: загрузка с докачкой, хэш считает экран ———
 const kindOf = (f) => {
   const n = f.name.toLowerCase();
-  if (/\.(pptx?|pptm|ppsx?|potx?|odp|key)$/.test(n)) return "pptx";
+  if (/\.(pptm|ppsm|potm|docm|dotm|xlsm)$/.test(n)) return "macro";
+  if (/\.(pptx?|ppsx?|potx?|odp|key)$/.test(n)) return "pptx";
   if (/\.(docx?|odt|rtf|xlsx?|ods)$/.test(n)) return "doc";
   if (/\.sqlite3$/.test(n)) return "module";
   if (f.type.startsWith("image/") || /\.(jpe?g|png|webp|gif|bmp|heic|heif)$/.test(n)) return "image";
@@ -1313,7 +1315,7 @@ function setProgress(name, text, pct) {
   render();
 }
 async function upload(file) {
-  if (file.size > GB) throw new Error(t.tooBig);
+  if (file.size > 4 * GB) throw new Error(t.tooBig);
   const key = "up:" + file.name + ":" + file.size + ":" + file.lastModified;
   let id = store.get(key, null);
   if (!id) { id = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join(""); store.set(key, id); }
@@ -1393,6 +1395,7 @@ const LOCAL_KEEP = [];
 async function importFile(file) {
   const kind = kindOf(file);
   if (!kind) { toast(t.unsupported); return null; }
+  if (kind === "macro") { toast(t.macro); return null; }
   if (kind === "module") { await installModule(file); return null; }
   if (kind === "text") {
     const texts = splitSlides(await file.text());
@@ -1936,7 +1939,7 @@ function renderPair() {
     ${waiting ? `<p class="note" role="status">${esc(netText || t.connecting)}</p>
       <div class="stack">${fails >= 3 && alt ? `<button class="btn tint" data-act="byname">${esc(t.byName)}</button>` : ""}<button class="btn" data-act="forget">${esc(t.enterPin)}</button></div>`
     : `<h1 class="top0" style="margin:0;font-size:var(--fs-h2)">${esc(t.pairTitle)}</h1><p class="note top0">${esc(t.pairHint)}</p>
-      <div class="stack"><input class="field code" id="pin" inputmode="numeric" maxlength="4" autocomplete="one-time-code" placeholder="0000" aria-label="PIN" enterkeyhint="go">
+      <div class="stack"><input class="field code" id="pin" inputmode="numeric" maxlength="12" autocomplete="one-time-code" placeholder="0000" aria-label="PIN" enterkeyhint="go">
       <button class="btn tint" data-act="pair">${esc(t.connect)}</button></div>`}
   </div>`;
   const pin = $("#pin");
@@ -2416,7 +2419,7 @@ function sheetText() {
     <div class="two"><button class="btn" data-act="textgo" data-live="0">${esc(t.toPreview)}</button><button class="btn tint" data-act="textgo" data-live="1">${esc(t.toHall)}</button></div></div>`, { focus: "#ftext" });
 }
 const PICKS = {
-  pres: [() => t.tPres, (x) => x.type === "pres" || (x.type === "file" && x.ref && x.ref.mime === "application/pdf"), () => t.fmtPres, ".pdf,.pptx,.ppt,.pptm,.ppsx,.odp,.key"],
+  pres: [() => t.tPres, (x) => x.type === "pres" || (x.type === "file" && x.ref && x.ref.mime === "application/pdf"), () => t.fmtPres, ".pdf,.pptx,.ppt,.ppsx,.odp,.key"],
   video: [() => t.tVideo, (x) => x.type === "video", () => t.fmtVideo, "video/*,audio/*"],
   photo: [() => t.tPhoto, (x) => x.type === "photo", () => t.fmtPhoto, "image/*"],
   file: [() => t.tFile, (x) => x.type === "file" || x.type === "text", () => t.fmtFile, ".pdf,.docx,.doc,.odt,.rtf,.txt,.pptx,.ppt"],
@@ -2494,7 +2497,7 @@ function sheetModules() {
 function sheetLinkPin(id, err) {
   const n = S.outputs && S.outputs.network.find((x) => x.id === id);
   openSheet(t.pinTitle, `<p class="note top0">${esc(tf("pinFor", n ? n.name : ""))}${err ? " " + esc(err) : ""}</p>
-    <input class="field code" id="lpin" inputmode="numeric" maxlength="4" placeholder="0000" aria-label="PIN" autocomplete="off" enterkeyhint="go">
+    <input class="field code" id="lpin" inputmode="numeric" maxlength="8" placeholder="0000" aria-label="PIN" autocomplete="off" enterkeyhint="go">
     <div class="gap"></div><button class="btn tint" data-act="linkgo" data-id="${esc(id)}">${esc(t.connect)}</button>`, { focus: "#lpin" });
 }
 
@@ -2773,7 +2776,7 @@ $("#pickBg").onchange = async (e) => {
 
 // ——— Действия ———
 const A = {
-  pair: () => { const pin = $("#pin").value.trim(); if (/^\d{4}$/.test(pin)) connect(pin); else toast(t.wrongPin); },
+  pair: () => { const pin = $("#pin").value.trim(); if (/^(\d{4,8}|\d{10}|\d{12})$/.test(pin)) connect(pin); else toast(t.wrongPin); },
   forget: () => { token = null; store.set("token", null); clearTimeout(retry); if (ws) { ws.onclose = null; try { ws.close(); } catch (e) {} } ws = null; netText = ""; renderPair(); },
   byname: () => { const a = altUrl(); if (a) location.href = a; },
   unpair: () => { closeSheet(); A.forget(); everOnline = false; receiver = null; renderPair(); },
@@ -2970,7 +2973,7 @@ const A = {
   peerno: (d) => answerPeer(d.id, false),
   peerkick: (d) => { send({ type: "kick", id: d.id }); toast(t.kick); },
   link: (d) => linkOutput(d.id),
-  linkgo: (d) => { const pin = $("#lpin").value.trim(); if (!/^\d{4}$/.test(pin)) return toast(t.pin4); linkOutput(d.id, pin); },
+  linkgo: (d) => { const pin = $("#lpin").value.trim(); if (!/^\d{4,8}$/.test(pin)) return toast(t.pin4); linkOutput(d.id, pin); },
   unlink: (d) => unlinkOutput(d.id),
   copy: async (d) => {
     try { await navigator.clipboard.writeText(d.v); toast(t.copied); } catch (e) { toast(d.v); }

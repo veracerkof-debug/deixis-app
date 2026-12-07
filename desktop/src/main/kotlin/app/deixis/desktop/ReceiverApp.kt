@@ -82,7 +82,10 @@ class ReceiverApp(private val opts: ReceiverOptions) : OutputHost {
     override val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     override val snapshotDir: File? get() = opts.snapshotDir
     private val core: ReceiverCore
-    private val server: ReceiverServer
+    private var server: ReceiverServer
+    private var tlsIdentity: TlsIdentity? = null
+    /** Сообщение оператору о запуске (порт занят); показывается, когда окна готовы. */
+    @Volatile private var startNotice: String? = null
     private val pinFlow: MutableStateFlow<String>
     private val relay: ScreenRelay
     private val monitorStore = MonitorSettingsStore(File(opts.dataDir, "monitors.json"))
@@ -152,6 +155,8 @@ class ReceiverApp(private val opts: ReceiverOptions) : OutputHost {
         pinFlow = MutableStateFlow(pairing.pin)
         pairing.onPinChanged = { pinFlow.value = it }
         core.pageRenderer = PageRenderer { file, page, width -> renderPdfPagePng(file, page, width) }
+        // Страница учебника — картинкой для зрителей в браузере.
+        app.deixis.core.BookImages.renderer = app.deixis.core.BookRenderer { b, w -> renderBookPng(b, w) }
         core.holyrics = HolyricsBridge(core.files)
         // Для веб-пульта: модули Библии хранятся здесь, страницы PDF считаются здесь.
         core.bible = BibleStore(File(opts.dataDir, "bible")) { JdbcSql(it) }
@@ -169,7 +174,8 @@ class ReceiverApp(private val opts: ReceiverOptions) : OutputHost {
             override fun exitForUpdate() = exitNow()
         })
         core.updates = updates
-        server = ReceiverServer(core, opts.port, tls = runCatching { TlsIdentity.loadOrCreate(File(opts.dataDir, "tls"), core.info.name) }.getOrNull())
+        tlsIdentity = runCatching { TlsIdentity.loadOrCreate(File(opts.dataDir, "tls"), core.info.name) }.getOrNull()
+        server = ReceiverServer(core, opts.port, tls = tlsIdentity)
         airPlay = AirPlayHost(core, opts.dataDir) { address }
         core.airPlay = airPlay
         core.capture = DesktopCapture()
@@ -218,7 +224,8 @@ class ReceiverApp(private val opts: ReceiverOptions) : OutputHost {
             // Deixis уже работает на этом компьютере (например, ушёл с экранов, а окно пульта закрыли):
             // второй запуск возвращает его зал на экраны и открывает пульт, а сам завершается.
             if (activateRunning()) { println("Deixis уже запущен: зал возвращён, пульт открыт"); opts.exit(0); return }
-            throw e
+            // Порт держит чужая программа: запасной порт рядом; он идёт в QR, /info и mDNS (везде используется `port`).
+            startOnFallbackPort(e)
         }
         if (!GraphicsEnvironment.isHeadless()) {
             app.deixis.diag.Log.toFile(opts.dataDir)
@@ -239,6 +246,12 @@ class ReceiverApp(private val opts: ReceiverOptions) : OutputHost {
                 if (asked < 3) {
                     runCatching { counter.writeText((asked + 1).toString()) }
                     WindowsFirewall.allow()
+                }
+                // Не вышло открыть доступ (окно прав закрыли, запрет сильнее): подсказка оператору, не в зал.
+                when (WindowsFirewall.status()) {
+                    WindowsFirewall.Status.BLOCKED -> notifyOperator(Words.firewallBlocked)
+                    WindowsFirewall.Status.NO_RULE, WindowsFirewall.Status.PARTIAL -> notifyOperator(Words.firewallMissing)
+                    else -> {}
                 }
             }
         }
@@ -288,6 +301,7 @@ class ReceiverApp(private val opts: ReceiverOptions) : OutputHost {
         app.deixis.diag.Log.i("timing", "окна и значок готовы: ${System.currentTimeMillis() - bootAt} мс после начала")
         println("Роль: $role, мониторов: ${screens.size}, пульт при запуске: ${if (withOperator) "да" else "нет"}")
         if (withOperator) openOperator()
+        startNotice?.let { notifyOperator(it) }
     }
 
     /**
@@ -354,16 +368,53 @@ class ReceiverApp(private val opts: ReceiverOptions) : OutputHost {
         app.deixis.diag.Log.i("monitors", "зал был выключен на всех мониторах — включён снова")
     }
 
+    /** Запасные порты рядом с основным (47830…47839): основной занят чужой программой. */
+    private fun fallbackPorts(): List<Int> = (FALLBACK_FIRST until FALLBACK_FIRST + FALLBACK_COUNT).map { opts.port + it }
+
+    /**
+     * Основной порт занят: пробуем запасные. Нашли — оператору сообщение «порт занят, работаем на таком-то»;
+     * нет — сообщение и выход с ошибкой (тихо падать нельзя: окон ещё нет, дефолтный монитор — не зал).
+     */
+    private fun startOnFallbackPort(first: Exception): Int {
+        app.deixis.diag.Log.e("net", "порт ${opts.port} не открылся: ${first.message}")
+        for (p in fallbackPorts()) {
+            val s = ReceiverServer(core, p, tls = tlsIdentity)
+            val actual = try { runBlocking { s.start() } } catch (_: Exception) { continue }
+            server = s
+            startNotice = Words.portBusy(opts.port, actual)
+            app.deixis.diag.Log.i("net", "порт ${opts.port} занят, работаем на $actual")
+            return actual
+        }
+        val msg = Words.portFailed(opts.port)
+        System.err.println(msg)
+        if (!GraphicsEnvironment.isHeadless()) {
+            // Окон вывода ещё нет — обычное окно сообщения зал не заденет.
+            runCatching { SwingUtilities.invokeAndWait { javax.swing.JOptionPane.showMessageDialog(null, msg, Words.noticeTitle, javax.swing.JOptionPane.ERROR_MESSAGE) } }
+        }
+        throw first
+    }
+
+    /** Сообщение оператору: окно на его мониторе; места вне зала нет — только журнал. */
+    private fun notifyOperator(msg: String) {
+        app.deixis.diag.Log.i("notice", msg)
+        SwingUtilities.invokeLater { NoticeWindow.show(msg, operatorArea()) }
+    }
+
     /** Просит уже запущенный Deixis этого компьютера вернуться на экраны. true — он ответил. */
-    private fun activateRunning(): Boolean = runCatching {
-        val token = File(opts.dataDir, "operator-token").takeIf { it.isFile }?.readText()?.trim() ?: return false
-        val req = java.net.http.HttpRequest.newBuilder(java.net.URI("http://127.0.0.1:${opts.port}/api/activate"))
-            .header("Authorization", "Bearer $token").timeout(java.time.Duration.ofSeconds(3))
-            .POST(java.net.http.HttpRequest.BodyPublishers.noBody()).build()
+    private fun activateRunning(): Boolean {
+        val token = runCatching { File(opts.dataDir, "operator-token").takeIf { it.isFile }?.readText()?.trim() }.getOrNull() ?: return false
         val client = java.net.http.HttpClient.newBuilder().proxy(java.net.http.HttpClient.Builder.NO_PROXY)
             .connectTimeout(java.time.Duration.ofSeconds(2)).build()
-        client.send(req, java.net.http.HttpResponse.BodyHandlers.discarding()).statusCode() == 204
-    }.getOrDefault(false)
+        // Работающая копия могла уйти на запасной порт (основной был занят): пробуем и их.
+        return (listOf(opts.port) + fallbackPorts()).any { p ->
+            runCatching {
+                val req = java.net.http.HttpRequest.newBuilder(java.net.URI("http://127.0.0.1:$p/api/activate"))
+                    .header("Authorization", "Bearer $token").timeout(java.time.Duration.ofSeconds(3))
+                    .POST(java.net.http.HttpRequest.BodyPublishers.noBody()).build()
+                client.send(req, java.net.http.HttpResponse.BodyHandlers.discarding()).statusCode() == 204
+            }.getOrDefault(false)
+        }
+    }
 
     /** Окно выбора роли при первом запуске; ждёт ответа. null — окно закрыли. */
     private fun askRole(current: Role?): Role? {
@@ -1033,6 +1084,9 @@ class ReceiverApp(private val opts: ReceiverOptions) : OutputHost {
     }
 
     companion object {
+        /** Запасные порты: основной + 10 … основной + 19. */
+        private const val FALLBACK_FIRST = 10
+        private const val FALLBACK_COUNT = 10
         /** id виртуального экрана Deixis в списке источников трансляции. */
         private const val VIRTUAL_ID = "virtual"
         /** iPhone, iPad и Mac показывают экран здесь без отдельных программ. */

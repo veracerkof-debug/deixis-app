@@ -76,14 +76,22 @@ class MsOfficeEngine(private val apps: Set<String>, private val timeoutSec: Long
               'powerpoint' {
                 ${'$'}app = New-Object -ComObject PowerPoint.Application
                 ${'$'}before = ${'$'}app.Presentations.Count
-                ${'$'}p = ${'$'}app.Presentations.Open(${'$'}in, -1, 0, 0)
-                try { ${'$'}p.SaveAs(${'$'}out, 32) } finally { ${'$'}p.Close() }
-                if (${'$'}before -eq 0) { ${'$'}app.Quit() }
+                ${'$'}oldSecurity = ${'$'}null
+                try {
+                  # Макросы файла не выполняются (msoAutomationSecurityForceDisable = 3); прежнее значение возвращается.
+                  try { ${'$'}oldSecurity = ${'$'}app.AutomationSecurity; ${'$'}app.AutomationSecurity = 3 } catch { }
+                  ${'$'}p = ${'$'}app.Presentations.Open(${'$'}in, -1, 0, 0)
+                  try { ${'$'}p.SaveAs(${'$'}out, 32) } finally { ${'$'}p.Close() }
+                } finally {
+                  if (${'$'}oldSecurity -ne ${'$'}null) { try { ${'$'}app.AutomationSecurity = ${'$'}oldSecurity } catch { } }
+                  if (${'$'}before -eq 0) { try { ${'$'}app.Quit() } catch { } }
+                }
               }
               'word' {
                 ${'$'}app = New-Object -ComObject Word.Application
                 ${'$'}app.Visible = ${'$'}false
                 ${'$'}app.DisplayAlerts = 0
+                try { ${'$'}app.AutomationSecurity = 3 } catch { }
                 try {
                   ${'$'}d = ${'$'}app.Documents.Open(${'$'}in, ${'$'}false, ${'$'}true, ${'$'}false)
                   try { ${'$'}d.ExportAsFixedFormat(${'$'}out, 17) } finally { ${'$'}d.Close(0) }
@@ -93,6 +101,7 @@ class MsOfficeEngine(private val apps: Set<String>, private val timeoutSec: Long
                 ${'$'}app = New-Object -ComObject Excel.Application
                 ${'$'}app.Visible = ${'$'}false
                 ${'$'}app.DisplayAlerts = ${'$'}false
+                try { ${'$'}app.AutomationSecurity = 3 } catch { }
                 try {
                   ${'$'}w = ${'$'}app.Workbooks.Open(${'$'}in, 0, ${'$'}true)
                   try { ${'$'}w.ExportAsFixedFormat(0, ${'$'}out) } finally { ${'$'}w.Close(${'$'}false) }

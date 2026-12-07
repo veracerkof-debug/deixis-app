@@ -14,6 +14,7 @@ import app.deixis.core.GitHubReleases
 import app.deixis.core.UpdateChannel
 import app.deixis.core.UpdateTarget
 import app.deixis.core.editionOfTag
+import app.deixis.core.fetchVerified
 import app.deixis.core.latestFor
 import app.deixis.core.pickAsset
 import java.io.File
@@ -36,7 +37,7 @@ fun InstallersSheet(c: Controller) {
     var status by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     val files = remember(tick) {
-        dir.listFiles { f -> f.isDirectory }.orEmpty().flatMap { d -> d.listFiles { f -> f.isFile }.orEmpty().map { d.name to it } }
+        dir.listFiles { f -> f.isDirectory }.orEmpty().flatMap { d -> d.listFiles { f -> f.isFile && !f.name.endsWith(".part") }.orEmpty().map { d.name to it } }
             .sortedWith(compareByDescending<Pair<String, File>> { it.first }.thenBy { it.second.name })
     }
     val total = files.sumOf { it.second.length() }
@@ -50,20 +51,30 @@ fun InstallersSheet(c: Controller) {
                     val source = GitHubReleases()
                     val all = source.releases()
                     var got = 0; var have = 0
+                    val lacks = mutableListOf<String>()   // чего в выпуске нет совсем
+                    val failed = mutableListOf<String>()  // что не скачалось или не прошло проверку
+                    // Оборванные загрузки прошлых раз не нужны: докачки у склада нет, файл качается заново.
+                    dir.listFiles { f -> f.isDirectory }.orEmpty().forEach { d -> d.listFiles { f -> f.name.endsWith(".part") }.orEmpty().forEach { it.delete() } }
                     for (ed in listOf("", "dev")) {
-                        val release = latestFor(all.filter { editionOfTag(it.tag) == ed }, if (ed.isEmpty()) UpdateChannel.STABLE else UpdateChannel.TEST) ?: continue
+                        val label = if (ed.isEmpty()) "" else " (Dev)"
+                        val release = latestFor(all.filter { editionOfTag(it.tag) == ed }, if (ed.isEmpty()) UpdateChannel.STABLE else UpdateChannel.TEST)
+                        if (release == null) { lacks += "выпуск${label.ifEmpty { " Deixis" }}"; continue }
                         for (target in UpdateTarget.values()) {
-                            val asset = pickAsset(release, target, emptyList(), ed) ?: continue
+                            val asset = pickAsset(release, target, emptyList(), ed)
+                            if (asset == null) { lacks += targetTitle(target) + label; continue }
                             val dest = File(File(dir, release.version).also { it.mkdirs() }, asset.name)
-                            if (dest.isFile && dest.length() == asset.size && asset.size > 0) { have++; continue }
                             status = "Скачивается ${asset.name}…"
-                            val part = File(dest.parentFile, dest.name + ".part")
-                            source.download(asset.url, part) { n -> status = "${asset.name}: ${n / 1_048_576} МБ" }
-                            if (!part.renameTo(dest)) { part.delete(); error("Не сохранился ${asset.name}") }
-                            got++
+                            try {
+                                // В «.part», размер и SHA-256 сверяются до переименования; целый файл на складе пропускается.
+                                if (fetchVerified(source, release, asset, dest) { n -> status = "${asset.name}: ${n / 1_048_576} МБ" }) got++ else have++
+                            } catch (e: Exception) { failed += "${asset.name} (${e.message ?: "ошибка"})" }
                         }
                     }
-                    "Готово: скачано $got, уже было $have"
+                    buildString {
+                        append("Готово: скачано $got, уже было $have")
+                        if (lacks.isNotEmpty()) append(". Нет в выпуске: ${lacks.joinToString(", ")}")
+                        if (failed.isNotEmpty()) append(". Не скачалось или не прошло проверку: ${failed.joinToString("; ")}")
+                    }
                 }
             }.getOrElse { "Не вышло: ${it.message ?: "нет связи"}" }
             status = r; tick++; busy = false; ui.toast(r)
@@ -77,7 +88,7 @@ fun InstallersSheet(c: Controller) {
             if (i > 0) Sep()
             Cell(f.name, "версия $version · ${f.length() / 1_048_576} МБ", kind = "info", chevron = null) {
                 androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(T.gapXs), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Pill(L.sharePackage, icon = "send") { ui.push(f.name) { SharePackageSheet(f) } }
+                    Pill(L.sharePackage, icon = "send") { ui.push(f.name) { SharePackageSheet(f, c.platform) } }
                     IconBtn("trash", "Удалить ${f.name}", P.current.red) { f.delete(); f.parentFile?.takeIf { it.list().isNullOrEmpty() }?.delete(); tick++ }
                 }
             }
@@ -86,30 +97,50 @@ fun InstallersSheet(c: Controller) {
 }
 // i18n:on
 
+/** Постоянный порт раздачи: адрес `ip:47830/d` можно набрать вручную на ТВ без камеры; занят — любой свободный. */
+private const val SHARE_PORT = 47830
+
+private fun targetTitle(t: UpdateTarget) = when (t) {
+    UpdateTarget.PHONE -> "телефон"; UpdateTarget.TV -> "ТВ"; UpdateTarget.WINDOWS -> "Windows"; UpdateTarget.MAC -> "Mac"; UpdateTarget.LINUX -> "Linux"
+}
+
 // i18n:off
 /**
- * Отдать установщик другому телефону или компьютеру по Wi-Fi: на этом устройстве поднимается раздача файла по случайной ссылке, а QR открывает её
- * на втором устройстве (скачать и поставить). Раздача живёт, пока открыто это окно. Интернет не нужен — только одна сеть.
+ * Отдать установщик другому телефону или компьютеру по Wi-Fi: на этом устройстве поднимается раздача файла, а QR открывает её
+ * на втором устройстве (скачать и поставить). Файл отдаётся с настоящим именем и версией, рядом — SHA-256 для сверки; короткий адрес
+ * `ip:порт/d` набирается руками. Пока окно открыто, устройство не засыпает (иначе Wi-Fi телефона засыпает и раздача умирает).
+ * Закрыли окно посреди чужой загрузки — раздача дожидается её конца, а не обрывает.
  */
 @Composable
-private fun SharePackageSheet(file: File) {
+private fun SharePackageSheet(file: File, platform: Platform) {
     val server = remember { app.deixis.core.DlnaFileServer() }
+    val bg = remember { kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Default) }
     var url by remember { mutableStateOf<String?>(null) }
+    var page by remember { mutableStateOf("") }
+    var sha by remember { mutableStateOf("") }
     var failed by remember { mutableStateOf(false) }
+    androidx.compose.runtime.DisposableEffect(platform) {
+        platform.keepAwake(true)
+        onDispose { platform.keepAwake(false) }
+    }
     androidx.compose.runtime.LaunchedEffect(file) {
         runCatching {
             val address = app.deixis.core.Discovery.localAddress()?.hostAddress ?: error("нет адреса в сети")
-            server.start()
-            url = server.share(file, "application/octet-stream", address)
+            val hash = withContext(Dispatchers.IO) { app.deixis.core.sha256File(file) }
+            server.start(SHARE_PORT)
+            url = server.shareDownload(file, address, hash, file.parentFile?.name.orEmpty())
+            page = server.pageUrl(address).removePrefix("http://")
+            sha = hash
         }.onFailure { failed = true }
     }
-    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { runCatching { server.stop() } } }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { runCatching { server.stopWhenIdle(bg) } } }
     val u = url
     when {
         u != null -> {
-            Note("Наведите камеру второго устройства на QR (оба в одной сети Wi-Fi) — файл скачается. Раздача идёт, пока это окно открыто.")
+            Note("Наведите камеру второго устройства на QR (оба в одной сети Wi-Fi) — файл скачается. Пока окно открыто, устройство не засыпает (процессор и Wi-Fi держатся).")
             androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().padding(vertical = T.gap), contentAlignment = androidx.compose.ui.Alignment.Center) { Qr(u) }
-            Txt(u, T.fLabel, P.current.l2)
+            Txt("Без камеры: в браузере набрать $page", T.fLabel, P.current.l2)
+            Txt("${file.name}\nSHA-256: $sha", T.fLabel, P.current.l2, modifier = Modifier.padding(top = T.gapS))
         }
         failed -> Note("Не получилось начать раздачу: нет подключения к сети Wi-Fi.")
         else -> Note("Запуск раздачи…")

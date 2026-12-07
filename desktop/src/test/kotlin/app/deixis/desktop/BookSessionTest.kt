@@ -57,6 +57,22 @@ class BookSessionTest {
     }
 
     @Test
+    fun resumeOpensOnTheSavedPageAndCurrentIsWhatTheHallShows() = runBlocking {
+        val st = store()
+        val id = st.installSample()!!
+        val book = st.read(id)!!
+        val shown = ArrayList<Content>()
+        val session = BookSession({ shown += it }, { 16f / 9f })
+        assertEquals(null, session.current(), "урок не открыт — догонять нечем")
+        session.open(book, book.chapters[0].id, book.chapters[0].lessons[0].id, dark = false, page = 3)
+        assertEquals(3, session.state.value!!.index)
+        assertEquals(shown.last(), session.current(), "вернувшийся экран получает ту же страницу")
+        // Номер за пределами (страницы делятся заново) не ломает открытие.
+        session.open(book, book.chapters[0].id, book.chapters[0].lessons[0].id, dark = false, page = 9999)
+        assertTrue(session.state.value!!.index in session.state.value!!.pages.indices)
+    }
+
+    @Test
     fun aTappedPassageGoesToTheHallWithMarksAndPointer() = runBlocking {
         val st = store()
         val book = st.read(st.installSample()!!)!!

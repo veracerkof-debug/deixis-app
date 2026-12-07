@@ -36,6 +36,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
@@ -121,6 +124,11 @@ private fun BookReaderBody(c: Controller, ui: Ui) {
             IconBtn("list", L.bookToc) { ui.reader = false; ui.sheet(BookText.plain(s.book.title)) { BookSheet(c, ui, s.book.id) } }
             IconBtn("close", L.bookEnd) { c.book.close(); ui.reader = false }
         }
+        // Связь с экраном потеряна: об этом говорим прямо в читалке, зал остаётся на последней странице.
+        val noLink by c.linkLost.collectAsState()
+        if (noLink) Txt(L.bookNoLink, T.fLabel, Color.White, FontWeight.SemiBold,
+            Modifier.fillMaxWidth().padding(horizontal = T.gutter).clip(RoundedCornerShape(T.rBtn)).background(p.red).padding(horizontal = T.gap, vertical = T.gapS)
+                .semantics { liveRegion = LiveRegionMode.Assertive })
         // Экран зала в уменьшении: то же, что видит зал; указка — касанием и движением по нему.
         ReaderPreview(c, s, tool == Tool.POINT)
         Row(Modifier.fillMaxWidth().padding(horizontal = T.gutter, vertical = T.gapS), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(T.gapS)) {

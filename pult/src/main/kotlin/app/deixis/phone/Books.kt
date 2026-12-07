@@ -136,13 +136,16 @@ class BookSession(private val show: (Content) -> Unit, private val ratio: () -> 
         if (mode == Mode.EXERCISES) BookPaginator.exercises(book, ch, l.id, profile) else BookPaginator.lesson(book, ch, l, kinds, profile)
     }
 
-    suspend fun open(book: BookFile, chapterId: String, lessonId: String, dark: Boolean) {
+    suspend fun open(book: BookFile, chapterId: String, lessonId: String, dark: Boolean, page: Int = 0) {
         val ch = book.chapters.firstOrNull { it.id == chapterId } ?: return
         val l = ch.lessons.firstOrNull { it.id == lessonId } ?: return
         val r = ratio()
         val kinds = setOf(BookKinds.FULL)
         _live.value = BookLive()
-        _state.value = State(book, ch, l, kinds, Mode.THEORY, paginate(book, ch, l, kinds, Mode.THEORY, dark, r, BookProfile().base), 0, false, dark, r)
+        val pages = paginate(book, ch, l, kinds, Mode.THEORY, dark, r, BookProfile().base)
+        // Продолжение урока: страницы делятся заново, поэтому номер ограничивается; страница «только ответы» при закрытых ответах не годится.
+        val at = page.coerceIn(0, (pages.size - 1).coerceAtLeast(0)).let { i -> if (pages.getOrNull(i)?.answersOnly == true) 0 else i }
+        _state.value = State(book, ch, l, kinds, Mode.THEORY, pages, at, false, dark, r)
         publish()
     }
 
@@ -270,10 +273,13 @@ class BookSession(private val show: (Content) -> Unit, private val ratio: () -> 
     fun close() { _state.value = null; _pointer.value = null }
 
     /** Заново отправить текущую страницу (переподключился экран). */
-    fun publish() {
-        val s = _state.value ?: return
-        val p = s.page ?: return
-        show(BookContent(decorated(s, p, withPointer = false), s.ratio, s.dark, p.title))
+    fun publish() { current()?.let(show) }
+
+    /** Страница, которая сейчас в зале (без указки): ею же догоняется экран, вернувшийся после обрыва связи. */
+    fun current(): Content? {
+        val s = _state.value ?: return null
+        val p = s.page ?: return null
+        return BookContent(decorated(s, p, withPointer = false), s.ratio, s.dark, p.title)
     }
 
     /** Страница с пометками ведущего: маркер и указка. Отрывки подсвечиваются на странице, где идёт показ отрывка. */

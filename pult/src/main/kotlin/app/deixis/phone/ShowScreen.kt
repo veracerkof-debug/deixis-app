@@ -606,6 +606,9 @@ fun ControlBar(c: Controller, ui: Ui) {
                         // Касание не обнуляет звук в зале: шаг вверх до максимума, затем вниз на середину, но не ниже VOLUME_MIN.
                         BarBtn("vol", "$vol%") { c.video(VideoAction.VOLUME, volume = nextVolume(vol)) }
                     }
+                    // Два экрана и больше: все перематываются на место, где идёт видео на первом (вернувшийся экран мог отстать).
+                    val several by c.canSyncVideo.collectAsState()
+                    if (several && !guest) Row(horizontalArrangement = Arrangement.spacedBy(T.gapS)) { BarBtn("restart", L.syncVideo) { c.syncVideo() } }
                 }
                 is Slide.Screen -> Row(horizontalArrangement = Arrangement.spacedBy(T.gapS)) {
                     black()

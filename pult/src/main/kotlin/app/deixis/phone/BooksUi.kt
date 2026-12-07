@@ -42,6 +42,17 @@ fun BooksSection(c: Controller, ui: Ui) {
     var problems by remember { mutableStateOf<List<app.deixis.core.quiz.QuizIssue>>(emptyList()) }
     GHead(L.booksTitle)
     TextbookSyncBar(rememberTextbookSync(c, ui))
+    // Продолжить с места, где остановились: книга, урок и страница; пока книга есть на телефоне. Книга читается только по нажатию.
+    val settingsNow = c.settings.collectAsState().value
+    val resume = remember(list) { c.lastLesson()?.takeIf { p -> list.any { it.id == p.bookId } } }
+    if (resume != null) Group(Modifier.padding(top = T.gapS)) {
+        Cell(L.bookResume, resume.title.takeIf { it.isNotBlank() }, "pres", onClick = {
+            scope.launch {
+                val b = withContext(Dispatchers.IO) { c.books.read(resume.bookId) } ?: return@launch
+                c.book.open(b, resume.chapterId, resume.lessonId, settingsNow.bookDark, resume.page); ui.closeAll(); ui.reader = true
+            }
+        })
+    }
     if (list.isNotEmpty()) Group(Modifier.padding(top = T.gapS)) {
         list.forEachIndexed { i, m ->
             if (i > 0) Sep(T.gutter)

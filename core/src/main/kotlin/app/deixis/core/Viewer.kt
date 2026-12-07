@@ -45,17 +45,51 @@ data class ViewerState(
     val logo: LogoStyle = LogoStyle.WORDMARK,
     /** Своя картинка на «Логотипе»: страница берёт её как /view/file/хэш. */
     val logoImage: FileRef? = null,
+    /**
+     * Отпечаток страницы книги на экране: по нему браузер просит картинку `/view/book/{bookRev}`. Пусто — страницы книги
+     * нет или платформа не умеет её рисовать в картинку (браузер пишет «смотрите на экране зала»). Указка в него не входит.
+     */
+    val bookRev: String = "",
 )
 
 /**
- * Что из содержимого уходит браузеру зрителя. Страницу книги и вопрос игры браузер не рисует (на странице зрителя —
- * надпись «смотрите на экране зала»), поэтому команды рисования и тексты вопроса до зрителей не доходят:
- * указка, двигающаяся до 30 раз в секунду, их не будит, а ответы не покидают зал.
+ * Что из содержимого уходит браузеру зрителя. Команды рисования страницы книги и тексты вопроса игры до зрителей не
+ * доходят: страницу книги приёмник рисует сам в картинку (`/view/book/{rev}`, см. [BookRenderer]), вопрос браузер не
+ * показывает («смотрите на экране зала»). Указка, двигающаяся до 30 раз в секунду, зрителей не будит (её нет в [bookRev]),
+ * а ответы игры не покидают зал.
  */
 internal fun Content?.forViewer(): Content? = when (this) {
     is BookContent -> BookContent(ops = emptyList(), ratio = ratio, dark = dark, title = title)
     is QuizContent -> QuizContent(index = 0, total = 0, text = "", options = emptyList())
     else -> this
+}
+
+/** Рисует страницу книги в PNG шириной не больше [maxWidth] (высота — по пропорциям страницы). Платформа задаёт в [BookImages]. */
+fun interface BookRenderer {
+    fun render(book: BookContent, maxWidth: Int): ByteArray
+}
+
+/** Рисующий страницы книги для браузеров зрителей. Нет — страницы книги зрителям не рисуются. */
+object BookImages {
+    @Volatile var renderer: BookRenderer? = null
+}
+
+/**
+ * Отпечаток страницы книги без указки: одинаковый, пока меняется только указка. 64 бита из двух сверток по командам
+ * рисования, пропорций и темы; по нему кэшируется картинка и проверяется, что браузер просит ту страницу, что сейчас в зале.
+ */
+internal fun bookRev(b: BookContent): String {
+    var h1 = 1L
+    var h2 = 1125899906842597L
+    for (op in b.ops) {
+        if (op is app.deixis.core.book.OpRect && (op.role == "pointer" || op.role == "pointerHalo")) continue
+        val h = op.hashCode()
+        h1 = 31 * h1 + h
+        h2 = 1_000_003L * h2 xor h.toLong()
+    }
+    h1 = 31 * h1 + b.ratio.toBits()
+    h2 = 1_000_003L * h2 xor (if (b.dark) 1L else 0L)
+    return java.lang.Long.toHexString(h1) + java.lang.Long.toHexString(h2)
 }
 
 /** Экрану в браузере следующий слайд отдаётся только с локального адреса или по ключу оператора (`t=`), не по ключу зрителей. */
@@ -139,7 +173,7 @@ internal fun Route.viewerRoutes(core: ReceiverCore) {
         )
         val updates = launch {
             core.state
-                .map { ViewerState(it.content.forViewer(), it.mode, it.video, next = if (withNext) it.next.forViewer() else null, startedAt = core.showStartedAt, overlays = it.overlays, logo = it.logo, logoImage = it.logoImage) }
+                .map { ViewerState(it.content.forViewer(), it.mode, it.video, next = if (withNext) it.next.forViewer() else null, startedAt = core.showStartedAt, overlays = it.overlays, logo = it.logo, logoImage = it.logoImage, bookRev = (it.content as? BookContent)?.takeIf { BookImages.renderer != null }?.let(::bookRev).orEmpty()) }
                 .distinctUntilChanged()
                 .collect { send(Frame.Text(DeixisJson.encodeToString(ViewerState.serializer(), it.copy(now = System.currentTimeMillis())))) }
         }
@@ -214,6 +248,25 @@ internal fun Route.viewerRoutes(core: ReceiverCore) {
         } finally {
             if (isStream) videoStreams.decrementAndGet()
         }
+    }
+
+    // Страница учебника картинкой: зал рисует её по командам пульта, браузер зрителя получает ту же страницу готовой.
+    // Просить можно только страницу, что сейчас в зале (по отпечатку): ни прежних, ни чужих. Рендеров одновременно не больше
+    // VIEW_RENDERS, один рендер на страницу и ширину, готовое — в кэше.
+    get("/view/book/{rev}") {
+        if (!viewKeyOk(call.request.queryParameters["k"], core.viewKey)) return@get call.respondText("", status = HttpStatusCode.Forbidden)
+        val renderer = BookImages.renderer ?: return@get call.respondText("", status = HttpStatusCode.NotImplemented)
+        val book = core.state.value.content as? BookContent
+        val rev = call.parameters["rev"].orEmpty()
+        if (book == null || bookRev(book) != rev) return@get call.respondText("", status = HttpStatusCode.NotFound)
+        val width = snapViewWidth(call.request.queryParameters["w"]?.toIntOrNull() ?: 1280)
+        val img = try {
+            image("book:$rev:$width") { ViewerImages.pageImage(renderer.render(book, width)) }
+        } catch (e: Exception) {
+            null
+        } ?: return@get call.respondText("", status = HttpStatusCode.UnprocessableEntity)
+        call.response.header("Cache-Control", "private, max-age=3600")
+        call.respondBytes(img.bytes, img.type)
     }
 
     get("/view/page/{sha}/{page}") {

@@ -32,5 +32,27 @@ object Words {
     val close get() = t("Закрыть", "Yopish", "Close")
     val cancel get() = t("Отмена", "Bekor qilish", "Cancel")
     val browser get() = t("Браузер", "Brauzer", "Browser")
+    val ok get() = t("Понятно", "Tushunarli", "OK")
+    val noticeTitle get() = t("Deixis — важное", "Deixis — muhim", "Deixis — notice")
+    fun portBusy(wanted: Int, used: Int) = t(
+        "Порт $wanted занят другой программой. Deixis работает на порту $used: экран по-прежнему находится в сети, адрес в QR уже с новым портом.",
+        "$wanted-port boshqa dastur tomonidan band. Deixis $used-portda ishlamoqda: ekran tarmoqda topiladi, QR dagi manzil yangi port bilan.",
+        "Port $wanted is used by another program. Deixis runs on port $used: the screen is still found on the network and the QR carries the new port.",
+    )
+    fun portFailed(wanted: Int) = t(
+        "Порт $wanted занят, свободного порта рядом нет. Закрыть программу, которая его держит, и запустить Deixis снова.",
+        "$wanted-port band, yaqinida bo‘sh port yo‘q. Uni ushlab turgan dasturni yopib, Deixis ni qayta ishga tushirish kerak.",
+        "Port $wanted is busy and no free port is nearby. Close the program holding it and start Deixis again.",
+    )
+    val firewallBlocked get() = t(
+        "Брандмауэр Windows блокирует входящие подключения к Deixis: телефоны и iPhone не найдут и не подключат этот компьютер. Исправить: пульт → Настройки → «Доступ в сеть (брандмауэр Windows)».",
+        "Windows xavfsizlik devori Deixis ga kiruvchi ulanishlarni to‘sib turibdi: telefon va iPhone bu kompyuterni topa olmaydi. Tuzatish: pult → Sozlamalar → «Tarmoqqa ruxsat (Windows xavfsizlik devori)».",
+        "Windows Firewall blocks incoming connections to Deixis: phones and iPhones will not find or reach this computer. Fix: remote → Settings → “Network access (Windows Firewall)”.",
+    )
+    val firewallMissing get() = t(
+        "Для Deixis не открыт доступ в сеть в брандмауэре Windows (нужен для всех сетей, не только частных): телефоны могут не подключиться. Исправить: пульт → Настройки → «Доступ в сеть (брандмауэр Windows)».",
+        "Windows xavfsizlik devorida Deixis uchun tarmoq ruxsati ochilmagan (faqat shaxsiy emas, hamma tarmoqlar uchun): telefonlar ulana olmasligi mumkin. Tuzatish: pult → Sozlamalar → «Tarmoqqa ruxsat (Windows xavfsizlik devori)».",
+        "Windows Firewall access for Deixis is not open (it must cover all networks, not only private ones): phones may fail to connect. Fix: remote → Settings → “Network access (Windows Firewall)”.",
+    )
     fun moreWaiting(n: Int) = t("Ещё ждут: $n.", "Yana kutmoqda: $n.", "Also waiting: $n.")
 }

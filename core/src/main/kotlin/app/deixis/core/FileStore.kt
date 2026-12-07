@@ -70,6 +70,30 @@ class FileStore(private val dir: File, @Volatile var limitBytes: Long = DEFAULT_
     }
 
     /**
+     * Принимает уже собранный файл [source] (хэш известен и проверен вызывающим, он считал его при записи):
+     * переносит в кэш без копирования. Такой же файл уже есть — [source] просто удаляется.
+     */
+    fun adopt(sha256: String, source: File): FileStatus {
+        requireSha(sha256)
+        val done = complete(sha256)
+        if (done.isFile) { source.delete(); return status(sha256) }
+        if (!writing.add(sha256)) throw StoreException("busy", "Файл уже передаётся")
+        try {
+            ensureSpace(source.length())
+            try {
+                java.nio.file.Files.move(source.toPath(), done.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+            } catch (_: Exception) {
+                // Другая файловая система: копия, но только в этом редком случае.
+                source.copyTo(done, overwrite = true)
+                source.delete()
+            }
+            return status(sha256)
+        } finally {
+            writing.remove(sha256)
+        }
+    }
+
+    /**
      * Удаляет файлы, которые не показывались дольше [maxAgeMs], и брошенные недокачки.
      * [keep] — то, что сейчас на экране: его не трогаем, даже если показ идёт очень долго.
      * Возвращает число удалённых файлов.

@@ -218,6 +218,27 @@ class AndroidPlatform(private val app: Application) : Platform {
 
     override val appLabel: String get() = "Deixis ${ApkUpdates.currentVersion(app)} · Android ${Build.VERSION.RELEASE}"
 
+    private var awakeCpu: android.os.PowerManager.WakeLock? = null
+    private var awakeWifi: android.net.wifi.WifiManager.WifiLock? = null
+
+    /** Раздача установщика: без этого Doze усыпляет Wi-Fi и раздача умирает посреди чужой загрузки. Предел — 2 часа на случай забытого окна. */
+    @Synchronized
+    @Suppress("DEPRECATION")
+    override fun keepAwake(on: Boolean) {
+        runCatching {
+            if (on) {
+                if (awakeCpu == null) awakeCpu = app.getSystemService(android.os.PowerManager::class.java).newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "deixis:share").apply { setReferenceCounted(false) }
+                if (awakeWifi == null) awakeWifi = (app.applicationContext.getSystemService(Context.WIFI_SERVICE) as android.net.wifi.WifiManager)
+                    .createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF, "deixis:share").apply { setReferenceCounted(false) }
+                awakeCpu?.acquire(KEEP_AWAKE_MS)
+                awakeWifi?.let { if (!it.isHeld) it.acquire() }
+            } else {
+                awakeCpu?.takeIf { it.isHeld }?.release()
+                awakeWifi?.takeIf { it.isHeld }?.release()
+            }
+        }
+    }
+
     override fun copyText(text: String) {
         val cm = app.getSystemService(android.content.ClipboardManager::class.java)
         cm?.setPrimaryClip(android.content.ClipData.newPlainText("Deixis", text.take(CLIP_LIMIT)))
@@ -289,6 +310,7 @@ class AndroidPlatform(private val app: Application) : Platform {
         const val JPEG_QUALITY = 92
         /** Буфер обмена Android не принимает очень большой текст: журнал — в файле, здесь — его конец. */
         const val CLIP_LIMIT = 200_000
+        const val KEEP_AWAKE_MS = 2L * 60 * 60 * 1000
     }
 }
 

@@ -38,8 +38,12 @@ import java.io.InputStream
  * Приём файла из браузера. На странице HTTP браузер не умеет считать SHA-256 (WebCrypto только на HTTPS),
  * поэтому файл принимается по номеру загрузки, а хэш считает приёмник. Докачка — с того же места.
  */
-/** Потолок недокачанных загрузок из браузера по умолчанию: 2 ГБ. */
-const val UPLOADS_LIMIT_BYTES = 2L * 1024 * 1024 * 1024
+/** Один файл из браузера: до 4 ГБ (прежний потолок 1 ГБ был ниже, чем у телефона и компьютера; хэш считается на лету, второй копии нет). */
+const val WEB_FILE_LIMIT_BYTES = 4L * 1024 * 1024 * 1024
+/** Потолок недокачанных загрузок из браузера по умолчанию: 6 ГБ — один файл до 4 ГБ и ещё запас. */
+const val UPLOADS_LIMIT_BYTES = 6L * 1024 * 1024 * 1024
+/** Свободное место, которое загрузка не занимает до конца: диску компьютера или телефона нужен запас. */
+private const val DISK_RESERVE_BYTES = 256L * 1024 * 1024
 
 class UploadArea(private val files: FileStore, private val dir: File, private val limitBytes: Long = UPLOADS_LIMIT_BYTES) {
     init { dir.mkdirs() }
@@ -58,6 +62,27 @@ class UploadArea(private val files: FileStore, private val dir: File, private va
 
     private val writing = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
+    /** SHA-256 принятой части загрузки: считается на лету, пока файл пишется (второго чтения файла нет). */
+    private class Running(val md: java.security.MessageDigest, var bytes: Long)
+    private val running = java.util.concurrent.ConcurrentHashMap<String, Running>()
+
+    /** Состояние хэша на [have] байтах; потерялось (перезапуск, обрыв посреди куска) — один раз перечитывается готовая часть. */
+    private fun runningFor(id: String, p: File, have: Long): Running {
+        running[id]?.takeIf { it.bytes == have }?.let { return it }
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        if (have > 0) p.inputStream().use { inp ->
+            val buf = ByteArray(64 * 1024)
+            var left = have
+            while (left > 0) {
+                val n = inp.read(buf, 0, minOf(buf.size.toLong(), left).toInt())
+                if (n < 0) break
+                md.update(buf, 0, n)
+                left -= n
+            }
+        }
+        return Running(md, have).also { running[id] = it }
+    }
+
     /**
      * Дописывает часть; когда собран весь файл, кладёт его в хранилище и возвращает ссылку.
      * Замок — на одну загрузку: медленный телефон не задерживает загрузки с других.
@@ -75,27 +100,40 @@ class UploadArea(private val files: FileStore, private val dir: File, private va
     private fun appendLocked(id: String, p: File, name: String, size: Long, offset: Long, input: InputStream): FileRef? {
         val have = received(id)
         if (offset != have) throw StoreException("offset", "Ожидалось смещение $have, получено $offset")
-        if (size > FILE_LIMIT_BYTES) throw StoreException("size", "Файл больше 1 ГБ: покажите его с компьютера")
+        if (size > WEB_FILE_LIMIT_BYTES) throw StoreException("size", "Файл больше 4 ГБ: покажите его с компьютера")
         // Общий потолок недокачанного: пульт не забьёт диск приёмника параллельными загрузками.
         val partial = dir.listFiles()?.sumOf { if (it.isFile) it.length() else 0L } ?: 0L
         if (partial + (size - have).coerceAtLeast(0) > limitBytes) {
             throw StoreException("limit", "Место для загрузок из браузера занято: дождитесь окончания других")
         }
-        FileOutputStream(p, true).use { out ->
-            val buf = ByteArray(64 * 1024)
-            var total = have
-            while (true) {
-                val n = input.read(buf)
-                if (n < 0) break
-                total += n
-                if (total > size) { p.delete(); throw StoreException("size", "Получено больше заявленного размера") }
-                out.write(buf, 0, n)
+        val free = dir.usableSpace
+        if (free > 0 && (size - have).coerceAtLeast(0) + DISK_RESERVE_BYTES > free) {
+            throw StoreException("limit", "На экране не хватает свободного места для такого файла")
+        }
+        val run = runningFor(id, p, have)
+        try {
+            FileOutputStream(p, true).use { out ->
+                val buf = ByteArray(64 * 1024)
+                var total = have
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    total += n
+                    if (total > size) { p.delete(); throw StoreException("size", "Получено больше заявленного размера") }
+                    out.write(buf, 0, n)
+                    run.md.update(buf, 0, n)
+                    run.bytes = total
+                }
             }
+        } catch (e: Throwable) {
+            running.remove(id)
+            throw e
         }
         if (p.length() < size) return null
-        val sha = sha256Of(p)
-        if (!files.status(sha).complete) p.inputStream().use { files.append(sha, size, 0, it) }
-        p.delete()
+        running.remove(id)
+        val sha = run.md.digest().joinToString("") { "%02x".format(it) }
+        // Файл уже лежит в нашей папке: он переносится в хранилище как есть, без второй копии и без второго чтения.
+        files.adopt(sha, p)
         val safe = name.substringAfterLast('/').substringAfterLast('\\').ifBlank { "file" }
         return FileRef(sha, safe, size, mimeOf(safe))
     }
@@ -105,6 +143,11 @@ class UploadArea(private val files: FileStore, private val dir: File, private va
         const val MAX_UPLOADS = 4
     }
 }
+
+private val MACRO_OFFICE = setOf("pptm", "ppsm", "potm", "docm", "dotm", "xlsm")
+
+/** Файл Office с макросами (по расширению). */
+fun isMacroOffice(name: String): Boolean = name.substringAfterLast('.', "").lowercase() in MACRO_OFFICE
 
 /** Модуль Библии на приёмнике, как его видит пульт. */
 @Serializable
@@ -378,6 +421,8 @@ internal fun Route.remoteRoutes(core: ReceiverCore, authorized: ApplicationCall.
         val conv = core.conversions ?: return@post call.respondText("На этом экране нет LibreOffice: сохраните презентацию как PDF", status = HttpStatusCode.NotImplemented)
         try {
             val ref = DeixisJson.decodeFromString(FileRef.serializer(), call.receiveText())
+            // Файлы с макросами гость из браузера не присылает: открывать их на компьютере зала незачем.
+            if (isMacroOffice(ref.name)) throw StoreException("macro", "Файлы с макросами не принимаются: сохраните без макросов или как PDF")
             val result = withContext(Dispatchers.IO) { conv.convert(ref) }
             call.respondText(DeixisJson.encodeToString(Converted.serializer(), result), ContentType.Application.Json)
         } catch (e: StoreException) {

@@ -195,6 +195,7 @@ private const val WIFI_POLL_MS = 5_000L
 
 @Composable
 fun DevicesScreen(c: Controller, h: HolyricsSource, ui: Ui) {
+    androidx.compose.runtime.DisposableEffect(Unit) { c.searching(true); onDispose { c.searching(false) } }
     val outputs by c.outputs.collectAsState()
     val targets by c.targets.collectAsState()
     val st by c.settings.collectAsState()
@@ -252,8 +253,11 @@ fun DevicesScreen(c: Controller, h: HolyricsSource, ui: Ui) {
                 Group {
                     free.forEachIndexed { i, t ->
                         if (i > 0) Sep()
-                        Cell(c.nameOf(t), t.via + if (t.kind == Target.Kind.NETWORK) " · ${t.host}" else "", c.iconOf(t), chevron = null) {
-                            Pill(L.connect, tint = true) { c.connect(t) }
+                        Cell(c.nameOf(t), t.via + if (t.kind == Target.Kind.NETWORK || t.kind == Target.Kind.MANUAL) " · ${t.host}" else "", c.iconOf(t), chevron = null) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(T.gapXs), verticalAlignment = Alignment.CenterVertically) {
+                                if (t.kind == Target.Kind.MANUAL) Pill(L.forgetAddress, label = L.forgetAddressLabel(c.nameOf(t))) { c.forgetManual(t) }
+                                Pill(L.connect, tint = true) { c.connect(t) }
+                            }
                         }
                     }
                 }

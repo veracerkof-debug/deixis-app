@@ -69,6 +69,7 @@ val LocalActs = staticCompositionLocalOf<Acts> { error("Acts") }
 
 @Composable
 fun ConnectSheet(c: Controller, ui: Ui) {
+    androidx.compose.runtime.DisposableEffect(Unit) { c.searching(true); onDispose { c.searching(false) } }
     val targets by c.targets.collectAsState()
     val outputs by c.outputs.collectAsState()
     val host = LocalHost.current
@@ -86,8 +87,11 @@ fun ConnectSheet(c: Controller, ui: Ui) {
         if (free.isEmpty()) Cell(L.searchingScreens, L.sameWifi, chevron = null)
         free.forEachIndexed { i, t ->
             if (i > 0) Sep()
-            Cell(c.nameOf(t), t.via + if (t.host.isNotEmpty() && t.kind == Target.Kind.NETWORK) " · ${t.host}" else "", c.iconOf(t), chevron = null) {
-                Pill(L.connect, tint = true) { c.connect(t) }
+            Cell(c.nameOf(t), t.via + if (t.host.isNotEmpty() && (t.kind == Target.Kind.NETWORK || t.kind == Target.Kind.MANUAL)) " · ${t.host}" else "", c.iconOf(t), chevron = null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(T.gapXs), verticalAlignment = Alignment.CenterVertically) {
+                    if (t.kind == Target.Kind.MANUAL) Pill(L.forgetAddress, label = L.forgetAddressLabel(c.nameOf(t))) { c.forgetManual(t) }
+                    Pill(L.connect, tint = true) { c.connect(t) }
+                }
             }
         }
         Sep()

@@ -61,6 +61,17 @@ class QuizSessionTest {
     }
 
     @Test
+    fun currentIsTheLastSlideForAReturningScreen() {
+        assertNull(session.current(), "игры нет — догонять нечем")
+        session.start(file(single, tf))
+        assertEquals(shown.last(), session.current())
+        session.toggle("a"); session.answer()
+        assertEquals(QuizPhase.REVEAL, (session.current() as QuizContent).phase, "вернувшийся экран получает то, что в зале сейчас")
+        session.close()
+        assertNull(session.current())
+    }
+
+    @Test
     fun multipleToggleAddsAndRemovesSingleReplaces() {
         session.start(file(multi, single))
         session.toggle("a"); session.toggle("c")

@@ -159,6 +159,7 @@ fun LicenseIssueSheet(c: Controller, t: Target?) {
     val prefs = remember { c.platform.prefs("license-dev") }
     val scope = rememberCoroutineScope()
     var key by remember { mutableStateOf(prefs.getString("priv", "") ?: "") }
+    var keyMsg by remember { mutableStateOf<String?>(null) }
     var org by remember { mutableStateOf("") }
     var ed by remember { mutableStateOf(0) }
     var days by remember { mutableStateOf(1) }
@@ -168,8 +169,17 @@ fun LicenseIssueSheet(c: Controller, t: Target?) {
     val dayOpts = listOf(30, 90, 180, 365)
     GHead("Ключ автора")
     if (key.isBlank()) {
-        Field("", "Закрытый ключ (вставить один раз)", single = false, minHeight = T.btn * 2) { key = it.filter { ch -> !ch.isWhitespace() }.take(400) }
-        Btn("Сохранить ключ", modifier = Modifier.padding(top = T.gapS)) { prefs.edit { putString("priv", key) }; ui.toast("Ключ сохранён"); scope.launch { TextbookSync(c, ui, scope).installBundled() } }
+        // Вставка целиком (в том числе с «-----BEGIN PRIVATE KEY-----» и переводами строк): строки-рамки и пробелы убираются при проверке.
+        Field(key, "Закрытый ключ (вставить один раз)", single = false, minHeight = T.btn * 2) { key = it.take(2000) }
+        keyMsg?.let { Note(it) }
+        Btn("Сохранить ключ", modifier = Modifier.padding(top = T.gapS), enabled = key.isNotBlank()) {
+            val clean = app.deixis.core.DevAuth.normalizeKey(key)
+            val err = app.deixis.core.DevAuth.keyError(clean)
+            if (err != null) { keyMsg = err; return@Btn }
+            keyMsg = null
+            key = clean
+            prefs.edit { putString("priv", clean) }; ui.toast("Ключ сохранён"); scope.launch { TextbookSync(c, ui, scope).installBundled() }
+        }
     } else {
         Note("Ключ сохранён на этом устройстве.")
         Btn("Стереть ключ") { prefs.edit { remove("priv") }; key = "" }

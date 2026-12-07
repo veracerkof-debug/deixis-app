@@ -185,6 +185,36 @@ class ViewerTest {
     }
 
     @Test
+    fun bookPageIsRenderedOnceForViewersAndOnlyForTheCurrentPage() = runBlocking {
+        val book = BookContent(listOf(app.deixis.core.book.OpRect(0f, 0f, 1f, 1f, "panel", 0f)), 1.5f, title = "Урок")
+        core.apply(Show(book))
+        val rev = bookRev(book)
+        val url = "${base()}/view/book/$rev?k=${core.viewKey}&w=800"
+        try {
+            BookImages.renderer = null
+            assertEquals(HttpStatusCode.NotImplemented, http.get(url).status)
+            var calls = 0
+            BookImages.renderer = BookRenderer { b, w -> calls++; assertEquals(book, b); assertEquals(960, w); byteArrayOf(1, 2, 3) }
+            assertTrue(http.get(url).bodyAsBytes().contentEquals(byteArrayOf(1, 2, 3)))
+            http.get(url)
+            assertEquals(1, calls, "страница рисуется один раз, дальше — из кэша")
+            assertEquals(HttpStatusCode.Forbidden, http.get(url.replace(core.viewKey, "wrong-key-xx")).status)
+            assertEquals(HttpStatusCode.NotFound, http.get("${base()}/view/book/0000?k=${core.viewKey}").status, "чужой отпечаток")
+            // Состояние для зрителя несёт отпечаток.
+            var got: ViewerState? = null
+            http.webSocket(method = HttpMethod.Get, host = "127.0.0.1", port = port, path = "/view/ws?k=${core.viewKey}") {
+                while (got == null) {
+                    val text = withTimeout(5_000) { (incoming.receive() as Frame.Text).readText() }
+                    if (text != VIEW_TICK) got = DeixisJson.decodeFromString(ViewerState.serializer(), text)
+                }
+            }
+            assertEquals(rev, got!!.bookRev)
+        } finally {
+            BookImages.renderer = null
+        }
+    }
+
+    @Test
     fun viewerGetsBookWithoutDrawingCommands() = runBlocking {
         core.apply(Show(BookContent(listOf(app.deixis.core.book.OpRect(0f, 0f, 1f, 1f, "panel", 0f)), 1.5f, title = "Урок")))
         var got: ViewerState? = null

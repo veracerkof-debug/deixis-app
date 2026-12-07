@@ -142,7 +142,7 @@ class DesktopUpdates(
             if (app != null) append("start \"\" \"${bat(app)}\"\r\n")
         }
 
-        /** Ждёт выхода программы, заменяет Deixis.app из образа (при сбое возвращает старую) и запускает. */
+        /** Ждёт выхода программы, заменяет установленное .app приложением из образа (любое имя) (при сбое возвращает старую) и запускает. */
         internal fun macScript(dmg: File, app: File, relaunch: Boolean): String {
             fun q(f: File) = "'" + f.absolutePath.replace("'", "'\\''") + "'"
             val old = File(app.path + ".old")
@@ -151,7 +151,13 @@ class DesktopUpdates(
                 MNT=${'$'}(mktemp -d)
                 hdiutil attach -nobrowse -quiet -mountpoint "${'$'}MNT" ${q(dmg)} || exit 1
                 rm -rf ${q(old)}
-                if mv ${q(app)} ${q(old)} && cp -R "${'$'}MNT/Deixis.app" ${q(app)}; then rm -rf ${q(old)}; else rm -rf ${q(app)}; mv ${q(old)} ${q(app)}; fi
+                # Имя .app берётся из образа: у Dev, Education, Teacher и Student оно своё («Deixis Dev.app»), а не «Deixis.app».
+                set -- "${'$'}MNT"/*.app
+                NEW="${'$'}1"
+                # Старая программа трогается, только если в образе есть что ставить; не скопировалось — возвращается на место.
+                if [ -d "${'$'}NEW" ] && mv ${q(app)} ${q(old)}; then
+                    if cp -R "${'$'}NEW" ${q(app)}; then rm -rf ${q(old)}; else rm -rf ${q(app)}; mv ${q(old)} ${q(app)}; fi
+                fi
                 hdiutil detach -quiet "${'$'}MNT"
                 ${if (relaunch) "open ${q(app)}" else ""}
             """.trimIndent() + "\n"

@@ -14,6 +14,9 @@ import app.deixis.core.DevInfo
 import app.deixis.core.GitHubReleases
 import app.deixis.core.UpdateChannel
 import app.deixis.core.UpdateTarget
+import app.deixis.core.checkUpdatePackage
+import app.deixis.core.fetchVerified
+import app.deixis.core.watchInstall
 import app.deixis.core.editionOfTag
 import app.deixis.core.editionSuffix
 import app.deixis.core.latestFor
@@ -24,13 +27,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Какой пакет нужен устройству по его платформе из [DevInfo]. */
-private fun targetOf(platform: String): UpdateTarget? = when {
-    platform.contains("tv", ignoreCase = true) && platform.startsWith("android") -> UpdateTarget.TV
-    platform.startsWith("android") -> UpdateTarget.PHONE
-    platform.contains("win", ignoreCase = true) -> UpdateTarget.WINDOWS
-    platform.contains("mac", ignoreCase = true) || platform.contains("darwin", ignoreCase = true) -> UpdateTarget.MAC
-    platform.contains("linux", ignoreCase = true) -> UpdateTarget.LINUX
+/** Какой пакет нужен устройству по его платформе и версии программы из [DevInfo]. */
+private fun targetOf(info: DevInfo): UpdateTarget? = when {
+    info.platform.startsWith("android") && info.edition == "tv" -> UpdateTarget.TV
+    // Экран сообщил версию программы и она не Deixis TV: на телевизоре может стоять и обычный Deixis — ему нужен его APK.
+    info.platform.startsWith("android") && info.edition.isNotEmpty() -> UpdateTarget.PHONE
+    info.platform.contains("tv", ignoreCase = true) && info.platform.startsWith("android") -> UpdateTarget.TV
+    info.platform.startsWith("android") -> UpdateTarget.PHONE
+    info.platform.contains("win", ignoreCase = true) -> UpdateTarget.WINDOWS
+    info.platform.contains("mac", ignoreCase = true) || info.platform.contains("darwin", ignoreCase = true) -> UpdateTarget.MAC
+    info.platform.contains("linux", ignoreCase = true) -> UpdateTarget.LINUX
     else -> null
 }
 
@@ -64,15 +70,25 @@ fun UpdatePushSheet(c: Controller, t: Target, info: DevInfo) {
             if (i > 0) Sep()
             Cell("${f.name}", "версия $version · ${f.length() / 1_048_576} МБ — нажать, чтобы поставить на ${info.device}", kind = "info", chevron = null, onClick = {
                 if (!busy) {
+                    // Сверка до передачи: не та версия программы или версия старее установленной — отказ сразу, а не после 100 МБ.
+                    val refusal = checkUpdatePackage(f.name, version, info.platform, info.edition, info.appVersion)
+                    if (refusal != null) { status = refusal; ui.toast(refusal) } else {
                     busy = true
                     scope.launch {
                         val client = c.clientOf(t)
                         val err = if (client == null) "Нет связи с устройством" else withContext(Dispatchers.IO) {
                             client.pushUpdate(f, version) { sent, total -> status = "Передача: ${sent / 1_048_576} из ${total / 1_048_576} МБ" }
                         }
-                        status = err ?: "Отправлено: устройство ставит обновление"
+                        if (err != null || client == null) status = err ?: "Нет связи с устройством"
+                        else {
+                            // «Принято» (202) ещё не «поставлено»: опрашиваем экран, пока не станет известен итог.
+                            status = "Передано. Экран ставит обновление…"
+                            val r = withContext(Dispatchers.IO) { watchInstall(version, { client.update() }, onStage = { o -> status = o.text }) }
+                            status = r.text
+                        }
                         busy = false
                         ui.toast(status)
+                    }
                     }
                 }
             })
@@ -84,14 +100,16 @@ fun UpdatePushSheet(c: Controller, t: Target, info: DevInfo) {
         scope.launch {
             status = runCatching {
                 withContext(Dispatchers.IO) {
-                    val target = targetOf(info.platform) ?: error("Платформа не определена")
+                    val target = targetOf(info) ?: error("Платформа не определена")
                     val ed = editionSuffix(info.edition)
-                    val all = GitHubReleases().releases().filter { editionOfTag(it.tag) == ed }
+                    val source = GitHubReleases()
+                    val all = source.releases(ed).filter { editionOfTag(it.tag) == ed }
                     val release = latestFor(all, if (ed.isEmpty()) UpdateChannel.STABLE else UpdateChannel.TEST) ?: error("Выпусков нет")
                     val asset = pickAsset(release, target, emptyList(), ed) ?: error("В выпуске ${release.version} нет файла для этого устройства")
                     val dest = File(File(dir, release.version).also { it.mkdirs() }, asset.name)
-                    GitHubReleases().download(asset.url, dest) { n -> status = "Скачано ${n / 1_048_576} МБ" }
-                    "Скачано: ${asset.name}"
+                    // В «.part», с проверкой размера и SHA-256, и только потом под настоящим именем: оборванный файл на склад не попадает.
+                    val fresh = fetchVerified(source, release, asset, dest) { n -> status = "Скачано ${n / 1_048_576} МБ" }
+                    if (fresh) "Скачано и проверено: ${asset.name}" else "Уже есть и цел: ${asset.name}"
                 }
             }.getOrElse { "Не вышло: ${it.message ?: "нет связи"}" }
             tick++

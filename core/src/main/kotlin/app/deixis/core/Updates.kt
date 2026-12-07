@@ -174,7 +174,7 @@ fun bundledChangelog(): String =
 data class UpdateState(
     val current: String,
     val settings: UpdateSettings = UpdateSettings(),
-    /** idle, checking, uptodate, available, downloading, ready, installing, error. */
+    /** idle, checking, uptodate, available, downloading, ready, installing, confirm (ждёт подтверждения оператора на самом экране), error. */
     val phase: String = "idle",
     val available: String? = null,
     val notes: List<String> = emptyList(),
@@ -230,6 +230,86 @@ fun packageExtension(platform: String): String? = when {
     else -> null
 }
 
+/** Вид APK по имени файла выпуска: "" — Deixis, "edu", "teacher", "student", "dev", "tv"; null — имя не APK Deixis. Вторым — версия из имени. */
+fun apkKindOfName(name: String): Pair<String, String>? {
+    val m = Regex("^Deixis(?:-(Education|Teacher|Student|Dev|TV))?-(\\d+(?:\\.\\d+)*)(?:-.+)?\\.apk$", RegexOption.IGNORE_CASE).find(name) ?: return null
+    val kind = when (m.groupValues[1].lowercase()) { "education" -> "edu"; "teacher" -> "teacher"; "student" -> "student"; "dev" -> "dev"; "tv" -> "tv"; else -> "" }
+    return kind to m.groupValues[2]
+}
+
+/** Вид APK, который нужен экрану Android по сведениям [DevInfo]; null — экран не сообщил версию программы (старый), по ней не судим. */
+fun screenApkKind(edition: String): String? = when (edition) {
+    "" -> null
+    "tv" -> "tv"
+    else -> editionSuffix(edition)
+}
+
+/**
+ * Можно ли ставить файл [fileName] версии [version] на экран ([platform], [edition] по `DevInfo`, [installedVersion] — установленная).
+ * null — можно; иначе причина для оператора. Работает до передачи файла: 100 МБ не уходят зря. Для не-APK проверяется только версия.
+ * «Откат» не делается понижением: нужна версия с НОВЫМ номером (Android не ставит APK с меньшим versionCode).
+ */
+fun checkUpdatePackage(fileName: String, version: String, platform: String, edition: String, installedVersion: String): String? {
+    if (parseVersion(version) == null) return "Версия «$version» не распознана"
+    if (installedVersion != DEV_BUILD_VERSION && parseVersion(installedVersion) != null && compareVersions(version, installedVersion) < 0)
+        return "Версия $version старее установленной на экране ($installedVersion): Android не ставит старее. Для отката выпускается новая версия с новым номером"
+    if (!platform.startsWith("android")) return null
+    val (kind, fileVersion) = apkKindOfName(fileName) ?: return "Файл «$fileName» не похож на APK Deixis"
+    if (compareVersions(fileVersion, version) != 0) return "Версия в имени файла ($fileVersion) не совпадает с заявленной ($version)"
+    val want = screenApkKind(edition)
+    if (want != null && want != kind) return "Файл для другой версии программы: на экране «${kindTitle(want)}», в файле «${kindTitle(kind)}»"
+    if (kind == "tv" && !platform.contains("tv", ignoreCase = true)) return "Файл Deixis TV не подходит устройству, которое не телевизор"
+    return null
+}
+
+private fun kindTitle(kind: String) = when (kind) { "" -> "Deixis"; "edu" -> "Deixis Education"; "teacher" -> "Deixis Teacher"; "student" -> "Deixis Student"; "dev" -> "Deixis Dev"; "tv" -> "Deixis TV"; else -> kind }
+
+/** Что видит оператор после «Отправлено»: этап установки на экране. */
+enum class InstallStage { INSTALLING, CONFIRM, DONE, ERROR, RESTARTING, UNKNOWN }
+
+/** Итог опроса установки: этап и человеческий текст ([text] — причина при ERROR). */
+data class InstallOutcome(val stage: InstallStage, val text: String)
+
+/** Разбор одного ответа `/api/update` (null — экран не ответил) после того, как он принял файл версии [version]. [lost] — связь уже пропадала. */
+fun installOutcomeOf(state: UpdateState?, version: String, lost: Boolean): InstallOutcome = when {
+    state == null -> if (lost) InstallOutcome(InstallStage.RESTARTING, "Экран не отвечает: перезапускается после установки") else InstallOutcome(InstallStage.RESTARTING, "Экран не отвечает")
+    parseVersion(state.current) != null && compareVersions(state.current, version) >= 0 && state.current != DEV_BUILD_VERSION -> InstallOutcome(InstallStage.DONE, "Установлено: на экране ${state.current}")
+    state.phase == "confirm" -> InstallOutcome(InstallStage.CONFIRM, "Установщик ждёт подтверждения на самом экране: нажмите «Установить» там")
+    state.error != null -> InstallOutcome(InstallStage.ERROR, state.error)
+    state.phase == "error" -> InstallOutcome(InstallStage.ERROR, "Обновление не установилось")
+    state.phase == "installing" -> InstallOutcome(InstallStage.INSTALLING, "Экран ставит обновление…")
+    else -> InstallOutcome(InstallStage.UNKNOWN, "Экран не сообщил о ходе установки")
+}
+
+/**
+ * После «202 Accepted» опрашивает экран, пока установка не закончится ([InstallStage.DONE], [InstallStage.ERROR]) или не выйдет время.
+ * Экран закрывается при установке — пропажа связи после этапа «ставится» считается перезапуском, возврат с новой версией — успехом.
+ * [onStage] вызывается при каждом опросе: оператор видит, ждёт ли экран подтверждения.
+ */
+suspend fun watchInstall(
+    version: String,
+    fetch: suspend () -> UpdateState?,
+    onStage: (InstallOutcome) -> Unit = {},
+    timeoutMs: Long = 180_000,
+    intervalMs: Long = 2_000,
+): InstallOutcome {
+    val end = System.currentTimeMillis() + timeoutMs
+    var lost = false
+    var last = InstallOutcome(InstallStage.INSTALLING, "Экран ставит обновление…")
+    while (System.currentTimeMillis() < end) {
+        val s = runCatching { fetch() }.getOrNull()
+        if (s == null) lost = true
+        val o = installOutcomeOf(s, version, lost)
+        if (o.stage == InstallStage.UNKNOWN) { onStage(last); delay(intervalMs); continue }
+        last = o
+        onStage(o)
+        if (o.stage == InstallStage.DONE || o.stage == InstallStage.ERROR) return o
+        delay(intervalMs)
+    }
+    return if (lost) InstallOutcome(InstallStage.RESTARTING, "Экран перезапускается; версию проверьте через минуту (кнопка «Устройство»)")
+    else InstallOutcome(InstallStage.UNKNOWN, if (last.stage == InstallStage.CONFIRM) last.text else "Экран не подтвердил установку за ${timeoutMs / 1000} с: проверьте экран")
+}
+
 /**
  * Обновление без интернета (только Deixis Dev, ключ экосистемы): файл установщика сначала уходит на экран обычной передачей
  * (`PUT /files/<sha>`, с докачкой и проверкой SHA-256), затем `POST /api/update/package?sha=&name=&version=` просит его поставить.
@@ -244,6 +324,8 @@ internal fun Route.updatePackageRoutes(core: ReceiverCore, dev: ApplicationCall.
         val version = q["version"].orEmpty().takeIf { parseVersion(it) != null } ?: return@post call.respondText("version", status = HttpStatusCode.BadRequest)
         val ext = packageExtension(core.info.platform)
         if (ext == null || !name.endsWith(ext, ignoreCase = true)) return@post call.respondText("platform", status = HttpStatusCode.BadRequest)
+        // Сверка на самом экране: редакция APK и версия не старее установленной (отказ до установки, не после неё).
+        checkUpdatePackage(name, version, core.info.platform, core.edition, core.info.appVersion)?.let { return@post call.respondText(it, status = HttpStatusCode.BadRequest) }
         val file = core.files.file(q["sha"].orEmpty()) ?: return@post call.respondText("file", status = HttpStatusCode.NotFound)
         if (!host.installPackage(file, version)) return@post call.respondText("busy", status = HttpStatusCode.Conflict)
         call.respondText("", status = HttpStatusCode.Accepted)
@@ -379,6 +461,42 @@ fun sha256File(f: File): String {
     return md.digest().joinToString("") { "%02x".format(it) }
 }
 
+/** Файл [f] целый: размер и (если известна) контрольная сумма совпадают с файлом выпуска [asset]. [sums] — разобранный `SHA256SUMS.txt`. */
+fun isIntact(f: File, asset: ReleaseAsset, sums: Map<String, String> = emptyMap()): Boolean {
+    if (!f.isFile) return false
+    if (asset.size > 0 && f.length() != asset.size) return false
+    val expected = asset.sha256 ?: sums[asset.name]
+    if (expected != null) return sha256File(f) == expected
+    return asset.size > 0
+}
+
+/**
+ * Скачивает файл выпуска в `<dest>.part`, проверяет размер и SHA-256 (из выпуска или из `SHA256SUMS.txt`) и только потом
+ * переименовывает: на складе не бывает оборванных или повреждённых установщиков под настоящим именем. Нет ни суммы, ни размера — отказ.
+ * Возвращает true, если файл скачан, false — уже лежал целый.
+ */
+suspend fun fetchVerified(source: ReleaseSource, release: Release, asset: ReleaseAsset, dest: File, onProgress: (Long) -> Unit = {}): Boolean {
+    val sums = if (asset.sha256 != null) emptyMap() else release.assets.firstOrNull { it.name == Updater.SUMS }
+        ?.let { runCatching { parseSha256Sums(source.text(it.url)) }.getOrNull() }.orEmpty()
+    val expected = asset.sha256 ?: sums[asset.name]
+    if (expected == null && asset.size <= 0) throw java.io.IOException("У файла ${asset.name} нет ни контрольной суммы, ни размера: проверить нечем")
+    if (dest.isFile && isIntact(dest, asset, sums)) return false
+    dest.parentFile?.mkdirs()
+    val part = File(dest.path + ".part")
+    part.delete()
+    try {
+        source.download(asset.url, part, onProgress)
+        if (asset.size > 0 && part.length() != asset.size) throw java.io.IOException("${asset.name}: скачался не полностью (${part.length()} из ${asset.size} байт)")
+        if (expected != null && sha256File(part) != expected) throw java.io.IOException("${asset.name}: контрольная сумма не совпала, файл повреждён")
+        dest.delete()
+        if (!part.renameTo(dest)) throw java.io.IOException("${asset.name}: не удалось сохранить файл")
+    } catch (e: Throwable) {
+        part.delete()
+        throw e
+    }
+    return true
+}
+
 /**
  * Обновление одного приложения: проверка, загрузка с проверкой SHA-256, передача файла установщику
  * платформы. Когда ставить — решает платформа ([install] вызывает она или оператор), чтобы обновление
@@ -459,6 +577,8 @@ class Updater(
     /** Файл, присланный Deixis Dev: копируется в папку обновлений (там его видит установщик системы) и ставится. */
     override fun installPackage(file: File, version: String): Boolean {
         val copy = File(dir, "update-push." + file.name.substringAfterLast('.', "bin"))
+        // Фаза выставляется сразу: пульт, опрашивающий экран после «принято», не увидит «ничего не происходит».
+        _state.value = _state.value.copy(phase = "installing", available = version, error = null)
         scope.launch {
             lock.withLock {
                 _state.value = _state.value.copy(phase = "installing", available = version, error = null)
@@ -471,6 +591,11 @@ class Updater(
             }
         }
         return true
+    }
+
+    /** Системный установщик ждёт подтверждения оператора на самом экране (первое обновление ТВ, Android до 12): пульт видит это в `/api/update`. */
+    fun installAwaitingConfirm() {
+        if (_state.value.phase == "installing") _state.value = _state.value.copy(phase = "confirm", error = null)
     }
 
     /** Установщик вернул управление, а приложение продолжает работать (оператор отменил установку). */

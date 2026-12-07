@@ -22,6 +22,8 @@ import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
@@ -201,18 +203,45 @@ class DlnaFileServer(private val bindHost: String = "0.0.0.0") {
     var port = 0
         private set
 
-    suspend fun start(): Int {
-        val s = embeddedServer(io.ktor.server.cio.CIO, port = 0, host = bindHost) {
+    /** Установщик для скачивания на другом устройстве: настоящее имя (с версией), контрольная сумма, версия. */
+    class Download(val src: UploadSource, val fileName: String, val sha256: String?, val version: String)
+
+    private val downloads: MutableList<Download> = java.util.Collections.synchronizedList(ArrayList())
+    private val active = java.util.concurrent.atomic.AtomicInteger()
+
+    /** Сколько скачиваний идёт прямо сейчас (потоков, которые открыты и ещё не дочитаны). */
+    val activeTransfers: Int get() = active.get()
+
+    /**
+     * [preferredPort] — постоянный порт для ручного ввода адреса (на ТВ без камеры): занят — берётся любой свободный.
+     * 0 — случайный, как раньше.
+     */
+    suspend fun start(preferredPort: Int = 0): Int {
+        if (preferredPort > 0) runCatching { return startOn(preferredPort) }
+        return startOn(0)
+    }
+
+    private suspend fun startOn(wanted: Int): Int {
+        val s = embeddedServer(io.ktor.server.cio.CIO, port = wanted, host = bindHost) {
             install(io.ktor.server.plugins.partialcontent.PartialContent)
             install(io.ktor.server.plugins.autohead.AutoHeadResponse)
             routing {
+                // Короткий путь для ручного набора: «адрес:порт/d» — страница со списком, версией и SHA-256 каждого файла.
+                get("/d") { call.respondText(downloadPage(), ContentType.parse("text/html; charset=utf-8")) }
+                get("/d/{n}/{name}") {
+                    val d = downloads.getOrNull((call.parameters["n"]?.toIntOrNull() ?: 0) - 1) ?: return@get call.respondText("", status = HttpStatusCode.NotFound)
+                    call.response.header("Content-Disposition", contentDisposition(d.fileName))
+                    d.sha256?.let { call.response.header("X-Content-SHA256", it) }
+                    call.response.header("Cache-Control", "no-store")
+                    call.respond(SourceContent(d.src, active))
+                }
                 get("/dlna/{id}/{name}") {
                     val src = files[call.parameters["id"]] ?: return@get call.respondText("", status = HttpStatusCode.NotFound)
                     val mime = src.mime
                     // Заголовки DLNA: без них часть телевизоров не начинает воспроизведение.
                     call.response.header("transferMode.dlna.org", if (mime.startsWith("image/")) "Interactive" else "Streaming")
                     call.response.header("contentFeatures.dlna.org", "DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000")
-                    call.respond(SourceContent(src))
+                    call.respond(SourceContent(src, active))
                 }
             }
         }
@@ -220,6 +249,51 @@ class DlnaFileServer(private val bindHost: String = "0.0.0.0") {
         server = s
         port = s.engine.resolvedConnectors().first().port
         return port
+    }
+
+    /** Файл для скачивания (установщик): ссылка на сам файл; страница со всеми — [pageUrl]. */
+    fun shareDownload(file: File, address: String, sha256: String? = null, version: String = ""): String {
+        val src = object : UploadSource {
+            override val name = file.name
+            override val size = file.length()
+            override val mime = installerMime(file.name)
+            override fun open(): java.io.InputStream = file.inputStream()
+        }
+        downloads += Download(src, file.name, sha256?.lowercase(), version)
+        return "http://$address:$port/d/${downloads.size}/${java.net.URLEncoder.encode(file.name, "UTF-8").replace("+", "%20")}"
+    }
+
+    /** Короткий адрес страницы раздачи для ручного набора. */
+    fun pageUrl(address: String) = "http://$address:$port/d"
+
+    private fun downloadPage(): String = buildString {
+        append("<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Deixis</title>")
+        append("<style>body{font:18px sans-serif;margin:16px;max-width:42em}a.b{display:block;margin:8px 0;padding:14px;border:1px solid #888;border-radius:10px;text-decoration:none}code{word-break:break-all;font-size:13px}</style></head><body><h1>Deixis</h1>")
+        synchronized(downloads) {
+            downloads.forEachIndexed { i, d ->
+                val href = "/d/${i + 1}/" + java.net.URLEncoder.encode(d.fileName, "UTF-8").replace("+", "%20")
+                append("<p><a class=\"b\" href=\"${Dlna.escape(href)}\">${Dlna.escape(d.fileName)}</a>")
+                if (d.version.isNotBlank()) append("версия ${Dlna.escape(d.version)} · ")
+                append("${d.src.size / 1_048_576} МБ")
+                d.sha256?.let { append("<br>SHA-256: <code>$it</code>") }
+                append("</p>")
+            }
+            if (downloads.isEmpty()) append("<p>Раздача пуста.</p>")
+        }
+        append("</body></html>")
+    }
+
+    /**
+     * Остановка без обрыва идущих скачиваний: сервер закрывается, когда последний поток дочитан, но не позже чем через [maxMs].
+     * Закрыли окно раздачи посреди загрузки 100 МБ — чужой телефон её докачает.
+     */
+    fun stopWhenIdle(scope: kotlinx.coroutines.CoroutineScope, maxMs: Long = 30L * 60_000) {
+        if (active.get() == 0) { stop(); return }
+        scope.launch {
+            val end = System.currentTimeMillis() + maxMs
+            while (active.get() > 0 && System.currentTimeMillis() < end) delay(2_000)
+            stop()
+        }
     }
 
     /** Ссылка на файл для телевизора; [address] — адрес этого устройства в той же сети. */
@@ -239,12 +313,23 @@ class DlnaFileServer(private val bindHost: String = "0.0.0.0") {
     }
 
     /** Отдача источника с поддержкой Range: телевизоры перематывают видео запросами частей файла. */
-    private class SourceContent(private val src: UploadSource) : io.ktor.http.content.OutgoingContent.ReadChannelContent() {
+    private class SourceContent(private val src: UploadSource, private val active: java.util.concurrent.atomic.AtomicInteger) : io.ktor.http.content.OutgoingContent.ReadChannelContent() {
         override val contentLength: Long = src.size
         override val contentType: ContentType = ContentType.parse(src.mime)
-        override fun readFrom(): io.ktor.utils.io.ByteReadChannel = src.open().toByteReadChannel()
+
+        /** Открытый поток считается идущим скачиванием, пока его не закроют. */
+        private fun counted(): java.io.InputStream {
+            val inner = src.open()
+            active.incrementAndGet()
+            return object : java.io.FilterInputStream(inner) {
+                private var closed = false
+                override fun close() { if (!closed) { closed = true; active.decrementAndGet() }; super.close() }
+            }
+        }
+
+        override fun readFrom(): io.ktor.utils.io.ByteReadChannel = counted().toByteReadChannel()
         override fun readFrom(range: LongRange): io.ktor.utils.io.ByteReadChannel {
-            val input = src.open()
+            val input = counted()
             var skipped = 0L
             while (skipped < range.first) {
                 val n = input.skip(range.first - skipped)
@@ -279,4 +364,20 @@ class DlnaFileServer(private val bindHost: String = "0.0.0.0") {
         server = null
         files.clear()
     }
+}
+
+/** `Content-Disposition` с настоящим именем: ASCII-вариант для старых браузеров и `filename*` для остальных. */
+internal fun contentDisposition(name: String): String {
+    val ascii = name.map { if (it.code in 32..126 && it != '"' && it != '\\') it else '_' }.joinToString("")
+    val utf = java.net.URLEncoder.encode(name, "UTF-8").replace("+", "%20")
+    return "attachment; filename=\"$ascii\"; filename*=UTF-8''$utf"
+}
+
+/** Тип файла установщика по расширению: телефон по нему предлагает «Установить», а не «Открыть». */
+internal fun installerMime(name: String): String = when (name.substringAfterLast('.', "").lowercase()) {
+    "apk" -> "application/vnd.android.package-archive"
+    "msi" -> "application/x-msi"
+    "dmg" -> "application/x-apple-diskimage"
+    "deb" -> "application/vnd.debian.binary-package"
+    else -> "application/octet-stream"
 }

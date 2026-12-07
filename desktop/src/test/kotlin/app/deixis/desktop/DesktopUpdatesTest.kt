@@ -39,4 +39,38 @@ class DesktopUpdatesTest {
         assertEquals("новая", File(app, "Contents/version").readText())
         assertFalse(File(app.path + ".old").exists(), "старая копия убрана")
     }
+
+    /** Скрипт с подменённым `hdiutil` (образ — обычная папка): работает и на Linux; имя .app берётся из образа. */
+    private fun runMacScript(imageApp: String?, installed: String): Pair<File, File> {
+        val dir = createTempDirectory("mac-fake").toFile()
+        val image = File(dir, "Deixis-1.0.1.dmg").apply { mkdirs() }
+        if (imageApp != null) File(image, "$imageApp/Contents").apply { mkdirs() }.let { File(it, "version").writeText("новая") }
+        val bin = File(dir, "bin").apply { mkdirs() }
+        File(bin, "hdiutil").apply {
+            writeText("#!/bin/sh\nif [ \"\$1\" = attach ]; then prev=; for a; do [ \"\$prev\" = -mountpoint ] && mnt=\"\$a\"; prev=\"\$a\"; img=\"\$a\"; done; cp -R \"\$img\"/. \"\$mnt\"; fi\nexit 0\n")
+            setExecutable(true)
+        }
+        val apps = File(dir, "Applications").apply { mkdirs() }
+        val app = File(apps, installed)
+        File(app, "Contents").mkdirs()
+        File(app, "Contents/version").writeText("старая")
+        val script = File(dir, "install.sh").apply { writeText(DesktopUpdates.macScript(image, app, relaunch = false).replace("sleep 3", "sleep 0")) }
+        val pb = ProcessBuilder("/bin/sh", script.path).inheritIO()
+        pb.environment()["PATH"] = bin.path + ":" + System.getenv("PATH")
+        assertTrue(pb.start().waitFor(60, TimeUnit.SECONDS), "скрипт закончился")
+        return app to dir
+    }
+
+    @Test
+    fun macScriptTakesTheAppNameFromTheImage() {
+        val (app, _) = runMacScript("Deixis Dev.app", "Deixis Dev.app")
+        assertEquals("новая", File(app, "Contents/version").readText())
+        assertFalse(File(app.path + ".old").exists())
+    }
+
+    @Test
+    fun macScriptKeepsTheOldAppWhenImageHasNone() {
+        val (app, _) = runMacScript(null, "Deixis Dev.app")
+        assertEquals("старая", File(app, "Contents/version").readText())
+    }
 }

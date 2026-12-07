@@ -31,6 +31,19 @@ object ApkUpdates {
     /** Итог установки для настроек: null — успех (процесс сейчас перезапустится), иначе причина. */
     @Volatile var onResult: ((String?) -> Unit)? = null
 
+    /** Системный установщик показал окно подтверждения и ждёт оператора на самом экране (пульт видит фазу «confirm»). */
+    @Volatile var onPending: (() -> Unit)? = null
+
+    /** Версия программы по имени пакета (то же, что `edition` в `DevInfo`): экран сообщает её пульту Dev. */
+    fun editionOfPackage(packageName: String): String = when (packageName) {
+        "app.deixis.tv" -> "tv"
+        "app.deixis.edu" -> "education"
+        "app.deixis.teacher" -> "teacher"
+        "app.deixis.student" -> "student"
+        "app.deixis.dev" -> "dev"
+        else -> "standard"
+    }
+
     fun currentVersion(context: Context): String =
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "0.0.0"
 
@@ -128,6 +141,7 @@ class InstallResultReceiver : BroadcastReceiver() {
                 val confirm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
                 else intent.getParcelableExtra(Intent.EXTRA_INTENT)
                 confirm?.let { runCatching { context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+                ApkUpdates.onPending?.invoke()
             }
             PackageInstaller.STATUS_SUCCESS -> ApkUpdates.onResult?.invoke(null)
             PackageInstaller.STATUS_FAILURE_ABORTED -> ApkUpdates.onResult?.invoke("Установка отменена")
@@ -206,6 +220,9 @@ class ScreenUpdateHost(
 
     init {
         ApkUpdates.onResult = { err -> if (err != null) updater.installCancelled(err) }
+        ApkUpdates.onPending = { updater.installAwaitingConfirm() }
+        // Версию программы экран раньше не сообщал вовсе (DevInfo.edition был пуст): по ней пульт Dev сверяет APK до отправки.
+        if (core.edition.isEmpty()) core.edition = ApkUpdates.editionOfPackage(context.packageName)
         scope.launch(Dispatchers.Default) {
             core.state.collect { s -> if (s.content == null) { if (idleSince == 0L) idleSince = System.currentTimeMillis() } else idleSince = 0L }
         }

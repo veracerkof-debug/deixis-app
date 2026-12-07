@@ -127,6 +127,8 @@ class AirPlayServer(
         private val resources = ArrayList<Closeable>()
         private var timing: DatagramSocket? = null
         private var mirror: ServerSocket? = null
+        /** Адрес iPhone этого соединения. */
+        val peer: java.net.InetAddress? get() = socket.inetAddress
 
         fun run() {
             val peer = socket.inetAddress?.hostAddress
@@ -240,7 +242,15 @@ class AirPlayServer(
                         110 -> {
                             val key = sessionKey ?: return res.fail(400, "Bad Request")
                             val current = showing.get()
-                            if (current != null && current !== this) return res.fail(409, "Conflict")
+                            if (current != null && current !== this) {
+                                // Тот же iPhone вернулся после обрыва, а старое соединение ещё «живое» (TCP не заметил обрыва
+                                // до минуты): старое закрываем, новое занимает показ. Другое устройство — по-прежнему 409.
+                                if (current.peer != null && current.peer == socket.inetAddress) {
+                                    app.deixis.diag.Log.i("airplay", "${socket.inetAddress?.hostAddress}: прежнее соединение закрыто, показ берёт новое")
+                                    current.close()
+                                    showing.compareAndSet(current, null)
+                                } else return res.fail(409, "Conflict")
+                            }
                             val id = m["streamConnectionID"] as? Long ?: 0L
                             list.add(mapOf("dataPort" to startMirror(MirrorCipher(key, id)), "type" to 110))
                         }

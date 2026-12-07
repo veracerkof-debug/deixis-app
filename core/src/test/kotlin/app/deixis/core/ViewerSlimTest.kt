@@ -26,6 +26,16 @@ class ViewerSlimTest {
     }
 
     @Test
+    fun bookRevIgnoresPointerButSeesPageChange() {
+        val page = listOf<app.deixis.core.book.BookOp>(OpRect(0f, 0f, 10f, 10f, "panel", 0f))
+        val a = BookContent(page, 1.5f)
+        val withPointer = BookContent(page + OpRect(5f, 5f, 4f, 4f, "pointer", 2f) + OpRect(4f, 4f, 8f, 8f, "pointerHalo", 4f), 1.5f)
+        assertEquals(bookRev(a), bookRev(withPointer))
+        assertTrue(bookRev(a) != bookRev(BookContent(listOf(OpRect(0f, 0f, 11f, 10f, "panel", 0f)), 1.5f)))
+        assertTrue(bookRev(a) != bookRev(a.copy(dark = true)))
+    }
+
+    @Test
     fun widthsAreSnappedToFewValues() {
         assertEquals(640, snapViewWidth(100))
         assertEquals(960, snapViewWidth(800))

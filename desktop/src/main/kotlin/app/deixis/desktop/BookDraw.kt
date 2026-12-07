@@ -14,6 +14,31 @@ import java.awt.geom.AffineTransform
 import java.awt.geom.Line2D
 import java.awt.geom.RoundRectangle2D
 
+/**
+ * Страница книги картинкой PNG для браузеров зрителей: ширина [maxWidth] (не больше 2400), высота по пропорциям страницы
+ * (не больше 4096: узкая высокая страница уменьшается по ширине). Рисует тот же [BookDraw], что и зал.
+ */
+fun renderBookPng(book: app.deixis.core.BookContent, maxWidth: Int): ByteArray {
+    val ratio = book.ratio.takeIf { it > 0.05f } ?: 1f
+    var w = maxWidth.coerceIn(160, 2400)
+    var h = Math.round(w / ratio)
+    if (h > 4096) { h = 4096; w = Math.round(h * ratio).coerceAtLeast(1) }
+    val img = java.awt.image.BufferedImage(w, h.coerceAtLeast(1), java.awt.image.BufferedImage.TYPE_INT_RGB)
+    val g = img.createGraphics()
+    try {
+        g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON)
+        g.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING, java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON)
+        g.setRenderingHint(java.awt.RenderingHints.KEY_FRACTIONALMETRICS, java.awt.RenderingHints.VALUE_FRACTIONALMETRICS_ON)
+        g.color = Color.BLACK
+        g.fillRect(0, 0, w, h)
+        // Указка — только в зале: зрителям она не нужна (она и в отпечаток страницы не входит).
+        BookDraw.draw(g, w, h, book.ops.filterNot { it is OpRect && (it.role == "pointer" || it.role == "pointerHalo") }, ratio, book.dark)
+    } finally {
+        g.dispose()
+    }
+    return java.io.ByteArrayOutputStream().also { javax.imageio.ImageIO.write(img, "png", it) }.toByteArray()
+}
+
 /** Рисование страницы книги: команды ([BookOp]) в пиксели окна. Страница вписывается в окно с её пропорциями, остальное — чёрное. */
 object BookDraw {
     fun draw(g: Graphics2D, w: Int, h: Int, ops: List<BookOp>, ratio: Float, dark: Boolean) {

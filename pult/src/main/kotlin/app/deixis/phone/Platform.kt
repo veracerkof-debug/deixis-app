@@ -113,6 +113,8 @@ interface Platform {
     fun openUrl(url: String) {}
     /** Скопировать текст в буфер обмена. */
     fun copyText(text: String)
+    /** Не давать устройству уснуть (процессор и Wi-Fi) на время раздачи файла по сети; false — отпустить. На компьютере не нужно. */
+    fun keepAwake(on: Boolean) {}
     /** Отправить текст файлом [name]: на телефоне — «Поделиться», на компьютере — сохранить, куда выберет оператор. */
     fun shareFile(subject: String, name: String, text: String)
 
