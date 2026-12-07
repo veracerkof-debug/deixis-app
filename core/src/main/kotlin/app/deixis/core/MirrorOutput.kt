@@ -12,6 +12,8 @@ interface MirrorSink {
     /** Пришли параметры кода: начало трансляции или смена размера. */
     fun config(annexB: ByteArray, width: Int, height: Int)
     fun frame(annexB: ByteArray, key: Boolean, ptsUs: Long)
+    /** Звук источника (48 кГц, стерео, 16 бит). Источник без звука его не вызывает. */
+    fun audio(chunk: AudioChunk) {}
     /** Трансляция закончилась (источник отключился или соединение оборвалось). */
     fun stopped()
 }
@@ -69,6 +71,12 @@ class MirrorOutput(private val core: ReceiverCore) : MirrorSink, Closeable {
         lastPts = ptsUs
         if (key) lastKey = annexB
         core.stream.publish(StreamFrame(key, false, seq++, ptsUs, annexB))
+    }
+
+    /** Звук идёт в тот же поток звука, что и звук телефона; пока источник не в зале, он молчит. */
+    override fun audio(chunk: AudioChunk) {
+        if (!onScreen()) return
+        core.audio.publish(chunk)
     }
 
     @Synchronized

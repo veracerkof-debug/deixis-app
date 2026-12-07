@@ -12,7 +12,12 @@ import java.util.concurrent.atomic.AtomicLong
 
 /** Новое устройство ввело верный PIN и ждёт, пока оператор его пустит. */
 @Serializable
-data class ConnectRequest(val id: String, val sender: String, val address: String, val at: Long)
+data class ConnectRequest(val id: String, val sender: String, val address: String, val at: Long, val kind: String = "") {
+    companion object {
+        /** Запрос от iPhone, iPad или Mac по AirPlay: PIN нет, спрашивается только «Пустить?». */
+        const val AIRPLAY = "airplay"
+    }
+}
 
 /** Пульт, который сейчас на связи. [here] — окно пульта на самом этом компьютере. */
 @Serializable
@@ -55,13 +60,13 @@ class PeerDesk(private val clock: () -> Long = System::currentTimeMillis) {
      * Спрашивает оператора. null — спрашивать некого: хватает PIN.
      * Без ответа за [timeoutMs] — отказ. Ждущих одновременно не больше [MAX_PENDING]: остальным отказ сразу.
      */
-    suspend fun ask(sender: String, address: String, timeoutMs: Long = APPROVAL_TIMEOUT_MS): Boolean? {
+    suspend fun ask(sender: String, address: String, timeoutMs: Long = APPROVAL_TIMEOUT_MS, kind: String = ""): Boolean? {
         if (!approvalNeeded) return null
         if (pending.size >= MAX_PENDING) return false
         val id = "r" + seq.incrementAndGet()
         val answer = CompletableDeferred<Boolean>()
         pending[id] = answer
-        _state.update { it.copy(requests = it.requests + ConnectRequest(id, sender.take(MAX_NAME), address, clock())) }
+        _state.update { it.copy(requests = it.requests + ConnectRequest(id, sender.take(MAX_NAME), address, clock(), kind)) }
         try {
             return withTimeoutOrNull(timeoutMs) { answer.await() } ?: false
         } finally {

@@ -99,6 +99,9 @@ fun DevToolsSheet(c: Controller, t: Target) {
         Cell(L.devNetwork, s.network.joinToString("\n").ifEmpty { L.devNone }, chevron = null)
     }
 
+    GHead(L.devSettingsTitle)
+    Group { Cell(L.devSettingsTitle, L.devSettingsSub, kind = "info", onClick = { ui.push(L.devSettingsTitle) { DeviceSettingsSheet(c, t) } }) }
+
     // i18n:off
     GHead("Файлы")
     Group { Cell("Файлы устройства", "Смотреть, забрать текст, положить, удалить — папка данных «${i.device}»", kind = "info", onClick = { ui.push("Файлы устройства") { DevFilesSheet(c, t) } }) }
@@ -157,6 +160,67 @@ fun DevToolsSheet(c: Controller, t: Target) {
     Note(L.devPrivacy)
 }
 
+/**
+ * «Настройки устройства»: администратор-разработчик читает и правит настройки подключённого экрана — название, режим зала после
+ * запуска и громкость видео по умолчанию. Правка записывается на самом устройстве (`/api/dev/settings`) и сохраняется после перезапуска;
+ * область показа и память файлов показаны для справки, меняются в своих окнах. Сбой связи ничего не меняет на экране и в зале.
+ */
+@Composable
+fun DeviceSettingsSheet(c: Controller, t: Target) {
+    val ui = LocalUi.current
+    val scope = rememberCoroutineScope()
+    var loaded by remember { mutableStateOf(false) }
+    var info by remember { mutableStateOf<app.deixis.core.DeviceSettingsInfo?>(null) }
+    var name by remember { mutableStateOf("") }
+    var start by remember { mutableIntStateOf(0) }
+    var volume by remember { mutableIntStateOf(100) }
+    var tick by remember { mutableIntStateOf(0) }
+    var saving by remember { mutableStateOf(false) }
+    val modes = listOf(app.deixis.core.DeviceSettings.START_NORMAL, app.deixis.core.DeviceSettings.START_BLACK, app.deixis.core.DeviceSettings.START_LOGO)
+
+    LaunchedEffect(t.id, tick) {
+        val got = c.clientOf(t)?.let { cl -> withContext(Dispatchers.IO) { cl.devSettings() } }
+        info = got
+        got?.let { name = it.settings.name; start = modes.indexOf(it.settings.startMode).coerceAtLeast(0); volume = it.settings.defaultVolume }
+        loaded = true
+    }
+
+    val i = info
+    if (i == null) {
+        Note(if (loaded) L.devNoRights else L.devLoading)
+        Btn(L.diagAgain, Modifier.fillMaxWidth().padding(top = T.gap), icon = "refresh") { loaded = false; tick++ }
+        return
+    }
+    val draft = app.deixis.core.DeviceSettings(name.trim(), modes[start], volume)
+    val changed = draft != i.settings
+
+    GHead(L.devSetName)
+    Field(name, i.announcedName) { if (it.length <= app.deixis.core.DeviceSettings.NAME_MAX && it.none { ch -> ch.isISOControl() }) name = it }
+    Note(L.devSetNameNote(i.announcedName))
+    GHead(L.devSetStart)
+    Seg(listOf(L.devSetStartNormal, L.devSetStartBlack, L.devSetStartLogo), start, Modifier.fillMaxWidth()) { start = it }
+    Group { Cell(L.devSetVolume, null, chevron = null) { Stepper("$volume", { volume = (volume - VOLUME_STEP).coerceAtLeast(0) }, { volume = (volume + VOLUME_STEP).coerceAtMost(100) }) } }
+
+    GHead(L.devSetOther)
+    Group {
+        Cell(L.devSetArea, if (i.area == null) L.devSetAreaFull else L.devSetAreaCustom, chevron = null)
+        Sep(T.gutter)
+        Cell(L.devShowFiles, "${devMb(i.storageLimit)}", chevron = null)
+    }
+    Spacer(Modifier.height(T.gap))
+    Btn(L.save, Modifier.fillMaxWidth(), icon = "check", kind = BtnKind.TINT, enabled = changed && !saving) {
+        saving = true
+        scope.launch {
+            val saved = withContext(Dispatchers.IO) { c.clientOf(t)?.devSettingsPut(draft) }
+            saving = false
+            if (saved == null) ui.toast(L.failedShort) else { info = saved; ui.toast(L.saved) }
+        }
+    }
+    Spacer(Modifier.height(T.gapS))
+    Btn(L.devSetReset, Modifier.fillMaxWidth(), icon = "refresh", enabled = draft != app.deixis.core.DeviceSettings()) { name = ""; start = 0; volume = 100 }
+}
+
+private const val VOLUME_STEP = 10
 private const val PAGE = 200
 private const val AUTO_MS = 3_000L
 private val STAMP = SimpleDateFormat("dd.MM HH:mm:ss.SSS", Locale.ROOT)
@@ -223,4 +287,22 @@ val L.devPrivacy: String get() = tr(
 )
 val L.devMb: String get() = tr("МБ", "MB", "MB")
 val L.devGb: String get() = tr("ГБ", "GB", "GB")
+val L.devSettingsTitle: String get() = tr("Настройки устройства", "Qurilma sozlamalari", "Device settings")
+val L.devSettingsSub: String get() = tr("Название, режим зала после запуска, громкость по умолчанию", "Nomi, ishga tushgandan keyingi zal rejimi, standart ovoz", "Name, hall mode after start, default volume")
+val L.devSetName: String get() = tr("Название", "Nomi", "Name")
+fun L.devSetNameNote(announced: String): String = tr(
+    "Название в окне «Устройство (Dev)». Сетевое имя в списке устройств — «$announced» — меняется после перезапуска программы на устройстве. Пусто — как есть.",
+    "“Qurilma (Dev)” oynasidagi nom. Qurilmalar ro‘yxatidagi tarmoq nomi — “$announced” — qurilmada dastur qayta ishga tushganda o‘zgaradi. Bo‘sh — o‘zgarishsiz.",
+    "The name in the “Device (Dev)” window. The network name in the device list — “$announced” — changes after the program restarts on the device. Empty — as is.",
+)
+val L.devSetStart: String get() = tr("В зале после запуска", "Ishga tushgandan keyin zalda", "In the hall after start")
+val L.devSetStartNormal: String get() = tr("Как есть", "O‘zgarishsiz", "As is")
+val L.devSetStartBlack: String get() = tr("Чёрный", "Qora", "Black")
+val L.devSetStartLogo: String get() = tr("Логотип", "Logotip", "Logo")
+val L.devSetVolume: String get() = tr("Громкость видео по умолчанию, %", "Standart video ovozi, %", "Default video volume, %")
+val L.devSetOther: String get() = tr("Меняется в своих окнах", "O‘z oynalarida o‘zgaradi", "Changed in their own windows")
+val L.devSetArea: String get() = tr("Область показа", "Ko‘rsatish hududi", "Display area")
+val L.devSetAreaFull: String get() = tr("Весь экран", "Butun ekran", "Full screen")
+val L.devSetAreaCustom: String get() = tr("Задана", "Belgilangan", "Set")
+val L.devSetReset: String get() = tr("Вернуть умолчания", "Standartga qaytarish", "Restore defaults")
 // i18n:on

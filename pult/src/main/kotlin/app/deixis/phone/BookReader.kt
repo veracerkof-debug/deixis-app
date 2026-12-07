@@ -1,6 +1,8 @@
 package app.deixis.phone
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -29,7 +31,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.composed
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import kotlin.math.abs
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,6 +72,8 @@ import app.deixis.core.book.BookBlock
 import app.deixis.core.book.BookInline
 import app.deixis.core.book.BookKinds
 import app.deixis.core.book.BookMark
+import app.deixis.core.book.BookTab
+import app.deixis.core.book.BookTabs
 import app.deixis.core.book.RunKind
 import kotlinx.coroutines.launch
 
@@ -94,26 +104,19 @@ private fun BookReaderBody(c: Controller, ui: Ui) {
     var tool by remember { mutableStateOf(Tool.SHOW) }
     var role by remember { mutableStateOf("hlY") }
     // Отрывок — блок текста; заголовок идёт вместе с блоком под ним (и на телефоне, и на экране зала), а не отдельной полоской.
-    val fragments = remember(s.lesson, s.kinds) {
-        buildList<Triple<String, List<BookBlock>, String>> {
-            for (kind in listOf(BookKinds.FULL, BookKinds.LITE, BookKinds.DEEP, BookKinds.EASY, BookKinds.FIX)) {
-                if (kind !in s.kinds) continue
-                s.lesson.sections.forEachIndexed { si, sec ->
-                    if (sec.kind != kind) return@forEachIndexed
-                    var head = ArrayList<BookBlock>()
-                    var headKey: String? = null
-                    sec.blocks.forEachIndexed { bi, b ->
-                        if (b is BHeading) { if (headKey == null) headKey = "$si:$bi"; head.add(b); return@forEachIndexed }
-                        val key = headKey ?: "$si:$bi"
-                        add(Triple(key, head + b, kind))
-                        head = ArrayList(); headKey = null
-                    }
-                    if (head.isNotEmpty()) add(Triple(headKey!!, head.toList(), kind))
-                }
-            }
-        }
+    // Отрывки раскладываются по вкладкам урока, как в учебнике на сайте: теория, тренажёр, упражнения, тесты; пустые вкладки скрыты.
+    val fragments = remember(s.lesson, s.chapter, s.kinds) { BookTabs.fragments(s.lesson, s.chapter, s.kinds) }
+    val tabs = remember(fragments) { BookTabs.present(fragments) }
+    var tabNow by remember(s.lesson.id) { mutableStateOf(BookTab.THEORY) }
+    val tab = if (tabNow in tabs) tabNow else tabs.first()
+    val inTab = remember(fragments, tab) { fragments.filter { it.tab == tab } }
+    // Смена вкладки показывает в зале первый отрывок новой вкладки: страницы зала идут за вкладкой.
+    fun pickTab(t: BookTab) {
+        if (t == tab || t !in tabs) return
+        tabNow = t
+        fragments.firstOrNull { it.tab == t }?.let { f -> scope.launch { c.book.showFragment(f.key, f.blocks) } }
     }
-    c.book.fragmentIndex = remember(fragments) { fragments.associate { it.first to it.second } }
+    c.book.fragmentIndex = remember(fragments) { fragments.associate { it.key to it.blocks } }
     Column(Modifier.fillMaxSize().background(p.bg)) {
         Row(Modifier.fillMaxWidth().padding(start = T.gutter, end = T.gapS, top = T.gap, bottom = T.gapS), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -131,6 +134,14 @@ private fun BookReaderBody(c: Controller, ui: Ui) {
                 .semantics { liveRegion = LiveRegionMode.Assertive })
         // Экран зала в уменьшении: то же, что видит зал; указка — касанием и движением по нему.
         ReaderPreview(c, s, tool == Tool.POINT)
+        // Суть урока одной фразой — плашка над вкладками; вкладки — касанием или смахиванием по тексту урока.
+        BookText.plain(s.lesson.summary).takeIf { it.isNotBlank() }?.let { sum ->
+            Txt(sum, T.fLabel, p.l2, modifier = Modifier.fillMaxWidth().padding(horizontal = T.gutter, vertical = T.gapS).clip(RoundedCornerShape(T.rCard)).background(p.fill).padding(horizontal = T.gap, vertical = T.gapS))
+        }
+        if (tabs.size > 1) Seg(
+            tabs.map { t -> tabLabel(t) + " " + fragments.count { it.tab == t } }, tabs.indexOf(tab),
+            Modifier.fillMaxWidth().padding(horizontal = T.gutter, vertical = T.gapS).semantics { contentDescription = L.bookTabsLabel }, scroll = true,
+        ) { pickTab(tabs[it]) }
         Row(Modifier.fillMaxWidth().padding(horizontal = T.gutter, vertical = T.gapS), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(T.gapS)) {
             Seg(listOf(L.bookToolShow, L.bookToolMark, L.bookToolPoint), tool.ordinal, Modifier.weight(1f)) { tool = Tool.entries[it]; if (tool != Tool.POINT) c.book.setPointer(null) }
             // Страницы, части урока, упражнения с ответами, тёмная страница и тренажёр для класса — в одном окне.
@@ -148,8 +159,8 @@ private fun BookReaderBody(c: Controller, ui: Ui) {
         }
         if (tool == Tool.SHOW) Note(L.bookTapHint, Modifier.padding(horizontal = T.gutter))
         if (tool == Tool.POINT) Note(L.bookPointHint, Modifier.padding(horizontal = T.gutter))
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = T.gutter, vertical = T.gap), verticalArrangement = Arrangement.spacedBy(T.gap)) {
-            itemsIndexed(fragments, key = { _, f -> f.first }) { _, (key, blocks, kind) ->
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().tabSwipes(onLeft = { pickTab(BookTabs.neighbour(tabs, tab, 1)) }, onRight = { pickTab(BookTabs.neighbour(tabs, tab, -1)) }), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = T.gutter, vertical = T.gap), verticalArrangement = Arrangement.spacedBy(T.gap)) {
+            itemsIndexed(inTab, key = { _, f -> f.key }) { _, (key, blocks, kind) ->
                 val current = s.frag == key
                 val m = marks[key].orEmpty()
                 Row(
@@ -163,6 +174,41 @@ private fun BookReaderBody(c: Controller, ui: Ui) {
                     }
                 }
             }
+        }
+    }
+}
+
+private fun tabLabel(t: BookTab): String = when (t) {
+    BookTab.THEORY -> L.bookTabTheory
+    BookTab.TRAINER -> L.bookTabTrainer
+    BookTab.EXERCISES -> L.bookTabExercises
+    BookTab.TESTS -> L.bookTabTests
+}
+
+/**
+ * Смахивание влево / вправо по тексту урока — соседняя вкладка (DESIGN.md → «Карта жестов»). Не срабатывает, если горизонтальное движение
+ * уже забрал ребёнок (прокрутка широкой таблицы), и если палец шёл больше вверх-вниз, чем вбок (прокрутка текста).
+ */
+private fun Modifier.tabSwipes(onLeft: () -> Unit, onRight: () -> Unit): Modifier = composed {
+    val left by rememberUpdatedState(onLeft)
+    val right by rememberUpdatedState(onRight)
+    val far = with(LocalDensity.current) { T.tabSwipe.toPx() }
+    pointerInput(far) {
+        awaitEachGesture {
+            val start = awaitFirstDown(requireUnconsumed = false).position
+            var end = start
+            var taken = false
+            while (true) {
+                // Конечный проход: видно, что уже забрали дети (прокрутка списка и таблицы).
+                val e = awaitPointerEvent(PointerEventPass.Final)
+                val ch = e.changes.firstOrNull() ?: break
+                end = ch.position
+                if (ch.isConsumed && ch.position != ch.previousPosition) taken = true
+                if (!ch.pressed) break
+            }
+            val dx = end.x - start.x
+            val dy = end.y - start.y
+            if (!taken && abs(dx) > far && abs(dx) > abs(dy) * 2) { if (dx < 0) left() else right() }
         }
     }
 }

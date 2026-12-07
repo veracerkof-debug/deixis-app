@@ -142,6 +142,8 @@ object T {
     /** Чтение урока: ширина превью зала (доля), полоска «этот отрывок идёт на экран», маркер, ширина колонки таблицы и значка списка. */
     const val readerPreview = 0.72f
     val readerBar = 4.dp
+    /** Смахивание по вкладкам урока: насколько протянуть палец вбок. */
+    val tabSwipe = 40.dp
     val markDot = 28.dp
     val readerBullet = 24.dp
     val readerCell = 120.dp
