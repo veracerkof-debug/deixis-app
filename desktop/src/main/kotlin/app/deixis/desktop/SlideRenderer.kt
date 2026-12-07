@@ -29,7 +29,10 @@ import java.awt.image.BufferedImage
 import javax.imageio.ImageIO
 
 /** Что показывает экран, пока источник не подключился: знак, имя, PIN и адрес. */
-data class IdleInfo(val name: String, val pin: String, val address: String, val pairingUri: String?, /** «web» — QR открывает пульт в браузере (iPhone); «app» — QR для приложения Deixis. */ val kind: String = "web")
+/** Строка под PIN: адрес в сети и версия. */
+private fun IdleInfo.addressLine() = address + if (version.isNotEmpty()) " · v$version" else ""
+
+data class IdleInfo(val name: String, val pin: String, val address: String, val pairingUri: String?, /** «web» — QR открывает пульт в браузере (iPhone); «app» — QR для приложения Deixis. */ val kind: String = "web", /** Версия программы: на экране подключения видна всегда. */ val version: String = "")
 
 /**
  * Рисует кадр приёмника в картинку. Отдельно от окна, поэтому кадр можно проверить в тесте
@@ -175,7 +178,7 @@ class SlideRenderer(
         g.drawString(idle.pin.toCharArray().joinToString(" "), textX, blockTop + (u * 0.12f).toInt())
         g.color = Color(255, 255, 255, 150)
         g.font = ui.deriveFont(u * 0.025f)
-        g.drawString(idle.address, textX, blockTop + (u * 0.17f).toInt())
+        g.drawString(idle.addressLine(), textX, blockTop + (u * 0.17f).toInt())
         drawCentered(g, hint, fitFont(hint, ui.deriveFont(u * 0.025f), maxW), w, top + u * 0.88f, Color(255, 255, 255, 110))
     }
 
@@ -197,7 +200,7 @@ class SlideRenderer(
         val pin = idle.pin.toCharArray().joinToString(" ")
         drawCentered(g, pin, ui.deriveFont(mapOf(TextAttribute.TRACKING to 0.2f)).deriveFont(u * 0.11f), w, y, Color.WHITE)
         y += u * 0.1f
-        drawCentered(g, idle.address, fitFont(idle.address, ui.deriveFont(u * 0.04f), maxW), w, y, Color(255, 255, 255, 150))
+        drawCentered(g, idle.addressLine(), fitFont(idle.addressLine(), ui.deriveFont(u * 0.04f), maxW), w, y, Color(255, 255, 255, 150))
         // Подсказка внизу экрана, в две строки, если не помещается.
         val hf = ui.deriveFont(u * 0.035f)
         val lines = app.deixis.core.wrapLine(hint, maxW) { TextLayout(it, hf, frc).advance }

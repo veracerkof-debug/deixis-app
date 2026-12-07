@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -150,6 +151,18 @@ fun ApproveSheet(c: Controller, a: Approval) {
 @Composable
 private fun ManualSheet(c: Controller, ui: Ui) {
     var addr by remember { mutableStateOf("") }
+    var scanning by remember { mutableStateOf(false) }
+    val scan = c.platform.qrScan
+    if (scan != null) {
+        if (scanning) {
+            Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp))) {
+                scan.Scanner(Modifier.fillMaxSize()) { code -> scanning = false; c.addManual(code); ui.close() }
+            }
+            Spacer(Modifier.height(8.dp))
+            Btn(L.cancel) { scanning = false }
+        } else Btn(L.scanQr, kind = BtnKind.TINT) { scanning = true }
+        Spacer(Modifier.height(12.dp))
+    }
     Field(addr, "192.168.1.20", keyboard = KeyboardType.Uri) { addr = it.trim() }
     Spacer(Modifier.height(12.dp))
     Btn(L.connect, kind = BtnKind.TINT, enabled = addr.isNotBlank()) { c.addManual(addr); ui.close() }

@@ -29,6 +29,8 @@ interface Platform {
     val edition: Edition get() = Edition.STANDARD
     /** Своя точка доступа Wi-Fi (когда сети нет); null — устройство её не умеет (компьютер, ТВ). */
     val hotspot: HotspotControl? get() = null
+    /** Сканер QR камерой; null — у устройства его нет (компьютер, ТВ). */
+    val qrScan: QrScanControl? get() = null
     /** Доступ к экрану этого устройства; null — у устройства нет своего экрана. */
     val access: AccessControl? get() = null
     /** Брандмауэр Windows; null — не Windows. */
@@ -144,6 +146,12 @@ data class Features(
  */
 interface HotspotControl {
     fun openSettings()
+}
+
+/** Сканер QR-кода камерой: [Scanner] рисует кадр камеры и отдаёт первую прочитанную строку. Камера включается только пока он на экране. */
+interface QrScanControl {
+    @androidx.compose.runtime.Composable
+    fun Scanner(modifier: androidx.compose.ui.Modifier, onCode: (String) -> Unit)
 }
 
 /** Приём AirPlay (iPhone, iPad, Mac) на этом устройстве. Есть только у компьютера; по умолчанию выключен. */

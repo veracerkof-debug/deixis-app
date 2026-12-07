@@ -75,6 +75,9 @@ kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarg
 dependencies {
     implementation(project(":android:receiver"))
     implementation(libs.activity.compose)
+    // Сканер QR: камера (CameraX, Apache-2.0) и разбор кода (zxing, Apache-2.0); кадры не сохраняются и никуда не уходят.
+    implementation(libs.camera.core); implementation(libs.camera.camera2); implementation(libs.camera.lifecycle); implementation(libs.camera.view)
+    implementation(libs.zxing)
 
     testImplementation(libs.kotlin.test.junit)
 }

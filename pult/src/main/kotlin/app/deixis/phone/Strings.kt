@@ -69,6 +69,8 @@ object L {
 
     // ——— Общие действия и состояния ———
 
+    val scanQr: String get() = t("Сканировать QR-код", "QR-kodni skanerlash", "Scan QR code")
+    val cameraNeeded: String get() = t("Для сканирования нужен доступ к камере. Ввести адрес можно и вручную.", "Skanerlash uchun kameraga ruxsat kerak. Manzilni qo‘lda ham kiritish mumkin.", "Scanning needs camera access. The address can be typed instead.")
     val connect: String get() = t("Подключить", "Ulash", "Connect")
     val newConnect: String get() = t("Новое подключение", "Yangi ulanish", "New connection")
     val newConnectAsk: String get() = t(
