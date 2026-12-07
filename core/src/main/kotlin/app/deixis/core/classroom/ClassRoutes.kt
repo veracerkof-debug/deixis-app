@@ -27,6 +27,9 @@ private const val CLASS_BODY_CHARS = 4096
  * для учителя — с токеном оператора (`authorized`). [session] отдаёт текущую комнату; нет комнаты — 404, сеть без
  * действия учителя «Класс» не открывает.
  */
+/** Сколько языков книги держать готовыми: ru, uz, en и запас на странные значения `lang`. */
+private const val MAX_BOOK_LANGS = 6
+
 internal fun Route.classRoutes(
     session: () -> ClassSession?,
     authorized: ApplicationCall.() -> Boolean,
@@ -56,13 +59,25 @@ internal fun Route.classRoutes(
         call.response.header("Cache-Control", "no-store")
         call.respondText(ClassWeb.js, ContentType.Application.JavaScript)
     }
+    // Книга для учеников рендерится один раз на язык и держится в памяти, пока открыта та же книга (сравнение по ссылке):
+    // 30 телефонов — один рендер, а не тридцать. Другая книга или закрытая — кэш сбрасывается.
+    val bookLock = Any()
+    var cachedBook: BookFile? = null
+    val cachedHtml = HashMap<String, String>()
+    fun bookHtml(b: BookFile, lang: String): String = synchronized(bookLock) {
+        if (cachedBook !== b) { cachedBook = b; cachedHtml.clear() }
+        cachedHtml.getOrPut(lang) {
+            if (cachedHtml.size >= MAX_BOOK_LANGS) cachedHtml.clear()
+            BookHtml.render(b, lang)
+        }
+    }
     get("/class/book") {
         val b = book() ?: return@get call.respondText("", status = HttpStatusCode.NotFound)
         val lang = (call.request.queryParameters["lang"] ?: call.request.header("Accept-Language").orEmpty()).take(2).lowercase()
         call.response.header("Cache-Control", "no-store")
         call.response.header("Referrer-Policy", "no-referrer")
         call.response.header("Content-Security-Policy", CLASS_CSP)
-        call.respondText(BookHtml.render(b, lang), ContentType.Text.Html)
+        call.respondText(bookHtml(b, lang), ContentType.Text.Html)
     }
     get("/api/class/info") {
         val s = session() ?: return@get call.respondText("", status = HttpStatusCode.NotFound)

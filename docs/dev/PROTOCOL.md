@@ -128,6 +128,22 @@ PIN виден всему залу, поэтому новое устройств
 (`ConnectedRemote(id = "c<n>", sender, address, since, here)`). `kick {id}` от пульта оператора рвёт все сессии
 с тем же токеном и забывает токен; пульт `here` не отключается. `answer`/`kick` от обычного пульта игнорируются.
 
+#### Гость и приглашённый докладчик
+
+Гость — токен с `guest = true` (`Pairing.isGuest`): вошёл на «открытый» экран без PIN либо по **приглашению докладчика**.
+Гость только показывает и шлёт файлы. Команды `approver`, `answer`, `kick`, `setArea`, `mode`, `overlays`, `timer` в сессии
+гостя не выполняются (`Receiver.isAdminCommand`): пульту уходит `error {code: "forbidden"}`, экран не меняется; гость не
+получает `peers` и не становится подтверждающим. Разрешены `show`, `video`, `bookPointer`, `ping`, загрузка файлов
+(`PUT /files`, `/upload`) и `/play`. HTTP-маршруты управления (`/api/*`, `/remote*`, `/holyrics/*`, `/bible/*`) — только `admin()`.
+
+Приглашение: `POST /api/pairing/guest-invite[?hours=1..24]` (только администратор, по умолчанию 4 ч) отвечает
+`{uri, expiresAt}` (`AdminCodeInfo`): ссылка того же вида, что у сопряжения, но `pin` — 12 цифр. Пульт показывает её QR
+докладчику; приём — обычный `pair {pin: <12 цифр>}`. Приглашение одноразовое и гаснет в `expiresAt`; токен гостя тоже
+(`PairedSender.expiresAt`, а не 90 дней); подтверждения «Разрешить» не нужно (оператор сам пригласил). Одновременно действует
+до 16 приглашений. `DELETE /api/pairing/guest-invite` отзывает неиспользованные. Неверные коды считаются как неверные PIN
+(пауза по адресу). Просроченный токен рвёт открытую сессию гостя (`1008`, `"expired"`). Совместимо: версия протокола не
+менялась, старый экран не знает 12-значный код и ответит `denied WRONG_PIN`; старый пульт `error` с новым кодом показывает как обычную ошибку.
+
 ### 2.4. QR и ссылка сопряжения (`PairingCode.kt`)
 
 `PairingCode(host, port, pin, id, name, tlsPort, fingerprint)`:
@@ -585,6 +601,7 @@ val DeixisJson = Json { classDiscriminator = "type"; ignoreUnknownKeys = true; e
 | `android/phone/src/test/.../CompatLibraryTest.everyPastLibraryOpensCompletely` | `testdata/compat/library-*.json` |
 | `tools/compat-fixtures.sh vX.Y.Z` | записывает образцы кодом самого выпуска (генератор — `testdata/compat/generator/`); образцы не правятся руками (`testdata/compat/README.md`) |
 | `SecureLinkTest`, `TlsTest` | TLS: объявление входа, переход на TLS и отказ токена по HTTP, отказ чужому сертификату, переход старого сопряжения |
+| `GuestInviteTest` | приглашение докладчика: срок, одноразовость, отзыв; гость не может `kick`/`setArea`/`mode`, админ может |
 | `PairingTest`, `PeersTest`, `LocalOperatorTest`, `ConnectCardTest` | пауза PIN по адресу, подтверждение и `kick`, пульт этого компьютера, `/api/pairing` и `/api/connect-card` |
 | `EndToEndTest`, `WebRemoteTest`, `ViewerTest`, `OutputsTest`, `RelayTest`, `StreamTest`, `DiscoveryTest` | сквозные сценарии по маршрутам |
 

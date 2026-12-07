@@ -119,8 +119,14 @@ data class LargeFile(val uri: String, val name: String, val mime: String)
 /** Запрос на подключение к экрану [target]: решает оператор. */
 data class Approval(val target: Target, val request: app.deixis.core.ConnectRequest)
 
-private class Output(val target: Target, val client: SenderClient) {
+private class Output(@Volatile var target: Target, val client: SenderClient) {
     val syncing = MutableStateFlow(0)
+    /** Команды («чёрный», пауза, громкость), которые этот экран не принял: пульт показывает «не дошло» и повторяет после возврата связи. */
+    val missed = MutableStateFlow<Set<Missed>>(emptySet())
+    /** Не принятые видеокоманды: последняя по каждой цели (воспроизведение, громкость, повтор). */
+    val pendingVideo = java.util.concurrent.ConcurrentHashMap<String, VideoCommand>()
+    /** Экрану отправлен «Чёрный»/«Логотип» вместо слайда: при возврате в обычный режим слайд посылается заново. */
+    @Volatile var stale = false
     var jobs: List<Job> = emptyList()
     /** Хэши файлов, которые уже целиком на этом экране. */
     val delivered = mutableSetOf<String>()
@@ -129,6 +135,9 @@ private class Output(val target: Target, val client: SenderClient) {
     /** Файлы, отправленные заранее, идут по одному: зал не ждёт, пока делится канал между ними. */
     val ahead = Mutex()
 }
+
+/** Что именно не дошло до экрана. */
+enum class Missed { MODE, VIDEO }
 
 /** Файл элемента на экранах: на скольких он целиком, что передаётся сейчас, остался ли обрывок. */
 data class OnScreens(val screens: Int, val done: Int, val transfer: Controller.Transfer?, val partial: Boolean)
@@ -324,7 +333,25 @@ class Controller(val platform: Platform) {
 
     /** Ученик (версия Education) — только пользователь: показ, чтение, игры; управление экранами, данными и уроками — у учителя. */
     val isTeacher: Boolean get() = settings.value.role == UserRole.TEACHER
-    fun can(f: RoleFeature): Boolean = RoleAccess.can(settings.value.role, f)
+    fun can(f: RoleFeature): Boolean = !guest.value && RoleAccess.can(settings.value.role, f)
+
+    // ——— Приглашённый докладчик ———
+    // Роль гостя приходит не из списка устройств (Peers), а из того, как пульт вошёл: по 12-значному коду приглашения.
+    // Запоминается рядом с токеном экрана; пока такой экран среди подключённых — пульт гостя.
+    private val guestTick = MutableStateFlow(0)
+    private fun guestKey(t: Target) = "${key(t)}.guest"
+    private fun markGuest(t: Target, on: Boolean) {
+        prefs.edit { if (on) putInt(guestKey(t), 1) else remove(guestKey(t)) }
+        guestTick.value++
+    }
+    /** Этот пульт — гость хотя бы на одном подключённом экране: ему скрыты управление залом и настройки администратора. */
+    val guest: StateFlow<Boolean> by lazy { combine(outs, guestTick) { l, _ -> l.any { prefs.getInt(guestKey(it.target), 0) == 1 } }.stateIn(scope, SharingStarted.Eagerly, false) }
+
+    /** Приглашение докладчика на [hours] часов у главного экрана; null — экран не выдал (нет прав, старая версия, нет связи). */
+    suspend fun guestInvite(hours: Int): app.deixis.core.AdminCodeInfo? = primary.value?.client?.let { withContext(Dispatchers.IO) { runCatching { it.guestInvite(hours) }.getOrNull() } }
+
+    /** Отозвать неиспользованные приглашения; false — не вышло. */
+    suspend fun revokeGuestInvites(): Boolean = primary.value?.client?.let { withContext(Dispatchers.IO) { runCatching { it.revokeGuestInvites() }.getOrDefault(false) } } ?: false
 
     fun setSettings(change: (AppSettings) -> AppSettings) {
         val before = settings.value.logo to settings.value.logoImage
@@ -401,6 +428,12 @@ class Controller(val platform: Platform) {
         syncOffer.value = null
         if (yes) scope.launch { messages.emit(if (sendSetAhead() > 0) L.sendingBackground else L.noScreens) }
     }
+
+    /** Имена экранов, до которых не дошла последняя команда («чёрный», пауза, громкость); пусто — всё доставлено. */
+    val undelivered: StateFlow<List<String>> = outs.flatMapLatest { list ->
+        if (list.isEmpty()) flowOf(emptyList())
+        else combine(list.map { o -> o.missed.map { m -> if (m.isEmpty()) null else nameOf(o.target, null) } }) { it.toList().filterNotNull() }
+    }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     /** Подключённые экраны с состоянием: показ идёт на все сразу. */
     val outputs: StateFlow<List<OutputView>> = outs.flatMapLatest { list ->
@@ -521,10 +554,25 @@ class Controller(val platform: Platform) {
         platform.multicast(true)
         browseJob = scope.launch(Dispatchers.IO) {
             runCatching {
-                Discovery.browse().collect { list -> found.value = list.map { Target(it.id, it.name, it.host, it.port, Target.Kind.NETWORK, it.platform) } }
+                Discovery.browse().collect { list ->
+                    found.value = list.map { Target(it.id, it.name, it.host, it.port, Target.Kind.NETWORK, it.platform) }
+                    relocateOutputs(found.value)
+                }
             }
         }
         dlnaSearch = dlna.search(scope)
+    }
+
+    /**
+     * Экран, с которым связь потеряна, снова найден в сети с тем же id, но по другому адресу (сменился IP, другая сеть):
+     * дальнейшие попытки идут на новый адрес. Пока связь есть, адрес не трогается.
+     */
+    private fun relocateOutputs(list: List<Target>) {
+        for (o in outs.value) {
+            val f = list.firstOrNull { it.id == o.target.id && it.kind == Target.Kind.NETWORK } ?: continue
+            if (o.target.kind == Target.Kind.LOCAL || (f.host == o.target.host && f.port == o.target.port)) continue
+            if (o.client.relocate(f.host, f.port)) o.target = o.target.copy(host = f.host, port = f.port)
+        }
     }
 
     fun stopDiscovery() {
@@ -709,14 +757,18 @@ class Controller(val platform: Platform) {
         if (o === primary.value && (sharing.value || screenStream != null)) platform.stopScreenShare()
         close(o)
         remember(t, false)
+        markGuest(t, false)
     }
 
     /** Повторить связь с экраном, который пропал. */
     fun retry(t: Target) {
         val o = outs.value.firstOrNull { it.target.id == t.id } ?: return connect(t)
         val token = prefs.getString(key(t), null) ?: return
+        // Адрес — свежий: экран мог получить другой IP, пока пульт стучался по старому.
+        val fresh = found.value.firstOrNull { it.id == t.id && it.kind == Target.Kind.NETWORK && t.kind != Target.Kind.LOCAL }
+            ?.let { t.copy(host = it.host, port = it.port) } ?: t
         close(o)
-        open(t, token)
+        open(fresh, token)
     }
 
     /**
@@ -777,6 +829,7 @@ class Controller(val platform: Platform) {
             // Экран с открытым пультом оператора пускает только после «Разрешить» на нём: сказать об этом сразу.
             val token = c.pair(pin.trim()) { scope.launch { messages.emit(L.waitApproval(t.name)) } }
             prefs.edit { putString(key(t), token) }
+            markGuest(t, pin.trim().length == app.deixis.core.Pairing.GUEST_CODE_LENGTH)
             needPin.value = null
             open(t, token)
             messages.emit(L.connectedTo(t.name))
@@ -786,7 +839,7 @@ class Controller(val platform: Platform) {
                     DenyReason.WRONG_PIN -> L.wrongPin
                     DenyReason.TOO_MANY_ATTEMPTS -> L.tooMany
                     DenyReason.INCOMPATIBLE_VERSION -> L.oldVersion
-                    DenyReason.UNKNOWN_TOKEN -> L.unknownToken
+                    DenyReason.UNKNOWN_TOKEN -> if (pin.trim().length == app.deixis.core.Pairing.GUEST_CODE_LENGTH) L.inviteExpired else L.unknownToken
                     DenyReason.UNTRUSTED_SCREEN -> L.untrustedScreen(t.name)
                     DenyReason.NOT_APPROVED -> L.notApproved(t.name)
                 },
@@ -858,7 +911,8 @@ class Controller(val platform: Platform) {
         outs.value = if (near) listOf(o) + outs.value else outs.value + o
         if (!near) remember(t, true)
         o.jobs = listOf(
-            scope.launch { c.errors.collect { messages.emit(it.message) } },
+            // «forbidden» — гость нажал то, что ему не положено: экран ничего не менял, это не сбой.
+            scope.launch { c.errors.collect { if (it.code != "forbidden") messages.emit(it.message) } },
             scope.launch {
                 var was = false
                 c.connection.collect {
@@ -869,8 +923,10 @@ class Controller(val platform: Platform) {
                     }
                     if (it is Connection.Denied && it.reason == DenyReason.UNKNOWN_TOKEN) {
                         // Приёмник забыл телефон (сброс, переустановка): спрашиваем PIN заново.
+                        // Гость — приглашение истекло: PIN у него нет, нужна новая ссылка.
+                        val wasGuest = prefs.getInt(guestKey(t), 0) == 1
                         prefs.edit { remove(key(t)) }
-                        needPin.value = t
+                        if (wasGuest) { markGuest(t, false); messages.emit(L.inviteExpired); close(o); remember(t, false) } else needPin.value = t
                     }
                     // Подключился или вернулся — сразу получает то, что сейчас в зале. Если на экране уже
                     // ровно это, ничего не шлётся: видео не начинается заново, слайд не мигает.
@@ -879,11 +935,7 @@ class Controller(val platform: Platform) {
                         refreshStored(o)
                         // Первое подключение к экрану за это включение пульта: предложить заранее отправить файлы текущего сетлиста.
                         if (syncAsked.add(o.target.id) && activeSet.value?.items.orEmpty().mapNotNull(::item).any(::canSendAhead)) syncOffer.value = o.target.name
-                        live.value?.let { cue ->
-                            val last = o.lastShown
-                            val same = last != null && last.first == cue && c.state.value?.content == last.second
-                            if (!same) deliverTo(o, cue)
-                        }
+                        restoreOn(o)
                         sendOverlays(o, overlays.value)
                     }
                     was = now
@@ -894,6 +946,42 @@ class Controller(val platform: Platform) {
                 c.state.collect { s -> s?.error?.takeIf { it != last }?.let { messages.emit(it) }; last = s?.error }
             },
         ) + listOfNotNull(if (platform.edition == Edition.DEV) scope.launch(Dispatchers.IO) { watchForLedger(o) } else null)
+    }
+
+    /**
+     * Экран вернулся: сначала режим («Чёрный», «Логотип»; Show сбросил бы его в обычный), потом, если режим обычный, слайд,
+     * затем не дошедшие видеокоманды. В «Чёрном» слайд не шлётся: экран остаётся чёрным, слайд придёт при возврате режима.
+     */
+    private fun restoreOn(o: Output) {
+        val c = o.client
+        val want = localMode.value
+        if (want != Mode.NORMAL || Missed.MODE in o.missed.value) sendMode(o, want)
+        val cue = live.value
+        val last = o.lastShown
+        val same = cue == null || (last != null && last.first == cue && c.state.value?.content == last.second)
+        if (want != Mode.NORMAL) { o.stale = !same; retryVideo(o); return }
+        o.stale = false
+        if (same) retryVideo(o) else scope.launch { deliverTo(o, cue!!).join(); retryVideo(o) }
+    }
+
+    private fun retryVideo(o: Output) {
+        val cmds = o.pendingVideo.values.toList()
+        o.pendingVideo.clear()
+        if (cmds.isEmpty()) { o.missed.value = o.missed.value - Missed.VIDEO; return }
+        cmds.forEach { sendVideo(o, it) }
+    }
+
+    /** Видеокоманда одному экрану; не принята — запоминается и повторяется после возврата связи. */
+    private fun sendVideo(o: Output, cmd: VideoCommand) {
+        val key = when (cmd.action) { VideoAction.PLAY, VideoAction.PAUSE -> "playback"; else -> cmd.action.name }
+        if (cmd.action == VideoAction.SEEK) { o.client.video(cmd); return }
+        if (o.client.video(cmd)) {
+            o.pendingVideo.remove(key)
+            if (o.pendingVideo.isEmpty()) o.missed.value = o.missed.value - Missed.VIDEO
+        } else {
+            o.pendingVideo[key] = cmd
+            o.missed.value = o.missed.value + Missed.VIDEO
+        }
     }
 
     /** Журнал устройств Deixis Dev: что известно об устройствах, в том числе сейчас не подключённых (страница «Устройства (Dev)»). */
@@ -1134,9 +1222,14 @@ class Controller(val platform: Platform) {
     }
 
     fun mode(m: Mode) {
+        if (guest.value) return
         val next = if (mode.value == m) Mode.NORMAL else m
         localMode.value = next
-        outs.value.forEach { sendMode(it, next) }
+        outs.value.forEach { o ->
+            sendMode(o, next)
+            // Экран вернулся в «Чёрном» и слайд ему не слали: вернулся обычный режим — слайд, который идёт в зале, посылается заново.
+            if (next == Mode.NORMAL && o.stale) { o.stale = false; live.value?.let { deliverTo(o, it) } }
+        }
         dlna.logo = settings.value.logo
         dlna.logoPicture = settings.value.logoImage?.let { localFile(it.sha256) }
         if (dlnaTarget.value != null) scope.launch { runCatching { dlna.toggle(m) } }
@@ -1149,11 +1242,15 @@ class Controller(val platform: Platform) {
     private fun sendMode(o: Output, m: Mode) {
         val logo = settings.value.logo
         val img = settings.value.logoImage
-        if (m != Mode.LOGO || img == null) { o.client.mode(m, logo, null); return }
+        if (m != Mode.LOGO || img == null) { noteMode(o, o.client.mode(m, logo, null)); return }
         scope.launch {
             val ok = deliverLocal(o, img)
-            if (mode.value == Mode.LOGO || localMode.value == Mode.LOGO) o.client.mode(Mode.LOGO, logo, img.takeIf { ok })
+            if (mode.value == Mode.LOGO || localMode.value == Mode.LOGO) noteMode(o, o.client.mode(Mode.LOGO, logo, img.takeIf { ok }))
         }
+    }
+
+    private fun noteMode(o: Output, sent: Boolean) {
+        o.missed.value = if (sent) o.missed.value - Missed.MODE else o.missed.value + Missed.MODE
     }
 
     fun video(action: VideoAction, deltaMs: Long = 0, volume: Int? = null, positionMs: Long? = null) {
@@ -1164,7 +1261,7 @@ class Controller(val platform: Platform) {
             VideoAction.VOLUME -> VideoCommand(action, volume = volume ?: 100)
             else -> VideoCommand(action)
         }
-        outs.value.forEach { it.client.video(cmd) }
+        outs.value.forEach { sendVideo(it, cmd) }
         if (dlnaTarget.value != null) scope.launch { runCatching { dlna.video(action, deltaMs) } }
     }
 

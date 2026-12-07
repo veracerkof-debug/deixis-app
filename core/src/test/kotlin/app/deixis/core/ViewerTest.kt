@@ -180,7 +180,22 @@ class ViewerTest {
         core.pageRenderer = PageRenderer { _, page, w -> calls += page to w; byteArrayOf(1, 2, 3) }
         assertTrue(http.get(url).bodyAsBytes().contentEquals(byteArrayOf(1, 2, 3)))
         http.get(url)
-        assertEquals(listOf(1 to 800), calls, "страница рисуется один раз и берётся из кэша")
+        assertEquals(listOf(1 to 960), calls, "страница рисуется один раз и берётся из кэша")
         sender.close()
+    }
+
+    @Test
+    fun viewerGetsBookWithoutDrawingCommands() = runBlocking {
+        core.apply(Show(BookContent(listOf(app.deixis.core.book.OpRect(0f, 0f, 1f, 1f, "panel", 0f)), 1.5f, title = "Урок")))
+        var got: ViewerState? = null
+        http.webSocket(method = HttpMethod.Get, host = "127.0.0.1", port = port, path = "/view/ws?k=${core.viewKey}") {
+            while (got == null) {
+                val text = withTimeout(5_000) { (incoming.receive() as Frame.Text).readText() }
+                if (text != VIEW_TICK) got = DeixisJson.decodeFromString(ViewerState.serializer(), text)
+            }
+        }
+        val c = got!!.content as BookContent
+        assertTrue(c.ops.isEmpty())
+        assertEquals("Урок", c.title)
     }
 }

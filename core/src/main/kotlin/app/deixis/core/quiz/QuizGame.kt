@@ -9,7 +9,7 @@ sealed interface JoinResult {
     /** [token] игрок хранит в браузере: по нему возвращается после обрыва связи. */
     data class Ok(val token: String, val name: String) : JoinResult
     data object Full : JoinResult
-    /** Игра уже идёт или закончена: новых игроков не принимает (вернуться по токену можно всегда). */
+    /** Вопрос открыт или игра закончена: новых игроков не принимает (вернуться по токену можно всегда). Между вопросами вход открыт. */
     data object Closed : JoinResult
     data object BadName : JoinResult
     data object NameTaken : JoinResult
@@ -65,9 +65,9 @@ class QuizGame(
     val question: QuizQuestion? get() = quiz.questions.getOrNull(index)
     val playerCount: Int get() = players.size
 
-    /** Игрок входит по имени. Имена уникальны без учёта регистра. */
+    /** Игрок входит по имени. Имена уникальны без учёта регистра. Опоздавший входит между вопросами (результат), с нулём очков. */
     fun join(rawName: String): JoinResult {
-        if (phase != GamePhase.LOBBY) return JoinResult.Closed
+        if (phase != GamePhase.LOBBY && phase != GamePhase.REVEAL) return JoinResult.Closed
         val name = cleanName(rawName) ?: return JoinResult.BadName
         if (players.size >= MAX_PLAYERS) return JoinResult.Full
         if (!names.add(name.lowercase())) return JoinResult.NameTaken
@@ -82,6 +82,13 @@ class QuizGame(
     fun kick(token: String) {
         val p = players.remove(token) ?: return
         names.remove(p.name.lowercase())
+    }
+
+    /** Убрать игрока по имени (ведущий видит имена, не токены). Возвращает токен убранного или null. */
+    fun kickByName(name: String): String? {
+        val p = players.values.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: return null
+        kick(p.token)
+        return p.token
     }
 
     /** Начать игру: открывается первый вопрос. */

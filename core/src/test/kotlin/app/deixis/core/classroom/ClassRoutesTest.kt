@@ -26,10 +26,11 @@ class ClassRoutesTest {
     private val clock = TestClock()
     private var room: ClassSession? = ClassSession("Класс", "424242", clock)
     private val server = embeddedServer(io.ktor.server.cio.CIO, port = 0, host = "127.0.0.1") {
-        routing { classRoutes({ room }, { request.headers["Authorization"] == "Bearer teacher" }) }
+        routing { classRoutes({ room }, { request.headers["Authorization"] == "Bearer teacher" }, { book }) }
     }.also { it.start(wait = false) }
     private val port = runBlocking { server.engine.resolvedConnectors().first().port }
     private val http = HttpClient(CIO)
+    private var book: app.deixis.core.book.BookFile? = null
 
     @AfterTest
     fun stop() { http.close(); server.stop(0, 0) }
@@ -43,6 +44,21 @@ class ClassRoutesTest {
     private fun url(p: String) = "http://127.0.0.1:$port$p"
 
     private val quiz = ClassTask("t1", "Урок", listOf(listOf(single("q1", "Какая река длиннее?", "Волга", "Дон", "Урал"))))
+
+    @Test
+    fun bookIsRenderedOncePerBookAndLanguage() = runBlocking<Unit> {
+        assertEquals(HttpStatusCode.NotFound, http.get(url("/class/book")).status)
+        book = app.deixis.core.book.BookFile(id = "b1", title = "Первая", chapters = emptyList())
+        val a = http.get(url("/class/book?lang=ru")).bodyAsText()
+        assertTrue(a.contains("Первая"))
+        assertEquals(a, http.get(url("/class/book?lang=ru")).bodyAsText())
+        // Другая книга — другой текст: кэш не залипает.
+        book = app.deixis.core.book.BookFile(id = "b2", title = "Вторая", chapters = emptyList())
+        val b = http.get(url("/class/book?lang=ru")).bodyAsText()
+        assertTrue(b.contains("Вторая") && !b.contains("Первая"))
+        book = null
+        assertEquals(HttpStatusCode.NotFound, http.get(url("/class/book")).status)
+    }
 
     @Test
     fun studentPlaysARoundOverHttpAndTeacherSeesIt() = runBlocking<Unit> {

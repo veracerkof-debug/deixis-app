@@ -82,7 +82,7 @@
 
   var S = {
     deviceId: store('local', 'deixis.class.device') || '', name: store('local', 'deixis.class.name') || '',
-    code: '', key: store('session', 'deixis.class.key') || '', joined: false, nameByTeacher: false, namesLocked: false,
+    code: '', key: store('local', 'deixis.class.key') || '', joined: false, nameByTeacher: false, namesLocked: false,
     fair: '', info: { book: false, view: null }, polls: 0, timer: 0, poller: 0, error: '',
   };
   if (!S.deviceId) { S.deviceId = rid(); store('local', 'deixis.class.device', S.deviceId); }
@@ -147,7 +147,7 @@
       var j = r.json;
       if (j.type === 'error') { S.error = errText(j.code); if (j.code === 'kicked' || j.code === 'closed') viewEnd(S.error); return j.code === 'kicked' || j.code === 'closed'; }
       S.error = ''; S.joined = true; S.key = j.key; S.name = j.name; S.nameByTeacher = !!j.nameByTeacher;
-      store('local', 'deixis.class.name', S.name); store('session', 'deixis.class.key', S.key);
+      store('local', 'deixis.class.name', S.name); store('local', 'deixis.class.key', S.key);
       S.fair = j.shuffledQuestions && j.shuffledOptions ? t('fair') : j.shuffledQuestions ? t('fairQ') : j.shuffledOptions ? t('fairO') : '';
       loadInfo(); S.polls = 0; poll();
       return true;
@@ -159,7 +159,7 @@
   }
 
   function viewEnd(text) {
-    stopTimers(); S.joined = false; S.key = ''; store('session', 'deixis.class.key', '');
+    stopTimers(); S.joined = false; S.key = ''; store('local', 'deixis.class.key', '');
     show([h('h1', { text: t('title') }), h('div', { class: 'msg', role: 'alert', text: text })]);
   }
 
@@ -186,7 +186,7 @@
     if (code === 'closed') return viewEnd(t('e_closed'));
     api('/api/class/join', { code: S.code, deviceId: S.deviceId, name: S.name }).then(function (r) {
       var j = r && r.json;
-      if (j && j.type === 'joined') { S.key = j.key; store('session', 'deixis.class.key', S.key); S.poller = setTimeout(poll, 500); }
+      if (j && j.type === 'joined') { S.key = j.key; store('local', 'deixis.class.key', S.key); S.poller = setTimeout(poll, 500); }
       else if (j && j.type === 'error' && j.code === 'kicked') viewEnd(t('removed'));
       else if (j && j.type === 'error') viewEnd(errText(j.code));
       else S.poller = setTimeout(poll, 3000);
@@ -223,7 +223,7 @@
       h('button', { text: t('leave'), onclick: leave })]);
   }
 
-  function leave() { stopTimers(); S.joined = false; S.key = ''; store('session', 'deixis.class.key', ''); S.error = ''; viewJoin(); }
+  function leave() { stopTimers(); S.joined = false; S.key = ''; store('local', 'deixis.class.key', ''); S.error = ''; viewJoin(); }
 
   function viewDone(d) {
     stopTimers();

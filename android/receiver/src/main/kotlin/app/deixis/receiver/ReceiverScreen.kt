@@ -24,6 +24,21 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -84,6 +99,8 @@ fun ReceiverScreen(
     showIdleInfo: Boolean = true,
     /** Экран может обрезать края (телевизор): текст отступает дальше от краёв. */
     overscan: Boolean = false,
+    /** Закрыть приложение и остановить приём. Кнопка «Выйти» есть только на экране подключения, показа под ней нет. */
+    onExit: (() -> Unit)? = null,
 ) {
     val state by runtime.core.state.collectAsState()
     val pin by runtime.pin.collectAsState()
@@ -93,6 +110,18 @@ fun ReceiverScreen(
     val content = if (state.light != null) null else state.content
     val mode = state.mode
     val video = content as? VideoContent
+    // QR и PIN в зале видит кто угодно: заставка подключения стоит только там, где экрану ещё не подключён ни один пульт
+    // (иначе его нечем управлять) — как `idleInHall` на компьютере. Дальше в зале чёрный экран; оператору подключение
+    // доступно в пульте, в зал оно выводится его кнопкой «QR и код на экран» или действием на самом экране
+    // (ОК на пульте ДУ, удержание касанием) — на [REVEAL_MS].
+    val peers by runtime.core.peers.state.collectAsState()
+    val operatorless = remember(peers, state.content) { runtime.core.pairing.senders().isEmpty() }
+    var revealed by remember { mutableStateOf(false) }
+    LaunchedEffect(revealed) { if (revealed) { delay(REVEAL_MS); revealed = false } }
+    val idleVisible = content == null && showIdleInfo && (operatorless || revealed)
+    val idleHidden = content == null && showIdleInfo && !idleVisible
+    val reveal = remember { FocusRequester() }
+    LaunchedEffect(idleHidden) { if (idleHidden) runCatching { reveal.requestFocus() } }
 
     LaunchedEffect(video?.file?.sha256) {
         runtime.core.reportError(null)
@@ -119,7 +148,19 @@ fun ReceiverScreen(
         }
     }
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    Box(
+        Modifier.fillMaxSize().background(Color.Black)
+            .then(
+                if (idleHidden) Modifier
+                    .focusRequester(reveal).focusable()
+                    .onPreviewKeyEvent { e ->
+                        val ok = e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter
+                        if (ok && e.type == KeyEventType.KeyUp) { revealed = true; true } else ok
+                    }
+                    .pointerInput(Unit) { detectTapGestures(onLongPress = { revealed = true }) }
+                else Modifier,
+            ),
+    ) {
         // Видеофон — самый нижний слой: играет без перерыва, пока у слайдов тот же фон; смена — плавная.
         val backdropRef = (content as? TextContent)?.style?.backgroundVideo ?: (content as? ScriptureContent)?.style?.backgroundVideo
             ?: (content as? app.deixis.core.CountdownContent)?.style?.backgroundVideo
@@ -133,13 +174,14 @@ fun ReceiverScreen(
         (content as? ScreenContent)?.let { ScreenSurface(runtime, it, sound = mode == Mode.NORMAL) }
         when {
             // «QR и код на экран» по кнопке оператора — поверх показа, пока её не убрали.
-            state.connectCard -> IdleScreen(runtime.core.info.name, pin, address, when (state.connectKind) { "app" -> runtime.pairingAppUri(); "play" -> runtime.core.playUri(); else -> runtime.pairingUri() }, state.connectKind, version = runtime.core.info.appVersion + if (diag.isNotEmpty()) " · $diag" else "")
+            state.connectCard -> IdleScreen(runtime.core.info.name, pin, address, when (state.connectKind) { "app" -> runtime.pairingAppUri(); "play" -> runtime.core.playUri(); else -> runtime.pairingUri() }, state.connectKind, version = runtime.core.info.appVersion)
             // «Уйти с экранов»: окно уходит само (AwayFollower); пока оно ещё видно — чёрное.
             mode == Mode.BLACK || mode == Mode.AWAY -> Box(Modifier.fillMaxSize().background(Color.Black))
             // Своя картинка вместо знака: вписана целиком на чёрном.
             mode == Mode.LOGO && state.logoImage != null -> ImageSlide(runtime, ImageContent(state.logoImage!!))
             mode == Mode.LOGO -> Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) { LogoFull(state.logo) }
-            content == null -> if (showIdleInfo) IdleScreen(runtime.core.info.name, pin, address, runtime.pairingUri(), version = runtime.core.info.appVersion + if (diag.isNotEmpty()) " · $diag" else "") else Unit
+            // Диагностика сервера — только когда экран подключения вызван действием на самом экране.
+            content == null -> if (idleVisible) IdleScreen(runtime.core.info.name, pin, address, runtime.pairingUri(), version = runtime.core.info.appVersion + if (revealed && diag.isNotEmpty()) " · $diag" else "", onExit = onExit) else Unit
             content is TextContent -> TextSlide(runtime, content, clear = mode == Mode.CLEAR, overscan)
             content is ScriptureContent -> ScriptureSlide(runtime, content, clear = mode == Mode.CLEAR, overscan)
             content is app.deixis.core.CountdownContent -> CountdownSlide(runtime, content, clear = mode == Mode.CLEAR, overscan)
@@ -276,7 +318,7 @@ fun Wordmark(heightFraction: Float, color: Color = Color.White) {
 }
 
 @Composable
-private fun IdleScreen(name: String, pin: String, address: String?, pairingUri: String?, kind: String = "web", version: String = "") {
+private fun IdleScreen(name: String, pin: String, address: String?, pairingUri: String?, kind: String = "web", version: String = "", onExit: (() -> Unit)? = null) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val density = LocalDensity.current
         val w = with(density) { maxWidth.toPx() }
@@ -324,8 +366,71 @@ private fun IdleScreen(name: String, pin: String, address: String?, pairingUri: 
                 style = TextStyle(fontFamily = NotoSans, fontSize = sp(if (tall) 0.035f else 0.025f), color = Color.White.copy(alpha = 0.45f), textAlign = TextAlign.Center),
             )
         }
+        if (onExit != null) ExitControl(u, onExit, Modifier.align(Alignment.BottomEnd))
     }
 }
+
+/**
+ * «Выйти» на экране подключения: закрывает приложение и останавливает приём. Первое нажатие (ОК на пульте ДУ или касание)
+ * только спрашивает; фокус при этом на «Отмена», вопрос гаснет сам через [EXIT_ASK_MS]. Интерфейс — только на экране подключения,
+ * когда показа нет: сюда зал не смотрит как на слайд.
+ */
+@Composable
+private fun ExitControl(u: Float, onExit: () -> Unit, modifier: Modifier) {
+    val density = LocalDensity.current
+    fun sp(f: Float) = with(density) { (u * f).toSp() }
+    fun dp(f: Float): Dp = with(density) { (u * f).toDp() }
+    var asking by remember { mutableStateOf(false) }
+    val cancel = remember { FocusRequester() }
+    LaunchedEffect(asking) {
+        if (!asking) return@LaunchedEffect
+        runCatching { cancel.requestFocus() }
+        delay(EXIT_ASK_MS)
+        asking = false
+    }
+    Row(modifier.padding(dp(EXIT_MARGIN)), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(dp(EXIT_GAP))) {
+        if (!asking) ExitButton(Words.exit, u) { asking = true }
+        else {
+            BasicText(Words.exitAsk, style = TextStyle(fontFamily = NotoSans, fontSize = sp(EXIT_TEXT), color = Color.White.copy(alpha = EXIT_TEXT_ALPHA)))
+            ExitButton(Words.cancel, u, Modifier.focusRequester(cancel)) { asking = false }
+            ExitButton(Words.close, u) { onExit() }
+        }
+    }
+}
+
+@Composable
+private fun ExitButton(label: String, u: Float, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val density = LocalDensity.current
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(with(density) { (u * EXIT_RADIUS).toDp() })
+    Box(
+        modifier
+            .onFocusChanged { focused = it.isFocused }
+            .clip(shape)
+            .background(Color.White.copy(alpha = if (focused) EXIT_FILL_FOCUS else EXIT_FILL))
+            .then(if (focused) Modifier.border(with(density) { (u * EXIT_BORDER).toDp() }, Color.White, shape) else Modifier)
+            .clickable(onClick = onClick)
+            .padding(horizontal = with(density) { (u * EXIT_PAD_H).toDp() }, vertical = with(density) { (u * EXIT_PAD_V).toDp() }),
+    ) {
+        BasicText(label, style = TextStyle(fontFamily = NotoSans, fontSize = with(density) { (u * EXIT_TEXT).toSp() }, color = Color.White))
+    }
+}
+
+// Размеры кнопки «Выйти» — доли высоты кадра 16:9 (как у остальной заставки), без чисел в разметке.
+private const val EXIT_TEXT = 0.025f
+private const val EXIT_TEXT_ALPHA = 0.6f
+private const val EXIT_PAD_H = 0.022f
+private const val EXIT_PAD_V = 0.012f
+private const val EXIT_MARGIN = 0.03f
+private const val EXIT_GAP = 0.015f
+private const val EXIT_RADIUS = 0.012f
+private const val EXIT_BORDER = 0.003f
+private const val EXIT_FILL = 0.10f
+private const val EXIT_FILL_FOCUS = 0.28f
+private const val EXIT_ASK_MS = 8_000L
+
+/** Сколько экран подключения, вызванный действием на экране, остаётся в зале. */
+private const val REVEAL_MS = 60_000L
 
 @Composable
 private fun QrCode(text: String, modifier: Modifier) {

@@ -18,6 +18,7 @@ import io.ktor.server.request.receiveText
 import io.ktor.server.response.header
 import io.ktor.server.response.respondBytesWriter
 import io.ktor.server.response.respondText
+import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.put
@@ -310,7 +311,7 @@ class ReceiverCore(
             val missing = msg.overlays.files.firstOrNull { files.file(it.sha256) == null }
             if (missing != null) ErrorMsg("missing_file", "На приёмнике нет файла «${missing.name}»")
             // QR слоя — только открытые адреса: действующий код администратора в зал не выводится никогда.
-            else { _state.update { it.copy(overlays = msg.overlays.sanitized { text -> pairing.leaksAdminCode(text) }) }; null }
+            else { _state.update { it.copy(overlays = msg.overlays.sanitized { text -> pairing.leaksAdminCode(text) || pairing.leaksGuestInvite(text) }) }; null }
         }
         is VideoCommand -> {
             if (_state.value.content !is VideoContent) ErrorMsg("no_video", "Сейчас не идёт видео")
@@ -361,6 +362,9 @@ class ReceiverCore(
      */
     fun reportError(message: String?) = _state.update { it.copy(error = message) }
 }
+
+/** Не чаще раза в это время пульту уходит состояние, у которого изменилась только страница книги (указка). */
+internal const val BOOK_POINTER_SEND_MS = 100L
 
 /** Рисует страницу [page] PDF-файла шириной не больше [maxWidth] и возвращает PNG. */
 fun interface PageRenderer {
@@ -467,7 +471,7 @@ class ReceiverServer(
                     }
                 }
                 post("/holyrics/media") {
-                    if (!call.authorized()) return@post call.respondText("", status = HttpStatusCode.Unauthorized)
+                    if (!call.admin()) return@post call.respondText("", status = HttpStatusCode.Unauthorized)
                     val bridge = core.holyrics ?: return@post call.respondText("Этот приёмник не берёт файлы из Holyrics", status = HttpStatusCode.NotImplemented)
                     try {
                         val req = DeixisJson.decodeFromString(HolyricsMediaRequest.serializer(), call.receiveText())
@@ -506,6 +510,24 @@ class ReceiverServer(
                     val body = DeixisJson.encodeToString(AdminCodeInfo.serializer(), AdminCodeInfo(base.copy(pin = issued.code).toUri(), issued.expiresAt))
                     call.response.header("Cache-Control", "no-store")
                     call.respondText(body, ContentType.Application.Json)
+                }
+                // Приглашение докладчика: одноразовая ссылка гостя на несколько часов (?hours=1..24, по умолчанию 4). Только
+                // администратору; гость показывает и шлёт файлы, но не управляет экраном. В зал ссылка не уходит.
+                post("/api/pairing/guest-invite") {
+                    if (!call.admin()) return@post call.respondText("", status = HttpStatusCode.Unauthorized)
+                    val base = core.pairingUri?.invoke()?.let { PairingCode.parse(it) }
+                        ?: return@post call.respondText("", status = HttpStatusCode.NotImplemented)
+                    val hours = call.request.queryParameters["hours"]?.toLongOrNull()
+                    val issued = core.pairing.issueGuestInvite(hours?.let { it * 60 * 60_000L } ?: Pairing.GUEST_INVITE_TTL_MS)
+                    val body = DeixisJson.encodeToString(AdminCodeInfo.serializer(), AdminCodeInfo(base.copy(pin = issued.code).toUri(), issued.expiresAt))
+                    call.response.header("Cache-Control", "no-store")
+                    call.respondText(body, ContentType.Application.Json)
+                }
+                // Отозвать все приглашения гостей, ещё не использованные.
+                delete("/api/pairing/guest-invite") {
+                    if (!call.admin()) return@delete call.respondText("", status = HttpStatusCode.Unauthorized)
+                    core.pairing.revokeGuestInvites()
+                    call.respondText("", status = HttpStatusCode.NoContent)
                 }
                 // QR и код подключения — на экран по кнопке оператора (on=1) и обратно (on=0).
                 post("/api/connect-card") {
@@ -659,7 +681,7 @@ class ReceiverServer(
             is PairRequest -> when {
                 first.version != PROTOCOL_VERSION -> deny(DenyReason.INCOMPATIBLE_VERSION)
                 else -> when (val r = core.pairing.pair(first.pin, first.sender, call.clientAddress(), call.secure(), first.edition)) {
-                    is Pairing.Result.Ok -> if (core.pairing.policy.mode == AccessMode.OPEN || r.token == core.pairing.lastEco || r.token == core.pairing.lastAdmin || approved(first.sender)) { pairedToken = r.token; send(Frame.Text(Paired(r.token).encode())); true }
+                    is Pairing.Result.Ok -> if (core.pairing.policy.mode == AccessMode.OPEN || r.token == core.pairing.lastEco || r.token == core.pairing.lastAdmin || r.token == core.pairing.lastInvite || approved(first.sender)) { pairedToken = r.token; send(Frame.Text(Paired(r.token).encode())); true }
                         else { core.pairing.forget(r.token); deny(DenyReason.NOT_APPROVED) }
                     is Pairing.Result.Denied -> deny(r.reason)
                 }
@@ -677,7 +699,7 @@ class ReceiverServer(
         val addr = if (here) "это устройство" else call.clientAddress()
         Log.i(Log.Tag.CONN, "Пульт подключился: «$sender», $addr${if (call.secure()) ", TLS" else ""}${if (core.pairing.isDev(token)) ", Dev" else ""}")
         try {
-            serve(ws, here)
+            serve(ws, here, core.pairing.isGuest(token), token)
         } finally {
             core.peers.left(peerId)
             Log.i(Log.Tag.CONN, "Пульт отключился: «$sender», $addr")
@@ -694,7 +716,7 @@ class ReceiverServer(
         return core.peers.ask(sender, call.clientAddress()) != false
     }
 
-    private suspend fun serve(ws: io.ktor.server.websocket.DefaultWebSocketServerSession, here: Boolean) = with(ws) {
+    private suspend fun serve(ws: io.ktor.server.websocket.DefaultWebSocketServerSession, here: Boolean, guest: Boolean = false, token: String? = null) = with(ws) {
 
         // Подписка — до приветствия, и состояние в приветствии — то же, что первое в подписке. Иначе
         // команда, пришедшая сразу после входа (переподключение шлёт слайд мгновенно), меняла экран
@@ -702,10 +724,29 @@ class ReceiverServer(
         var welcomeState: ReceiverState? = null
         val welcomed = kotlinx.coroutines.CompletableDeferred<Unit>()
         val updates = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
-            core.state.collect { s ->
-                if (welcomeState == null) { welcomeState = s; return@collect }
-                welcomed.await()
+            // Указка книги меняет страницу до 30 раз в секунду, и каждый раз это всё состояние со всеми командами
+            // рисования. Пульту такие изменения шлются не чаще раза в BOOK_POINTER_SEND_MS (последнее — обязательно).
+            var lastSent: ReceiverState? = null
+            var lastSentAt = 0L
+            var pending: Job? = null
+            suspend fun push(s: ReceiverState) {
+                lastSent = s
+                lastSentAt = System.currentTimeMillis()
                 send(Frame.Text(Status(s).encode()))
+            }
+            core.state.collect { s ->
+                if (welcomeState == null) { welcomeState = s; lastSent = s; lastSentAt = System.currentTimeMillis(); return@collect }
+                welcomed.await()
+                val prev = lastSent
+                val prevBook = prev?.content as? BookContent
+                val book = s.content as? BookContent
+                val onlyPage = prevBook != null && book != null && prev.copy(content = null) == s.copy(content = null) &&
+                    prevBook.title == book.title && prevBook.ratio == book.ratio && prevBook.dark == book.dark
+                if (!onlyPage) { pending?.cancel(); pending = null; push(s); return@collect }
+                pending?.cancel()
+                val wait = BOOK_POINTER_SEND_MS - (System.currentTimeMillis() - lastSentAt)
+                if (wait <= 0) { pending = null; push(s) }
+                else pending = launch { kotlinx.coroutines.delay(wait); push(s) }
             }
         }
         send(Frame.Text(Welcome(PROTOCOL_VERSION, core.publicInfo(), welcomeState ?: core.state.value, core.viewKey).encode()))
@@ -718,11 +759,21 @@ class ReceiverServer(
             core.peers.approverJoined()
             peersFeed = launch { core.peers.state.collect { send(Frame.Text(Peers(it).encode())) } }
         }
-        if (here) becomeApprover()
+        if (here && !guest) becomeApprover()
         try {
             for (frame in incoming) {
                 if (frame !is Frame.Text) continue
-                when (val msg = decodeMsg(frame.readText())) {
+                // Гость по приглашению живёт до конца срока: просроченный токен сессию не продолжает.
+                if (guest && !core.pairing.isValid(token, call.secure())) return@with close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "expired"))
+                val msg = decodeMsg(frame.readText())
+                // Гость (открытый экран, приглашённый докладчик) только показывает и шлёт файлы: административные команды
+                // игнорируются, пульту уходит ошибка, показ не меняется (DECISIONS: гость открытого экрана).
+                if (guest && msg != null && isAdminCommand(msg)) {
+                    Log.w(Log.Tag.CONN, "Гость прислал административную команду, отклонено")
+                    send(Frame.Text(ErrorMsg("forbidden", "Гостю эта команда недоступна").encode()))
+                    continue
+                }
+                when (msg) {
                     null -> Unit
                     is Ping -> send(Frame.Text(Pong(msg.t).encode()))
                     is ApproverReady -> if (msg.on) becomeApprover()
@@ -737,6 +788,13 @@ class ReceiverServer(
             peersFeed?.let { it.cancel(); core.peers.approverLeft() }
         }
     }
+
+    /**
+     * Команды, которые гость не выполняет: управление залом (режим, область, слой, отсчёт «Сцены») и решения оператора
+     * (подтверждение входа, отключение). Гость — Show, VideoCommand, BookPointer, Ping и файлы.
+     */
+    private fun isAdminCommand(msg: Msg) = msg is ApproverReady || msg is ConnectAnswer || msg is Kick ||
+        msg is SetArea || msg is SetMode || msg is SetOverlays || msg is SetTimer
 
     /** Источник шлёт кадры экрана двоичными сообщениями. Новый источник вытесняет прежний. */
     private suspend fun handleStream(ws: io.ktor.server.websocket.DefaultWebSocketServerSession) = with(ws) {

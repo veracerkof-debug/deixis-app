@@ -48,7 +48,8 @@ class AndroidPlatform(private val app: Application) : Platform {
     }.getOrNull()
     override fun bundledTextbook(): Pair<String, InputStream>? = runCatching {
         val version = app.assets.open("textbook.version").use { it.readBytes().decodeToString().trim() }
-        version to app.assets.open("textbook.deixis-book.json.gz")
+        // Dev: книга с ответами лежит зашифрованной (.enc, BundledBook); старая открытая копия (.gz) — пока автор её не заменил.
+        version to runCatching { app.assets.open("textbook.deixis-book.enc") }.getOrElse { app.assets.open("textbook.deixis-book.json.gz") }
     }.getOrNull()
     override val filesDir: File get() = app.filesDir
     override val cacheDir: File get() = app.cacheDir

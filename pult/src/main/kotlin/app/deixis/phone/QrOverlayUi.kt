@@ -125,7 +125,11 @@ fun QrOverlaySection(c: Controller, ui: Ui) {
     for (q in o.qrs) QrItemEditor(c, ui, q, QrTargets.text(q.kind, QrTargets.baseOf(watch), watch, code.takeIf { q.kind == QrKind.CLASS }, custom.takeIf { q.kind == QrKind.CUSTOM }))
     if (o.qrs.isNotEmpty()) Pill(QL.removeAll) { c.setOverlays(o.copy(qrs = emptyList())) }
 
-    TeacherQr(c, ui)
+    val guest by c.guest.collectAsState()
+    if (!guest) {
+        TeacherQr(c, ui)
+        GuestInvite(c, ui)
+    }
 }
 
 /** Умолчания нового QR: один — средний в правом нижнем углу; следующие встают в тот же угол рядом. */

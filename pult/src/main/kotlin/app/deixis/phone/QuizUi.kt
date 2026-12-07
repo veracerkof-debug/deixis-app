@@ -223,12 +223,13 @@ private fun QuizHostPlay(c: Controller, ui: Ui, live: QuizHostSession.Live) {
     val p = P.current
     val st = live.state
     val file = live.file
-    if (st == null) { Note(L.offlineWait); return }
+    if (st == null) { Note(if (live.offline) L.quizOffline else L.offlineWait); Btn(L.quizEndGame, kind = BtnKind.RED) { c.quizHost.end(); ui.closeAll() }; return }
     Column(verticalArrangement = Arrangement.spacedBy(T.gap)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             Txt(file.title, T.fBody, p.ink, FontWeight.SemiBold, modifier = Modifier.weight(1f), lines = 1)
             Tag(L.quizLive, true)
         }
+        if (live.offline) Note(L.quizOffline) else if (live.cmdFailed) Note(L.quizCmdFailed)
         when (st.phase) {
             app.deixis.core.quiz.GamePhase.LOBBY -> {
                 GHead(L.quizJoinAt)
@@ -245,7 +246,7 @@ private fun QuizHostPlay(c: Controller, ui: Ui, live: QuizHostSession.Live) {
                     }
                 }
                 Txt(L.quizPlayersN(st.players.size), T.fBody, p.ink, FontWeight.SemiBold)
-                Txt(if (st.players.isEmpty()) L.quizNoPlayers else st.players.joinToString(", "), T.fSub, p.l2)
+                if (st.players.isEmpty()) Txt(L.quizNoPlayers, T.fSub, p.l2) else QuizKickList(c, st.players)
                 Note(L.quizJoinNote)
                 Btn(L.quizStart, kind = BtnKind.TINT, enabled = st.players.isNotEmpty()) { c.quizHost.command("start") }
             }
@@ -263,6 +264,7 @@ private fun QuizHostPlay(c: Controller, ui: Ui, live: QuizHostSession.Live) {
                 Txt(L.quizQuestionN(st.index + 1, st.total), T.fSub, p.l2)
                 q?.let { Txt(it.text, T.fMark, p.ink, FontWeight.SemiBold); QuizCounts(it, st, showRight = true) }
                 QuizBoard(st)
+                QuizKickList(c, st.players)
                 Btn(L.quizBoard) { c.quizHost.command("board") }
                 Btn(if (st.index + 1 < st.total) L.quizNext else L.quizToResult, kind = BtnKind.TINT) { c.quizHost.command("next") }
             }
@@ -273,6 +275,16 @@ private fun QuizHostPlay(c: Controller, ui: Ui, live: QuizHostSession.Live) {
         }
         Btn(L.quizEndGame, kind = BtnKind.RED) { c.quizHost.end(); ui.closeAll() }
     }
+}
+
+/** Игроки списком: касание выбирает игрока, вторая кнопка убирает его из игры (случайное касание ничего не делает). */
+@Composable
+private fun QuizKickList(c: Controller, names: List<String>) {
+    var sel by remember { mutableStateOf<String?>(null) }
+    Group {
+        names.forEach { n -> Cell(n, null, "phone", chevron = null, open = n == sel, onClick = { sel = if (sel == n) null else n }) }
+    }
+    sel?.takeIf { it in names }?.let { n -> Btn(L.quizKick(n), kind = BtnKind.RED) { c.quizHost.kick(n); sel = null } }
 }
 
 /** Оставшееся время вопроса у ведущего: от последнего ответа экрана, плавно между опросами. */

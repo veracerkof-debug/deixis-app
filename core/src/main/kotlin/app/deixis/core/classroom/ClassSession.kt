@@ -323,13 +323,15 @@ class ClassSession(
         if (task != null) {
             val list = s.attempts.getOrPut(task.id) { ArrayList() }
             val last = list.lastOrNull()
+            // Идущая попытка продолжается всегда: тот же вопрос, тот же токен и срок. Закрыли вкладку или потеряли ключ — зачётная
+            // попытка не сгорает, а «подсмотреть» другой вопрос пула повторным входом нельзя. Новая попытка — только после конца прежней.
             if (last == null) startAttempt(s, task, list)
-            else if (last.status == AttemptStatus.ACTIVE && !last.seenAny) Unit        // ничего не видел — повод для новой попытки нет
-            else if (list.size < task.maxAttempts) {
-                if (last.status == AttemptStatus.ACTIVE) abandon(s, last, task, ClassEventKind.REJOINED, "")
-                else event(s.deviceId, s.name, ClassEventKind.REJOINED, attempt = last.no, detail = "после завершения")
+            else if (last.status == AttemptStatus.ACTIVE) {
+                if (last.seenAny) event(s.deviceId, s.name, ClassEventKind.RESUMED, attempt = last.no, duringQuestion = last.issued != null)
+            } else if (list.size < task.maxAttempts) {
+                event(s.deviceId, s.name, ClassEventKind.REJOINED, attempt = last.no, detail = "после завершения")
                 startAttempt(s, task, list)
-            } else if (last.status == AttemptStatus.ACTIVE) event(s.deviceId, s.name, ClassEventKind.RESUMED, attempt = last.no, duringQuestion = last.issued != null)
+            }
             val cur = list.last()
             attemptNo = cur.no
             left = (task.maxAttempts - list.size).coerceAtLeast(0)

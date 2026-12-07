@@ -85,6 +85,11 @@ internal fun Route.quizRoutes(core: ReceiverCore, authorized: ApplicationCall.()
         if (!call.authorized()) return@post call.respondText("", status = HttpStatusCode.Unauthorized)
         call.respondText("", status = if (action()) HttpStatusCode.NoContent else HttpStatusCode.Conflict)
     }
+    post("/api/quiz/kick") {
+        if (!call.authorized()) return@post call.respondText("", status = HttpStatusCode.Unauthorized)
+        val name = call.request.queryParameters["name"]?.take(QuizGame.MAX_NAME * 2).orEmpty()
+        call.respondText("", status = if (name.isNotEmpty() && core.quiz.kick(name)) HttpStatusCode.NoContent else HttpStatusCode.Conflict)
+    }
     post("/api/quiz/end") {
         if (!call.authorized()) return@post call.respondText("", status = HttpStatusCode.Unauthorized)
         core.quiz.end()

@@ -46,7 +46,9 @@ class ScreenActivity : ComponentActivity() {
         ScreenRole.mark(this, true)
         LuminaireLaunch.markExited(this, false)
         player = VlcPlayer(this) { runtime.core.reportError(it) }
-        setContent { ReceiverScreen(runtime, player, overscan = isTelevision(this)) }
+        setContent { ReceiverScreen(runtime, player, overscan = isTelevision(this), onExit = { finishAndRemoveTask() }) }
+        // Окно в фоне не должно усыплять приёмник: служба с WakeLock на время режима экрана.
+        ScreenService.start(this)
         // «Уйти с экранов»: Deixis уходит назад, на экране — то, что под ним.
         followAway(runtime)
         guardBackOnHall()
@@ -66,7 +68,7 @@ class ScreenActivity : ComponentActivity() {
     override fun onDestroy() {
         player.release()
         // Выход из режима экрана закрывает приёмник: телефон больше не ждёт подключений.
-        if (isFinishing) { ScreenRuntime.stop(); ScreenRole.mark(this, false); LuminaireLaunch.markExited(this, true) }
+        if (isFinishing) { ScreenService.stop(this); ScreenRuntime.stop(); ScreenRole.mark(this, false); LuminaireLaunch.markExited(this, true) }
         super.onDestroy()
     }
 

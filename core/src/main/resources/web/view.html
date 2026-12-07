@@ -104,23 +104,24 @@ img, video { object-fit: contain; background: #000; }
 <div id="status"></div>
 <div id="bar"><button id="sound" class="hidden"></button><button id="full" class="hidden"></button></div>
 <div id="tap" class="hidden"></div>
+<noscript><p style="color:#fff;font:18px sans-serif;text-align:center;padding:2em">Включите JavaScript в браузере, чтобы смотреть показ.<br>Show uchun brauzerda JavaScript yoqilsin.<br>Turn on JavaScript in the browser to watch the show.</p></noscript>
 <script>
 "use strict";
 // Строки на трёх языках: русский (основной), узбекский латиницей, английский.
 const STRINGS = {
   ru: { wait: "Ожидание показа", lost: "Нет связи, переподключение…", sound: "Включить звук", mute: "Выключить звук",
         full: "Во весь экран", videoHere: "Это видео идёт на основном экране", badKey: "Ссылка устарела: нужен новый QR-код с экрана.",
-        screenHere: "Трансляция экрана идёт на основном экране",
+        screenHere: "Трансляция экрана идёт на основном экране", lookHall: "Смотрите на экране зала",
         tap: "Касание — показ на весь экран", now: "Сейчас", next: "Далее", noNext: "Нет следующего слайда",
         since: "С начала показа", black: "В зале чёрный экран", logo: "В зале логотип", clear: "В зале текст скрыт", away: "Deixis ушёл с экранов", screenShare: "Трансляция экрана" },
   uz: { wait: "Namoyish kutilmoqda", lost: "Aloqa yo‘q, qayta ulanmoqda…", sound: "Ovozni yoqish", mute: "Ovozni o‘chirish",
         full: "To‘liq ekran", videoHere: "Bu video asosiy ekranda ko‘rsatilmoqda", badKey: "Havola eskirgan: ekrandagi yangi QR-kod kerak.",
-        screenHere: "Ekran namoyishi asosiy ekranda ko‘rsatilmoqda",
+        screenHere: "Ekran namoyishi asosiy ekranda ko‘rsatilmoqda", lookHall: "Zal ekraniga qarang",
         tap: "Bir teginish — to‘liq ekranda ko‘rsatish", now: "Hozir", next: "Keyingi", noNext: "Keyingi slayd yo‘q",
         since: "Namoyish boshidan", black: "Zalda qora ekran", logo: "Zalda logotip", clear: "Zalda matn yashirilgan", away: "Deixis ekranlardan chiqdi", screenShare: "Ekran namoyishi" },
   en: { wait: "Waiting for the show", lost: "Connection lost, reconnecting…", sound: "Turn sound on", mute: "Turn sound off",
         full: "Full screen", videoHere: "This video is playing on the main screen", badKey: "This link has expired: a new QR code from the screen is needed.",
-        screenHere: "The screen is being shown on the main display",
+        screenHere: "The screen is being shown on the main display", lookHall: "Look at the hall screen",
         tap: "One tap — full screen", now: "Now", next: "Next", noNext: "No next slide",
         since: "Since start", black: "Black screen in the hall", logo: "Logo in the hall", clear: "Text hidden in the hall", away: "Deixis left the screens", screenShare: "Screen sharing" },
 };
@@ -128,8 +129,13 @@ const lang = (navigator.language || "ru").toLowerCase();
 const t = STRINGS[lang.startsWith("uz") ? "uz" : lang.startsWith("ru") ? "ru" : (lang.startsWith("en") ? "en" : "ru")];
 document.documentElement.lang = lang.slice(0, 2);
 
+// Значение или запасное, если его нет (вместо «??»: старые браузеры не знают этого оператора).
+function nz(v, d) { return v === null || v === undefined ? d : v; }
+
 const params = new URLSearchParams(location.search);
 const key = params.get("k") || "";
+// Ключ оператора (если ссылка с ним): без него экран в браузере не получает следующий слайд для вида «Сцена».
+const opToken = params.get("t") || "";
 // Превью в пульте: та же картинка, что в зале, но без кнопок и без второй закачки видео по Wi-Fi.
 const preview = params.get("preview") === "1";
 if (preview) document.documentElement.classList.add("preview");
@@ -157,6 +163,20 @@ function layout() {
   placeOverlay();
 }
 addEventListener("resize", layout);
+// Поворот экрана меняет нужный размер картинки: фото и страница PDF запрашиваются заново (по окончании поворота).
+let landscape = innerWidth > innerHeight, turnTimer = 0;
+function onTurn() {
+  const now = innerWidth > innerHeight;
+  if (now === landscape) return;
+  landscape = now;
+  clearTimeout(turnTimer);
+  turnTimer = setTimeout(() => {
+    const c = current && current.content;
+    if (c && (c.type === "image" || c.type === "pdf") && typeof render === "function") { lastKey = null; render(current); }
+  }, 400);
+}
+addEventListener("resize", onTurn);
+addEventListener("orientationchange", onTurn);
 // Шрифт слайда грузится с приёмника: после загрузки ширина букв другая, размер подбирается заново.
 if (document.fonts) document.fonts.addEventListener("loadingdone", () => { fitText(); if (outLayout === "stage") fitStage(); });
 layout();
@@ -237,7 +257,7 @@ function setBackdrop(ref) {
   backdrop.classList.add("on");
 }
 function stageBackground(st) {
-  stage.style.background = argb(st.background ?? 0xFF000000);
+  stage.style.background = argb(nz(st.background, 0xFF000000));
   if (st.backgroundImage) {
     stage.style.backgroundImage = `url("${url("/view/file/" + st.backgroundImage.sha256)}")`;
     stage.style.backgroundSize = "cover";
@@ -246,7 +266,7 @@ function stageBackground(st) {
 }
 function applyStyle(d, st, boxEl) {
   const flex = { LEFT: "flex-start", RIGHT: "flex-end", TOP: "flex-start", BOTTOM: "flex-end" };
-  d.style.color = argb(st.color ?? 0xFFFFFFFF);
+  d.style.color = argb(nz(st.color, 0xFFFFFFFF));
   d.style.textAlign = (st.align || "CENTER").toLowerCase();
   d.style.lineHeight = st.lineHeight || 1.2;
   if (d.classList.contains("text")) {
@@ -256,10 +276,10 @@ function applyStyle(d, st, boxEl) {
     d.style.justifyContent = flex[st.valign] || "center";
   }
   if (st.outline) {
-    d.style.webkitTextStroke = `${st.outlineWidth ?? 0.06}em ${argb(st.outlineColor ?? 0xE6000000)}`;
+    d.style.webkitTextStroke = `${nz(st.outlineWidth, 0.06)}em ${argb(nz(st.outlineColor, 0xE6000000))}`;
     d.style.paintOrder = "stroke fill";
   }
-  if (st.shadow !== false) d.style.textShadow = `0 .04em .16em ${argb(st.shadowColor ?? 0xB4000000)}`;
+  if (st.shadow !== false) d.style.textShadow = `0 .04em .16em ${argb(nz(st.shadowColor, 0xB4000000))}`;
   if (st.box != null && boxEl) {
     boxEl.style.background = argb(st.box);
     boxEl.style.padding = ".2em .35em";
@@ -429,8 +449,10 @@ function render(s) {
       const img = new Image();
       img.alt = "";
       img.decoding = "async";
-      if (c.type === "image") img.src = url("/view/file/" + c.file.sha256);
-      else img.src = url(`/view/page/${c.file.sha256}/${c.page}?w=${Math.min(2400, Math.round(Math.max(stage.clientWidth, 640) * (devicePixelRatio || 1)))}`);
+      // Размер просим по экрану: приёмник отдаёт уменьшенную копию (фото) или картинку страницы нужной ширины.
+      const dpr = devicePixelRatio || 1;
+      if (c.type === "image") img.src = url(`/view/file/${c.file.sha256}?w=${Math.min(2400, Math.round(Math.max(stage.clientWidth, stage.clientHeight, 640) * dpr))}`);
+      else img.src = url(`/view/page/${c.file.sha256}/${c.page}?w=${Math.min(2400, Math.round(Math.max(stage.clientWidth, 640) * dpr))}`);
       const swap = () => { if (lastKey !== k) return; stopScreen(); video = null; layout(); stage.style.background = "#000"; stage.replaceChildren(img); updateButtons(); };
       (img.decode ? img.decode() : Promise.reject()).then(swap, () => { img.onload = swap; img.onerror = swap; if (img.complete) swap(); });
       return;
@@ -473,6 +495,9 @@ function render(s) {
       showVideo(c);
     } else if (c.type === "screen") {
       showScreen();
+    } else if (c.type === "book" || c.type === "quiz") {
+      // Страницу книги и вопрос игры браузер не рисует: надпись вместо чёрного экрана (на выводе — чёрный).
+      stage.append(note(t.lookHall));
     }
     updateButtons();
   }
@@ -524,7 +549,7 @@ function showScreen() {
   v.muted = true; v.autoplay = true; v.playsInline = true; v.setAttribute("playsinline", "");
   v.disableRemotePlayback = true;
   stage.append(v);
-  let ws = null, ms = null, sb = null, queue = [], stopped = false, lastData = 0, restarting = 0;
+  let ws = null, ms = null, sb = null, queue = [], stopped = false, lastData = 0, restarting = 0, busy = false, busyPause = 2000;
   const fail = () => { stop(); if (screen === self) { screen = null; stage.replaceChildren(note(t.screenHere)); } };
   function open() {
     ms = new MS(); sb = null; queue = [];
@@ -547,13 +572,19 @@ function showScreen() {
           } else if (sb.changeType) { try { sb.changeType(type); } catch (err) {} }
           return;
         }
+        if (busy) { busy = false; busyPause = 2000; stage.replaceChildren(v); }
         ws.send("a"); // подтверждение: приёмник не шлёт больше, чем доходит
         if (!sb) return;
         if (queue.length > 30) return restart(); // браузер не успевает: начать заново со свежего кадра
         queue.push(e.data);
         pump();
       };
-      ws.onclose = () => { if (!stopped) restart(); };
+      ws.onclose = (e) => {
+        if (stopped) return;
+        // 1013: зрителей трансляции уже слишком много. Не стучаться каждые полсекунды: пауза растёт до 30 секунд.
+        if (e && e.code === 1013) { busy = true; stage.replaceChildren(note(t.screenHere)); restart(busyPause); busyPause = Math.min(busyPause * 2, 30000); }
+        else restart();
+      };
     }, { once: true });
   }
   function pump() {
@@ -566,9 +597,9 @@ function showScreen() {
     const from = v.buffered.start(0), to = v.currentTime - (all ? 0.5 : 10);
     if (to > from) { try { sb.remove(from, to); } catch (err) {} }
   }
-  function restart() {
+  function restart(delay) {
     if (stopped || restarting) return;
-    restarting = setTimeout(() => { restarting = 0; close(); if (!stopped) open(); }, 500);
+    restarting = setTimeout(() => { restarting = 0; close(); if (!stopped) open(); }, delay || 500);
   }
   function close() {
     if (ws) { ws.onclose = null; ws.close(); ws = null; }
@@ -633,7 +664,8 @@ soundBtn.addEventListener("click", () => {
 });
 fullBtn.addEventListener("click", () => {
   const el = document.documentElement;
-  (el.requestFullscreen || el.webkitRequestFullscreen)?.call(el);
+  const rf = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (rf) rf.call(el);
 });
 document.addEventListener("fullscreenchange", updateButtons);
 
@@ -760,7 +792,7 @@ function onGesture() {
   tapped = true;
   tap.classList.add("hidden");
   const el = document.documentElement;
-  try { const r = (el.requestFullscreen || el.webkitRequestFullscreen)?.call(el, { navigationUI: "hide" }); if (r && r.catch) r.catch(() => {}); } catch (e) {}
+  try { const rf = el.requestFullscreen || el.webkitRequestFullscreen; const r = rf ? rf.call(el, { navigationUI: "hide" }) : null; if (r && r.catch) r.catch(() => {}); } catch (e) {}
   keepAwake();
   // Касание разрешает звук: зал слышит видео.
   if (outLayout === "hall") { muted = false; if (video) { video.muted = false; video.play().catch(() => {}); } }
@@ -892,7 +924,7 @@ function drawOverlay() {
 placeOverlay();
 
 function connect() {
-  const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + url(preview ? "/view/ws?preview=1" : screenMode ? "/view/ws?screen=1" : "/view/ws"));
+  const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + url(preview ? "/view/ws?preview=1" : screenMode ? "/view/ws?screen=1" + (opToken ? "&t=" + encodeURIComponent(opToken) : "") : "/view/ws"));
   let lastMessage = performance.now();
   // Если 6 секунд нет даже сигнала «жив», связь считается потерянной: переподключаемся, а не висим с замёрзшим кадром.
   const watchdog = setInterval(() => { if (performance.now() - lastMessage > 6000) ws.close(); }, 1000);

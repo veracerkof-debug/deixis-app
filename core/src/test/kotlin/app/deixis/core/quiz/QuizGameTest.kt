@@ -40,7 +40,7 @@ class QuizGameTest {
         assertEquals(GamePhase.LOBBY, g.phase)
         assertTrue(g.start())
         assertFalse(g.start())
-        assertEquals(JoinResult.Closed, g.join("Поздний"))
+        assertEquals(JoinResult.Closed, g.join("Поздний"), "вопрос открыт")
         assertEquals("Аня", g.rejoin(t), "по токену вернуться можно")
         assertNull(g.rejoin("чужой"))
     }
@@ -132,8 +132,32 @@ class QuizGameTest {
         val s = g.standings()
         assertEquals(listOf("Аня" to 1, "Борис" to 1, "Вика" to 3), s.map { it.name to it.rank })
         g.kick(c)
-        assertIs<JoinResult.Closed>(g.join("Вика"), "игра идёт, новые не входят")
-        assertEquals(2, g.playerCount)
+        assertIs<JoinResult.Ok>(g.join("Вика"), "между вопросами опоздавший входит (результат)")
+        assertEquals(3, g.playerCount)
+        assertEquals(0, g.standings().first { it.name == "Вика" }.score)
+    }
+
+    @Test
+    fun lateJoinIsClosedWhileTheQuestionIsOpenAndAfterTheEnd() {
+        val g = game(tf)
+        g.add("Аня")
+        g.start()
+        assertEquals(JoinResult.Closed, g.join("Поздний"), "вопрос открыт")
+        g.closeQuestion()
+        assertIs<JoinResult.Ok>(g.join("Поздний"))
+        g.next()
+        assertEquals(GamePhase.FINISHED, g.phase)
+        assertEquals(JoinResult.Closed, g.join("Совсем поздний"))
+    }
+
+    @Test
+    fun kickByNameIgnoresCaseAndFreesTheName() {
+        val g = game(tf)
+        val t = g.add("Аня")
+        assertEquals(t, g.kickByName("аня"))
+        assertNull(g.kickByName("аня"))
+        assertEquals(0, g.playerCount)
+        assertIs<JoinResult.Ok>(g.join("Аня"))
     }
 
     @Test

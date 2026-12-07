@@ -14,12 +14,17 @@ import io.ktor.server.websocket.webSocket
 import io.ktor.websocket.CloseReason
 import io.ktor.websocket.Frame
 import io.ktor.websocket.close
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 
 /** Что получает браузер зрителя: только то, что видит зал. Ошибки и служебные сведения сюда не попадают. */
@@ -41,6 +46,20 @@ data class ViewerState(
     /** Своя картинка на «Логотипе»: страница берёт её как /view/file/хэш. */
     val logoImage: FileRef? = null,
 )
+
+/**
+ * Что из содержимого уходит браузеру зрителя. Страницу книги и вопрос игры браузер не рисует (на странице зрителя —
+ * надпись «смотрите на экране зала»), поэтому команды рисования и тексты вопроса до зрителей не доходят:
+ * указка, двигающаяся до 30 раз в секунду, их не будит, а ответы не покидают зал.
+ */
+internal fun Content?.forViewer(): Content? = when (this) {
+    is BookContent -> BookContent(ops = emptyList(), ratio = ratio, dark = dark, title = title)
+    is QuizContent -> QuizContent(index = 0, total = 0, text = "", options = emptyList())
+    else -> this
+}
+
+/** Экрану в браузере следующий слайд отдаётся только с локального адреса или по ключу оператора (`t=`), не по ключу зрителей. */
+internal fun screenNextAllowed(loopback: Boolean, operatorToken: Boolean): Boolean = loopback || operatorToken
 
 /** Код закрытия WebSocket, если ключ в ссылке неверный или устарел. */
 const val VIEW_BAD_KEY: Short = 4001
@@ -64,8 +83,28 @@ internal const val VIEW_STREAM_WINDOW = 10
  */
 internal fun Route.viewerRoutes(core: ReceiverCore) {
     val videoStreams = java.util.concurrent.atomic.AtomicInteger()
-    val pages = object : LinkedHashMap<String, ByteArray>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ByteArray>?) = size > 12
+    // Картинки страниц и уменьшенные фото для зрителей. Свой кэш: зал и пульт им не пользуются, зрители не вытесняют зал.
+    val pages = object : LinkedHashMap<String, ViewerImage>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ViewerImage>?) = size > VIEW_IMAGE_CACHE
+    }
+    // Один рендер на ключ: сорок телефонов, открывших одну страницу, ждут один и тот же результат.
+    val inflight = HashMap<String, Deferred<ViewerImage?>>()
+    val renderScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    val renderSlots = Semaphore(VIEW_RENDERS)
+    suspend fun image(key: String, make: () -> ViewerImage?): ViewerImage? {
+        synchronized(pages) { pages[key] }?.let { return it }
+        val job = synchronized(inflight) {
+            inflight.getOrPut(key) {
+                renderScope.async {
+                    try {
+                        renderSlots.withPermit { make() }?.also { r -> synchronized(pages) { pages[key] = r } }
+                    } finally {
+                        synchronized(inflight) { inflight.remove(key) }
+                    }
+                }
+            }
+        }
+        return job.await()
     }
 
     // `?screen=1` — та же страница в роли экрана вывода (телевизор с браузером, ноутбук, планшет).
@@ -94,9 +133,13 @@ internal fun Route.viewerRoutes(core: ReceiverCore) {
         val screen = call.request.queryParameters["screen"] == "1"
         val preview = call.request.queryParameters["preview"] == "1" || screen
         if (!preview) core.viewerJoined()
+        val withNext = screen && screenNextAllowed(
+            call.request.local.remoteAddress in VIEW_LOOPBACK,
+            call.request.queryParameters["t"].let { tk -> tk != null && core.pairing.isValid(tk) && !core.pairing.isGuest(tk) },
+        )
         val updates = launch {
             core.state
-                .map { ViewerState(it.content, it.mode, it.video, next = if (screen) it.next else null, startedAt = core.showStartedAt, overlays = it.overlays, logo = it.logo, logoImage = it.logoImage) }
+                .map { ViewerState(it.content.forViewer(), it.mode, it.video, next = if (withNext) it.next.forViewer() else null, startedAt = core.showStartedAt, overlays = it.overlays, logo = it.logo, logoImage = it.logoImage) }
                 .distinctUntilChanged()
                 .collect { send(Frame.Text(DeixisJson.encodeToString(ViewerState.serializer(), it.copy(now = System.currentTimeMillis())))) }
         }
@@ -150,6 +193,16 @@ internal fun Route.viewerRoutes(core: ReceiverCore) {
         val ref = call.currentFile(core) ?: return@get
         val file = core.files.file(ref.sha256) ?: return@get call.respondText("", status = HttpStatusCode.NotFound)
         val type = runCatching { ContentType.parse(ref.mime) }.getOrDefault(ContentType.Application.OctetStream)
+        // Фото целиком в оригинале (десятки мегабайт) телефонам не нужны: по `w` отдаётся уменьшенная копия с кэшем.
+        val want = call.request.queryParameters["w"]?.toIntOrNull()
+        if (want != null && type.contentType == "image" && (type.contentSubtype == "jpeg" || type.contentSubtype == "png")) {
+            val w = snapViewWidth(want)
+            val small = try { image("photo:${ref.sha256}:$w") { ViewerImages.scaledPhoto(file, w, type.contentSubtype == "jpeg") } } catch (e: Exception) { null }
+            if (small != null) {
+                call.response.header("Cache-Control", "private, max-age=3600")
+                return@get call.respondBytes(small.bytes, small.type)
+            }
+        }
         val isStream = type.contentType == "video" || type.contentType == "audio"
         if (isStream && videoStreams.incrementAndGet() > MAX_VIDEO_STREAMS) {
             videoStreams.decrementAndGet()
@@ -166,17 +219,18 @@ internal fun Route.viewerRoutes(core: ReceiverCore) {
     get("/view/page/{sha}/{page}") {
         val ref = call.currentFile(core) ?: return@get
         val page = call.parameters["page"]?.toIntOrNull() ?: return@get call.respondText("", status = HttpStatusCode.BadRequest)
-        val width = (call.request.queryParameters["w"]?.toIntOrNull() ?: 1600).coerceIn(320, 2400)
+        // Ширина округляется до нескольких значений: телефоны с разными окнами делят один рендер и один кэш.
+        val width = snapViewWidth(call.request.queryParameters["w"]?.toIntOrNull() ?: 1600)
         val renderer = core.pageRenderer ?: return@get call.respondText("", status = HttpStatusCode.NotImplemented)
         val file = core.files.file(ref.sha256) ?: return@get call.respondText("", status = HttpStatusCode.NotFound)
         val key = "${ref.sha256}:$page:$width"
-        val png = synchronized(pages) { pages[key] } ?: try {
-            withContext(Dispatchers.IO) { renderer.render(file, page, width) }.also { synchronized(pages) { pages[key] = it } }
+        val img = try {
+            image(key) { ViewerImages.pageImage(renderer.render(file, page, width)) }
         } catch (e: Exception) {
-            return@get call.respondText("", status = HttpStatusCode.UnprocessableEntity)
-        }
+            null
+        } ?: return@get call.respondText("", status = HttpStatusCode.UnprocessableEntity)
         call.response.header("Cache-Control", "private, max-age=3600")
-        call.respondBytes(png, ContentType.Image.PNG)
+        call.respondBytes(img.bytes, img.type)
     }
 }
 
@@ -215,6 +269,140 @@ internal suspend fun fmp4Stream(
             sentConfig = cfg
         }
         mux?.let { onData(it.fragment(s)) }
+    }
+}
+
+/** Готовая картинка для зрителя: байты и тип. */
+internal class ViewerImage(val bytes: ByteArray, val type: ContentType)
+
+/** Записей в кэше картинок зрителей. */
+private const val VIEW_IMAGE_CACHE = 16
+
+/** Сколько страниц и фото рисуется для зрителей одновременно: остальные ждут, зал не задыхается. */
+private const val VIEW_RENDERS = 2
+
+private val VIEW_WIDTHS = intArrayOf(640, 960, 1280, 1600, 2400)
+
+/** Ближайшая сверху из нескольких ширин: разные телефоны просят одну и ту же картинку. */
+internal fun snapViewWidth(w: Int): Int = VIEW_WIDTHS.firstOrNull { it >= w } ?: VIEW_WIDTHS.last()
+
+private val VIEW_LOOPBACK = setOf("127.0.0.1", "::1", "0:0:0:0:0:0:0:1", "localhost")
+
+/**
+ * Перекодирование картинок для зрителей. Там, где нет `javax.imageio` (Android), каждая функция возвращает null,
+ * и отдаётся то, что есть: PNG страницы или оригинал фото. Любой сбой — тоже null: зрителю лучше большой файл, чем пустой экран.
+ */
+internal object ViewerImages {
+    private const val PAGE_QUALITY = 0.8f
+    private const val PHOTO_QUALITY = 0.85f
+    /** Меньше этого фото не трогаем: выигрыш не стоит пересжатия. */
+    private const val PHOTO_MIN_BYTES = 400_000L
+    /** Больше этого (пикселей) не разбираем: на слабом экране это память. */
+    private const val PHOTO_MAX_PIXELS = 60_000_000L
+
+    /** PNG страницы → JPEG (~80). Если JPEG вышел не меньше PNG (чертёж, плоская заливка) — остаётся PNG. */
+    fun pageImage(png: ByteArray): ViewerImage {
+        val jpeg = try { jpegOf(javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(png)), PAGE_QUALITY) } catch (e: Throwable) { null }
+        return if (jpeg != null && jpeg.size < png.size) ViewerImage(jpeg, ContentType.Image.JPEG) else ViewerImage(png, ContentType.Image.PNG)
+    }
+
+    /** Уменьшенная до [maxSide] по длинной стороне копия фото; null — отдать оригинал. */
+    fun scaledPhoto(file: java.io.File, maxSide: Int, isJpeg: Boolean): ViewerImage? = try {
+        if (file.length() < PHOTO_MIN_BYTES || (isJpeg && jpegTurned(file))) null else scale(file, maxSide)
+    } catch (e: Throwable) { null }
+
+    private fun scale(file: java.io.File, maxSide: Int): ViewerImage? {
+        val input = javax.imageio.ImageIO.createImageInputStream(file) ?: return null
+        input.use {
+            val reader = javax.imageio.ImageIO.getImageReaders(input).takeIf { r -> r.hasNext() }?.next() ?: return null
+            try {
+                reader.setInput(input, true, true)
+                val w = reader.getWidth(0)
+                val h = reader.getHeight(0)
+                if (maxOf(w, h) <= maxSide || w.toLong() * h > PHOTO_MAX_PIXELS) return null
+                val param = reader.defaultReadParam
+                val step = maxOf(1, maxOf(w, h) / (maxSide * 2)) // грубое прореживание при чтении: не держим в памяти весь кадр
+                if (step > 1) param.setSourceSubsampling(step, step, 0, 0)
+                val src = reader.read(0, param)
+                if (src.colorModel.hasAlpha()) return null
+                val k = maxSide.toDouble() / maxOf(src.width, src.height)
+                val dst = if (k >= 1.0) src else {
+                    val nw = maxOf(1, (src.width * k).toInt())
+                    val nh = maxOf(1, (src.height * k).toInt())
+                    java.awt.image.BufferedImage(nw, nh, java.awt.image.BufferedImage.TYPE_INT_RGB).also { out ->
+                        val g = out.createGraphics()
+                        g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR)
+                        g.drawImage(src, 0, 0, nw, nh, null)
+                        g.dispose()
+                    }
+                }
+                return jpegOf(dst, PHOTO_QUALITY)?.let { ViewerImage(it, ContentType.Image.JPEG) }
+            } finally {
+                reader.dispose()
+            }
+        }
+    }
+
+    private fun jpegOf(img: java.awt.image.BufferedImage?, quality: Float): ByteArray? {
+        if (img == null) return null
+        // JPEG без прозрачности: прозрачное — на белом, как на бумаге.
+        val rgb = java.awt.image.BufferedImage(img.width, img.height, java.awt.image.BufferedImage.TYPE_INT_RGB)
+        val g = rgb.createGraphics()
+        g.color = java.awt.Color.WHITE
+        g.fillRect(0, 0, img.width, img.height)
+        g.drawImage(img, 0, 0, null)
+        g.dispose()
+        val writer = javax.imageio.ImageIO.getImageWritersByFormatName("jpeg").takeIf { it.hasNext() }?.next() ?: return null
+        val out = java.io.ByteArrayOutputStream()
+        try {
+            val param = writer.defaultWriteParam
+            param.compressionMode = javax.imageio.ImageWriteParam.MODE_EXPLICIT
+            param.compressionQuality = quality
+            javax.imageio.ImageIO.createImageOutputStream(out).use { o ->
+                writer.output = o
+                writer.write(null, javax.imageio.IIOImage(rgb, null, null), param)
+            }
+        } finally {
+            writer.dispose()
+        }
+        return out.toByteArray()
+    }
+
+    /** У JPEG есть метка поворота (EXIF) не «как есть»: браузер её учтёт, а перекодированная копия — нет, поэтому оригинал. */
+    private fun jpegTurned(file: java.io.File): Boolean {
+        val head = file.inputStream().use { it.readNBytes(JPEG_HEAD) }
+        return exifOrientation(head).let { it != null && it != 1 }
+    }
+
+    private const val JPEG_HEAD = 65_536
+
+    /** Значение метки Orientation из EXIF в начале JPEG; null — метки нет. */
+    internal fun exifOrientation(b: ByteArray): Int? {
+        if (b.size < 4 || b[0] != 0xFF.toByte() || b[1] != 0xD8.toByte()) return null
+        var i = 2
+        while (i + 4 <= b.size && b[i] == 0xFF.toByte()) {
+            val marker = b[i + 1].toInt() and 0xFF
+            val len = ((b[i + 2].toInt() and 0xFF) shl 8) or (b[i + 3].toInt() and 0xFF)
+            if (marker == 0xE1 && i + 10 <= b.size && String(b, i + 4, 4, Charsets.ISO_8859_1) == "Exif") {
+                val t = i + 10 // начало TIFF-заголовка
+                if (t + 8 > b.size) return null
+                val big = b[t] == 'M'.code.toByte()
+                fun u16(o: Int) = if (big) ((b[o].toInt() and 0xFF) shl 8) or (b[o + 1].toInt() and 0xFF) else ((b[o + 1].toInt() and 0xFF) shl 8) or (b[o].toInt() and 0xFF)
+                fun u32(o: Int) = if (big) (u16(o) shl 16) or u16(o + 2) else (u16(o + 2) shl 16) or u16(o)
+                val ifd = t + u32(t + 4)
+                if (ifd < t || ifd + 2 > b.size) return null
+                val n = u16(ifd)
+                for (e in 0 until n) {
+                    val o = ifd + 2 + e * 12
+                    if (o + 12 > b.size) return null
+                    if (u16(o) == 0x0112) return u16(o + 8)
+                }
+                return null
+            }
+            if (marker == 0xDA) return null
+            i += 2 + len
+        }
+        return null
     }
 }
 

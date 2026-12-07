@@ -222,6 +222,7 @@ class OutputWindow(
             override fun mousePressed(e: MouseEvent) { showCursor(); if (e.isPopupTrigger) popup(e) }
             override fun mouseReleased(e: MouseEvent) { if (e.isPopupTrigger) popup(e) }
             override fun mouseClicked(e: MouseEvent) {
+                if (SwingUtilities.isLeftMouseButton(e) && clickExit(e.x, e.y)) return
                 if (SwingUtilities.isLeftMouseButton(e) && e.clickCount == 2) host.setWindowed(id, mode != WindowMode.WINDOWED)
             }
         }
@@ -322,8 +323,42 @@ class OutputWindow(
     /** Окно зала спрятано: Deixis ушёл с экрана, на мониторе то, что под ним (рабочий стол, другая программа). */
     private var away = false
 
+    /** Кнопка «Выйти» на экране подключения ждёт подтверждения (первый щелчок был). */
+    private var askingExit = false
+    private val askTimer = Timer(EXIT_ASK_MS) { setAsking(false) }.apply { isRepeats = false }
+
+    private fun setAsking(v: Boolean) {
+        if (askingExit == v) return
+        askingExit = v
+        if (v) askTimer.restart() else askTimer.stop()
+        state?.let(::update)
+    }
+
+    /** Кнопка есть только у экрана подключения зала; вопрос — пока оператор не ответил или не прошло [EXIT_ASK_MS]. */
+    private fun withExit(s: FrameState): FrameState {
+        val idle = s.idle ?: return s
+        if (idle.exit == IdleExit.NONE) return s
+        val want = if (layout == OutputLayout.HALL && askingExit) IdleExit.ASK else IdleExit.BUTTON
+        return if (idle.exit == want) s else s.copy(idle = idle.copy(exit = want))
+    }
+
+    /** Щелчок по «Выйти» / «Отмена» / «Закрыть»; true — щелчок попал в кнопку. */
+    private fun clickExit(x: Int, y: Int): Boolean {
+        val s = state ?: return false
+        val idle = s.idle ?: return false
+        if (layout != OutputLayout.HALL || s.content != null || idle.exit == IdleExit.NONE) return false
+        val hit = ExitLayout.buttons(slide.width, slide.height, idle.exit == IdleExit.ASK).firstOrNull { it.contains(x, y) } ?: return false
+        when (hit.kind) {
+            ExitLayout.Kind.EXIT -> setAsking(true)
+            ExitLayout.Kind.CANCEL -> setAsking(false)
+            ExitLayout.Kind.CLOSE -> host.quit()
+        }
+        return true
+    }
+
     /** Новое состояние показа. Зал и титры перерисовываются, только если изменилось то, что они показывают. */
-    fun update(s: FrameState) {
+    fun update(raw: FrameState) {
+        val s = withExit(raw)
         state = s
         // «Уйти с экранов» прячет окно зала целиком; любой показ или другой режим — окно на месте, как было.
         val leave = layout == OutputLayout.HALL && s.mode == Mode.AWAY
@@ -753,6 +788,8 @@ class OutputWindow(
         const val WINDOWED_WIDTH = 960
         const val WINDOWED_HEIGHT = 540
         const val CURSOR_HIDE_MS = 2_000
+        /** Вопрос «Выйти?» на экране подключения гаснет сам. */
+        const val EXIT_ASK_MS = 8_000
         const val NATIVE_DELAY_MS = 300
         val HIDDEN_CURSOR: Cursor = Toolkit.getDefaultToolkit().createCustomCursor(BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB), Point(0, 0), "none")
     }

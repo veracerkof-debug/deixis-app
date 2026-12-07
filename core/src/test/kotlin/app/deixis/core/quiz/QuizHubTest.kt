@@ -154,13 +154,48 @@ class QuizHubTest {
         assertEquals(PlayOut.Error("name_taken"), dup.drain().single())
         assertEquals(PlayOut.Error("bad_name"), player("").drain().single())
         hub.start()
-        assertEquals(PlayOut.Error("closed"), player("Поздний").drain().single(), "после старта новые не входят")
+        assertEquals(PlayOut.Error("closed"), player("Поздний").drain().single(), "пока вопрос открыт, новые не входят")
         val a = hub.connect().let { Player(it.first, it.second) }
         hub.end()
         assertFalse(hub.active)
         assertNull(hub.hostState())
         hub.handle(a.id, PlayIn.Join("Х"))
         assertEquals(PlayOut.Closed, a.drain().last())
+    }
+
+    @Test
+    fun lateJoinerBetweenQuestionsWaitsAndDoesNotDisturbTheHallOrOthers() {
+        hub.open(json, null)
+        val a = player("Аня")
+        hub.start(); hub.closeQuestion()
+        a.drain()
+        val hall = shown.size
+        val late = player("Поздний")
+        assertEquals(listOf("joined", "lobby"), late.drain().map { if (it is PlayOut.Joined) "joined" else if (it is PlayOut.Lobby) "lobby" else "?" })
+        assertEquals(hall, shown.size, "зал не перерисован")
+        assertTrue(a.drain().isEmpty(), "результат у других не затёрт")
+        hub.next()
+        assertTrue(late.drain().any { it is PlayOut.Question }, "следующий вопрос пришёл и опоздавшему")
+    }
+
+    @Test
+    fun hostCanKickAPlayerAndHisPageIsToldAndForgets() {
+        hub.open(json, null)
+        val a = player("Аня"); val b = player("Борис")
+        a.drain(); b.drain()
+        assertFalse(hub.kick("Нет такого"))
+        assertTrue(hub.kick("аня"))
+        assertTrue(a.drain().contains(PlayOut.Removed))
+        assertEquals(listOf("Борис"), hub.hostState()!!.players)
+        hub.handle(a.id, PlayIn.Answer(listOf("a")))
+        assertEquals(PlayOut.Error("unknown_token"), a.drain().single(), "после удаления ответы не принимаются")
+    }
+
+    @Test
+    fun pingGetsPongEvenWithoutAGame() {
+        val (id, out) = hub.connect()
+        hub.handle(id, PlayIn.Ping)
+        assertEquals(PlayOut.Pong, out.tryReceive().getOrNull())
     }
 
     @Test

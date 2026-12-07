@@ -39,6 +39,76 @@ class Pairing(
     @Volatile var lastAdmin: String? = null
         private set
 
+    /** Токен, выданный по приглашению гостя ([redeemGuestInvite]): оператор сам позвал докладчика, «Разрешить» не ждёт. */
+    @Volatile var lastInvite: String? = null
+        private set
+
+    /** Одноразовые приглашения гостя («приглашённый докладчик»): двенадцать цифр и срок; действующих сразу несколько. */
+    private val guestInvites = mutableListOf<AdminCodeState>()
+
+    /**
+     * Выдаёт приглашение приглашённому докладчику: одноразовая ссылка (QR) на [ttlMs] (по умолчанию [GUEST_INVITE_TTL_MS], часы).
+     * Вход по ней даёт токен гостя ([isGuest]): показывает и шлёт файлы, но не управляет экраном; токен гаснет в тот же срок
+     * ([PairedSender.expiresAt]), а не через 90 дней. Само приглашение гаснет после первого входа.
+     */
+    @Synchronized
+    fun issueGuestInvite(ttlMs: Long = GUEST_INVITE_TTL_MS): IssuedAdminCode {
+        val now = clock()
+        guestInvites.removeAll { now > it.expiresAt }
+        while (guestInvites.size >= MAX_GUEST_INVITES) guestInvites.removeAt(0)
+        val code = (0 until GUEST_CODE_LENGTH).joinToString("") { random.nextInt(10).toString() }
+        val until = now + ttlMs.coerceIn(GUEST_INVITE_MIN_MS, GUEST_INVITE_MAX_MS)
+        guestInvites += AdminCodeState(code, until)
+        Log.i(Log.Tag.PAIR, "Выдано приглашение гостя (до ${(until - now) / 60_000} мин)")
+        return IssuedAdminCode(code, until)
+    }
+
+    @Synchronized
+    fun guestInvitesActive(): Int = guestInvites.count { clock() <= it.expiresAt }
+
+    /** Отозвать все выданные приглашения гостя и войти по ним уже нельзя; уже вошедшие гости остаются до своего срока. */
+    @Synchronized
+    fun revokeGuestInvites() { guestInvites.clear() }
+
+    /** [text] содержит действующее приглашение гостя: такой текст нельзя выводить в зал. */
+    @Synchronized
+    fun leaksGuestInvite(text: String): Boolean = guestInvites.any { clock() <= it.expiresAt && text.contains(it.code) }
+
+    /**
+     * Вход по приглашению: токен гостя (не администратора, не Dev) со сроком, равным сроку приглашения.
+     * Просроченное и повторное отклоняется; неверные коды считаются, как неверные PIN.
+     */
+    @Synchronized
+    fun redeemGuestInvite(code: String, sender: String, from: String? = null, secure: Boolean = false): Result {
+        val now = clock()
+        val local = from == null || from in LOOPBACK_ADDRESSES
+        val a = if (local) null else { if (from!! !in attempts) trimAttempts(); attempts.getOrPut(from) { Attempts() } }
+        if (a != null && now < a.lockedUntil) return Result.Denied(DenyReason.TOO_MANY_ATTEMPTS)
+        guestInvites.removeAll { now > it.expiresAt }
+        val live = guestInvites.firstOrNull { constantTimeEquals(code, it.code) }
+        if (live == null) {
+            if (a != null) {
+                a.failures++
+                if (a.failures >= MAX_FAILURES) {
+                    a.failures = 0
+                    a.lockedUntil = now + a.lockMs
+                    a.lockMs = (a.lockMs * 2).coerceAtMost(LOCK_MAX_MS)
+                    Log.w(Log.Tag.PAIR, "Приглашение гостя: $MAX_FAILURES неверных подряд с $from, пауза")
+                    return Result.Denied(DenyReason.TOO_MANY_ATTEMPTS)
+                }
+            }
+            Log.w(Log.Tag.PAIR, "Приглашение гостя отклонено: «$sender»${from?.let { ", адрес $it" }.orEmpty()}")
+            return Result.Denied(DenyReason.WRONG_PIN)
+        }
+        guestInvites.remove(live)
+        val token = ByteArray(32).also(random::nextBytes).joinToString("") { "%02x".format(it) }
+        tokens.add(PairedSender(token, sender, now, secure, guest = true, dev = false, expiresAt = live.expiresAt))
+        lastInvite = token
+        from?.let { attempts.remove(it) }
+        Log.i(Log.Tag.PAIR, "Вход гостя по приглашению: «$sender»${from?.let { ", адрес $it" }.orEmpty()}")
+        return Result.Ok(token)
+    }
+
     /** Одноразовый код входа администратором: десять цифр и срок. Один действующий за раз. */
     private class AdminCodeState(val code: String, val expiresAt: Long)
     private var adminCode: AdminCodeState? = null
@@ -132,6 +202,8 @@ class Pairing(
 
     @Synchronized
     fun pair(pin: String, sender: String, from: String? = null, secure: Boolean = false, edition: String = ""): Result {
+        // Двенадцать цифр — приглашение гостя (докладчика): токен гостя со сроком.
+        if (pin.length == GUEST_CODE_LENGTH && pin.all { it in '0'..'9' }) return redeemGuestInvite(pin, sender, from, secure)
         // Десять цифр — код входа администратором из QR учителя: свой путь, свой срок, права не гостя.
         if (pin.length == ADMIN_CODE_LENGTH && pin.all { it in '0'..'9' }) return redeemAdminCode(pin, sender, from, secure)
         val now = clock()
@@ -186,6 +258,10 @@ class Pairing(
             tokens.remove(s.token)
             return false
         }
+        if (s.expiresAt > 0 && now > s.expiresAt) {
+            tokens.remove(s.token)
+            return false
+        }
         if (s.secure && !secure) return false
         if (now - s.usedAt > TOUCH_EVERY_MS) tokens.touch(s.token, now)
         if (secure && !s.secure) tokens.markSecure(s.token)
@@ -235,6 +311,14 @@ class Pairing(
         const val ADMIN_CODE_LENGTH = 10
         /** Срок кода входа администратором: 5 минут. */
         const val ADMIN_CODE_TTL_MS = 5L * 60_000L
+        /** Приглашение гостя: двенадцать цифр (не пересекается с PIN 4–8 и кодом администратора 10). */
+        const val GUEST_CODE_LENGTH = 12
+        /** Срок приглашения и токена гостя по умолчанию: 4 часа; можно от 5 минут до суток. */
+        const val GUEST_INVITE_TTL_MS = 4L * 60 * 60_000L
+        const val GUEST_INVITE_MIN_MS = 5L * 60_000L
+        const val GUEST_INVITE_MAX_MS = 24L * 60 * 60_000L
+        /** Сколько приглашений действует одновременно: старейшее гаснет. */
+        private const val MAX_GUEST_INVITES = 16
         private val FIXED_PIN = Regex("[0-9]{4,8}")
         private val LOOPBACK_ADDRESSES = setOf("127.0.0.1", "::1", "0:0:0:0:0:0:0:1", "localhost")
     }
@@ -256,6 +340,8 @@ data class PairedSender(
     val guest: Boolean = false,
     /** Deixis Dev с проверенным ключом экосистемы: исключительные права администратора-разработчика ([Pairing.isDev]). */
     val dev: Boolean = false,
+    /** Токен гостя по приглашению ([Pairing.issueGuestInvite]) гаснет в этот момент (мс с 1970); 0 — без срока (обычные 90 дней). */
+    val expiresAt: Long = 0L,
 )
 
 interface TokenStore {

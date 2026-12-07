@@ -27,6 +27,10 @@ object Words {
     )
     val allow get() = t("Разрешить", "Ruxsat berish", "Allow")
     val reject get() = t("Отклонить", "Rad etish", "Reject")
+    val exit get() = t("Выйти", "Chiqish", "Exit")
+    val exitAsk get() = t("Закрыть Deixis и остановить приём?", "Deixis yopilib, qabul to‘xtatilsinmi?", "Close Deixis and stop receiving?")
+    val close get() = t("Закрыть", "Yopish", "Close")
+    val cancel get() = t("Отмена", "Bekor qilish", "Cancel")
     val browser get() = t("Браузер", "Brauzer", "Browser")
     fun moreWaiting(n: Int) = t("Ещё ждут: $n.", "Yana kutmoqda: $n.", "Also waiting: $n.")
 }

@@ -26,13 +26,19 @@ class TextbookSync(private val c: Controller, private val ui: Ui, private val sc
 
     /** Вшитый в сборку учебник (с ответами) ставится сам при первом входе и при новой сборке: ни сети, ни GitHub. */
     suspend fun installBundled() {
-        val (version, gz) = c.platform.bundledTextbook() ?: return
-        if (have == version && c.books.list.value.isNotEmpty()) return
+        val (version, raw) = c.platform.bundledTextbook() ?: return
+        if (have == version && c.books.list.value.isNotEmpty()) { raw.close(); return }
         busy = true; progress = "Установка учебника…"
         val ok = withContext(Dispatchers.IO) {
             runCatching {
+                var bytes = app.deixis.core.BundledBook.readAll(raw)
+                if (app.deixis.core.BundledBook.isEncrypted(bytes)) {
+                    // Зашифрованная книга: без ключа автора не открывается (ничего не ставится), с ним — расшифровывается один раз.
+                    val key = c.platform.prefs("license-dev").getString("priv", "") ?: ""
+                    bytes = app.deixis.core.BundledBook.decrypt(bytes, key, version) ?: return@runCatching null
+                }
                 val out = java.io.File(java.io.File(c.platform.cacheDir, "textbook").also { it.mkdirs() }, "bundled.json")
-                java.util.zip.GZIPInputStream(gz.buffered()).use { z -> out.outputStream().buffered().use { z.copyTo(it) } }
+                java.util.zip.GZIPInputStream(bytes.inputStream().buffered()).use { z -> out.outputStream().buffered().use { z.copyTo(it) } }
                 c.books.importTrusted(out).also { out.delete() }
             }.getOrNull() != null
         }

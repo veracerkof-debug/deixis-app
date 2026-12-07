@@ -169,7 +169,7 @@ fun LicenseIssueSheet(c: Controller, t: Target?) {
     GHead("Ключ автора")
     if (key.isBlank()) {
         Field("", "Закрытый ключ (вставить один раз)", single = false, minHeight = T.btn * 2) { key = it.filter { ch -> !ch.isWhitespace() }.take(400) }
-        Btn("Сохранить ключ", modifier = Modifier.padding(top = T.gapS)) { prefs.edit { putString("priv", key) }; ui.toast("Ключ сохранён") }
+        Btn("Сохранить ключ", modifier = Modifier.padding(top = T.gapS)) { prefs.edit { putString("priv", key) }; ui.toast("Ключ сохранён"); scope.launch { TextbookSync(c, ui, scope).installBundled() } }
     } else {
         Note("Ключ сохранён на этом устройстве.")
         Btn("Стереть ключ") { prefs.edit { remove("priv") }; key = "" }

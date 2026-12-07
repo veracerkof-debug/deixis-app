@@ -258,13 +258,17 @@ class ClassSessionTest {
         val r = Room()
         r.s.assign(ClassTask("t1", "Пул", listOf(pool)))
         var j = r.join("a")
-        var prev = r.ask(j, "a").text
+        var q0 = r.ask(j, "a")
+        var prev = q0.text
         val texts = mutableListOf(prev)
         repeat(2) {
+            // Новая попытка — только после конца прежней: пока она идёт, повторный вход её продолжает.
+            r.answer(j, "a", q0.token, q0.options.first().id)
             j = r.join("a")
             val cur = r.ask(j, "a")
             assertNotEquals(prev, cur.text, "после повторного входа вопрос тот же")
             assertEquals(it + 2, cur.attempt)
+            q0 = cur
             prev = cur.text
             texts += cur.text
         }
@@ -272,10 +276,9 @@ class ClassSessionTest {
         assertEquals(3, texts.toSet().size)
         // Прежние попытки засчитаны как сделанные.
         val row = r.s.board()!!.rows.single()
-        assertEquals(listOf("abandoned", "abandoned", "active"), row.attempts.map { it.status })
+        assertEquals(listOf("finished", "finished", "active"), row.attempts.map { it.status })
         assertEquals(2, row.reentries)
         assertTrue(row.flagged)
-        assertEquals(0, row.officialPercent)
     }
 
     @Test
@@ -284,10 +287,13 @@ class ClassSessionTest {
         val r = Room()
         r.s.assign(task(listOf(q), max = 4))
         var j = r.join("a")
-        val seen = mutableListOf(r.ask(j, "a").options.map { it.text })
+        var cur = r.ask(j, "a")
+        val seen = mutableListOf(cur.options.map { it.text })
         repeat(3) {
+            r.answer(j, "a", cur.token, cur.options.first().id)
             j = r.join("a")
-            seen += r.ask(j, "a").options.map { it.text }
+            cur = r.ask(j, "a")
+            seen += cur.options.map { it.text }
         }
         assertEquals(seen.size, seen.toSet().size, "порядок вариантов повторился: $seen")
     }
@@ -308,7 +314,7 @@ class ClassSessionTest {
             return out
         }
         val first = order()
-        j = r.join("a")
+        j = r.join("a")        // прежняя попытка кончилась: вход начинает новую
         val second = order()
         assertEquals(first.toSet(), second.toSet())
         assertNotEquals(first, second)
@@ -325,6 +331,24 @@ class ClassSessionTest {
         assertEquals(1, row.attempts.size)
         assertEquals(0, row.reentries)
         assertFalse(row.flagged)
+    }
+
+    @Test
+    fun reenteringDuringAnActiveAttemptResumesItEvenWithAttemptsLeft() {
+        val r = Room()
+        r.s.assign(task(listOf(river), listOf(single("q2", "Столица?", "Москва", "Рим")), max = 3))
+        var j = r.join("a")
+        val q = r.ask(j, "a")
+        r.clock.advance(5_000)
+        j = r.join("a")        // вкладку закрыли и открыли снова
+        assertEquals(1, j.attempt)
+        assertEquals(2, j.attemptsLeft, "зачётная попытка не сгорела")
+        val again = r.ask(j, "a")
+        assertEquals(q.token, again.token)
+        assertEquals(25_000, again.remainingMs)
+        assertTrue(r.s.events().any { it.kind == ClassEventKind.RESUMED })
+        assertEquals(1, r.s.board()!!.rows.single().attempts.size)
+        assertEquals(0, r.s.board()!!.rows.single().reentries)
     }
 
     @Test

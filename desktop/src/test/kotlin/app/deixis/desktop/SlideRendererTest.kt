@@ -60,6 +60,22 @@ class SlideRendererTest {
     }
 
     @Test
+    fun exitButtonDrawsOnlyWhenAskedAndStaysInsideTheFrame() {
+        val base = IdleInfo("ТВ в холле", "1234", "192.168.1.5:47820", "deixis://192.168.1.5:47820?pin=1234")
+        val without = renderer.render(w, h, null, Mode.NORMAL, base)
+        val with = renderer.render(w, h, null, Mode.NORMAL, base.copy(exit = IdleExit.BUTTON))
+        val ask = renderer.render(w, h, null, Mode.NORMAL, base.copy(exit = IdleExit.ASK))
+        val b = ExitLayout.buttons(w, h, false).single()
+        assertTrue(b.x >= 0 && b.y >= 0 && b.x + b.w <= w && b.y + b.h <= h)
+        assertEquals(0, without.lit(b.x, b.y, b.x + b.w, b.y + b.h), "без кнопки в углу чисто")
+        assertTrue(with.lit(b.x, b.y, b.x + b.w, b.y + b.h) > 100, "кнопка нарисована")
+        val two = ExitLayout.buttons(w, h, true)
+        assertEquals(listOf(ExitLayout.Kind.CANCEL, ExitLayout.Kind.CLOSE), two.map { it.kind })
+        assertTrue(two.all { it.x >= 0 && it.x + it.w <= w })
+        assertTrue(ask.lit(two[0].x, two[0].y, two[0].x + two[0].w, two[0].y + two[0].h) > 100)
+    }
+
+    @Test
     fun imageIsLetterboxed() {
         val src = BufferedImage(400, 400, BufferedImage.TYPE_INT_RGB).apply {
             createGraphics().run { color = Color.RED; fillRect(0, 0, 400, 400); dispose() }

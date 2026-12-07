@@ -67,13 +67,19 @@ class PairingException(val reason: DenyReason) : Exception("Сопряжение
  * с нарастающей паузой и передаёт файлы с докачкой.
  */
 class SenderClient(
-    val host: String,
-    val port: Int,
+    host: String,
+    port: Int,
     private val senderName: String,
     private val scope: CoroutineScope,
     tlsPort: Int = 0,
     fingerprint: String? = null,
 ) {
+    /** Адрес экрана; меняется [relocate], когда экран получил другой IP (Wi-Fi, точка доступа). */
+    @Volatile var host: String = host
+        private set
+    @Volatile var port: Int = port
+        private set
+
     /**
      * Шифрованный вход экрана и отпечаток его сертификата (TlsIdentity). Известен — вся связь идёт по TLS
      * с проверкой отпечатка и на открытый HTTP уже не откатывается. Неизвестен (старое сопряжение) — пульт
@@ -103,6 +109,21 @@ class SenderClient(
             socketTimeoutMillis = 30_000
         }
         if (fp != null) engine { https { trustManager = PinnedTrustManager(fp) } }
+    }
+
+    /**
+     * Экран тот же, а адрес другой (сменился IP): дальнейшие попытки идут на новый адрес. Пока связь есть, ничего не меняется;
+     * потеряна — повтор запускается сразу, не дожидаясь паузы. Отпечаток не меняется: чужой сертификат по новому адресу не пустят.
+     * Возвращает true, если адрес сменился.
+     */
+    fun relocate(host: String, port: Int): Boolean {
+        if (sameDevice || host.isEmpty() || port <= 0 || (host == this.host && port == this.port)) return false
+        if (_connection.value is Connection.Connected) return false
+        app.deixis.diag.Log.i(app.deixis.diag.Log.Tag.CONN, "Экран перешёл на другой адрес: ${this.host}:${this.port} → $host:$port")
+        this.host = host
+        this.port = port
+        token?.let { if (loop != null && _connection.value !is Connection.Denied) connect(it) }
+        return true
     }
 
     /** Запомненный ранее отпечаток экрана: связь сразу по шифрованному каналу (до [pair] или [connect]). */
@@ -693,6 +714,20 @@ class SenderClient(
         if (r.status != HttpStatusCode.OK) return null
         DeixisJson.decodeFromString(AdminCodeInfo.serializer(), r.bodyAsText())
     }.getOrNull()
+
+    /** Приглашение докладчика на [hours] часов (экран ограничивает 1..24): ссылка гостя и срок; null — экран не выдал. */
+    suspend fun guestInvite(hours: Int): AdminCodeInfo? = runCatching {
+        val t = token ?: return null
+        val r = http.post("${base()}/api/pairing/guest-invite?hours=$hours") { header("Authorization", "Bearer $t") }
+        if (r.status != HttpStatusCode.OK) return null
+        DeixisJson.decodeFromString(AdminCodeInfo.serializer(), r.bodyAsText())
+    }.getOrNull()
+
+    /** Отозвать неиспользованные приглашения докладчиков. */
+    suspend fun revokeGuestInvites(): Boolean = runCatching {
+        val t = token ?: return false
+        http.delete("${base()}/api/pairing/guest-invite") { header("Authorization", "Bearer $t") }.status == HttpStatusCode.NoContent
+    }.getOrDefault(false)
 
     /** QR и код подключения на экран этого приёмника (или убрать). false — экран не принял (старая версия). */
     suspend fun connectCard(on: Boolean, kind: String = "web"): Boolean = runCatching {

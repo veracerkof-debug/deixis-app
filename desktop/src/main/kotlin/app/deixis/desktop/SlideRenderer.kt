@@ -32,7 +32,58 @@ import javax.imageio.ImageIO
 /** Строка под PIN: адрес в сети и версия. */
 private fun IdleInfo.addressLine() = address + if (version.isNotEmpty()) " · v$version" else ""
 
-data class IdleInfo(val name: String, val pin: String, val address: String, val pairingUri: String?, /** «web» — QR открывает пульт в браузере (iPhone); «app» — QR для приложения Deixis. */ val kind: String = "web", /** Версия программы: на экране подключения видна всегда. */ val version: String = "")
+data class IdleInfo(
+    val name: String, val pin: String, val address: String, val pairingUri: String?,
+    /** «web» — QR открывает пульт в браузере (iPhone); «app» — QR для приложения Deixis. */
+    val kind: String = "web",
+    /** Версия программы: на экране подключения видна всегда. */
+    val version: String = "",
+    /** Кнопка «Выйти» на экране подключения: нет / есть / спрашивает подтверждение. */
+    val exit: IdleExit = IdleExit.NONE,
+)
+
+/** Состояние кнопки «Выйти» на экране подключения. */
+enum class IdleExit { NONE, BUTTON, ASK }
+
+/**
+ * Раскладка кнопки «Выйти» на экране подключения: общая для рисования ([SlideRenderer]) и для щелчка мышью
+ * ([OutputWindow]). Размеры — доли кадра 16:9, как у остальной заставки; чисел в разметке нет.
+ */
+object ExitLayout {
+    enum class Kind { EXIT, CANCEL, CLOSE }
+    class Btn(val kind: Kind, val x: Int, val y: Int, val w: Int, val h: Int, val label: String, val text: Float) {
+        fun contains(px: Int, py: Int) = px >= x && px < x + w && py >= y && py < y + h
+    }
+
+    const val BUTTON_W = 0.17f
+    const val BUTTON_H = 0.06f
+    const val MARGIN = 0.03f
+    const val GAP = 0.015f
+    const val TEXT = 0.026f
+    const val RADIUS = 0.012f
+    const val FILL_ALPHA = 28
+    const val FILL_ALPHA_PRIMARY = 70
+    const val TEXT_ALPHA = 200
+    const val ASK_ALPHA = 150
+
+    /** Единица раскладки: как у заставки подключения (на широком экране — кадр 16:9, на узком — по ширине). */
+    fun unit(w: Int, h: Int): Float =
+        if (w < h * app.deixis.core.SIDE_BY_SIDE_MIN_ASPECT) minOf(w.toFloat(), h * 9f / 16f) else minOf(h.toFloat(), w * 9f / 16f)
+
+    /** Кнопки в правом нижнем углу; в режиме вопроса — «Отмена» и «Закрыть». */
+    fun buttons(w: Int, h: Int, ask: Boolean): List<Btn> {
+        val u = unit(w, h)
+        val bw = (u * BUTTON_W).toInt()
+        val bh = (u * BUTTON_H).toInt()
+        val margin = (u * MARGIN).toInt()
+        val gap = (u * GAP).toInt()
+        val y = h - margin - bh
+        val right = w - margin - bw
+        val text = u * TEXT
+        return if (!ask) listOf(Btn(Kind.EXIT, right, y, bw, bh, Words.exit, text))
+        else listOf(Btn(Kind.CANCEL, right - bw - gap, y, bw, bh, Words.cancel, text), Btn(Kind.CLOSE, right, y, bw, bh, Words.close, text))
+    }
+}
 
 /**
  * Рисует кадр приёмника в картинку. Отдельно от окна, поэтому кадр можно проверить в тесте
@@ -72,7 +123,7 @@ class SlideRenderer(
                 mode == Mode.BLACK || mode == Mode.AWAY -> Unit
                 mode == Mode.LOGO && logoImage != null -> drawFitted(g, width, height, loadCached(logoImage.sha256, logoImage.name))
                 mode == Mode.LOGO -> drawLogo(g, width, height, logo)
-                content == null -> if (idle != null) drawIdle(g, width, height, idle)
+                content == null -> if (idle != null) { drawIdle(g, width, height, idle); drawExit(g, width, height, idle) }
                 content is TextContent -> drawText(g, width, height, content, clear = mode == Mode.CLEAR)
                 content is ScriptureContent -> drawScripture(g, width, height, content, clear = mode == Mode.CLEAR)
                 content is app.deixis.core.CountdownContent -> drawCountdown(g, width, height, content, now, clear = mode == Mode.CLEAR)
@@ -182,6 +233,30 @@ class SlideRenderer(
         drawCentered(g, hint, fitFont(hint, ui.deriveFont(u * 0.025f), maxW), w, top + u * 0.88f, Color(255, 255, 255, 110))
     }
 
+    /** «Выйти» в правом нижнем углу экрана подключения; щелчок обрабатывает окно по тем же прямоугольникам ([ExitLayout]). */
+    private fun drawExit(g: Graphics2D, w: Int, h: Int, idle: IdleInfo) {
+        if (idle.exit == IdleExit.NONE) return
+        val ask = idle.exit == IdleExit.ASK
+        val buttons = ExitLayout.buttons(w, h, ask)
+        val u = ExitLayout.unit(w, h)
+        for (b in buttons) {
+            g.color = Color(255, 255, 255, if (ask && b.kind == ExitLayout.Kind.CANCEL) ExitLayout.FILL_ALPHA_PRIMARY else ExitLayout.FILL_ALPHA)
+            val r = (u * ExitLayout.RADIUS).toInt() * 2
+            g.fillRoundRect(b.x, b.y, b.w, b.h, r, r)
+            val font = fitFont(b.label, Fonts.ui.deriveFont(b.text), b.w * 0.8f)
+            val tl = TextLayout(b.label, font, frc)
+            g.color = Color(255, 255, 255, ExitLayout.TEXT_ALPHA)
+            tl.draw(g, b.x + (b.w - tl.advance) / 2f, b.y + b.h / 2f + tl.ascent / 2f - tl.descent / 2f)
+        }
+        if (ask) {
+            val first = buttons.first()
+            val font = Fonts.ui.deriveFont(u * ExitLayout.TEXT)
+            val tl = TextLayout(Words.exitAsk, font, frc)
+            g.color = Color(255, 255, 255, ExitLayout.ASK_ALPHA)
+            tl.draw(g, first.x - u * ExitLayout.GAP * 2 - tl.advance, first.y + first.h / 2f + tl.ascent / 2f - tl.descent / 2f)
+        }
+    }
+
     /** Вертикальный и квадратный экран: знак, имя, QR, PIN, адрес и подсказка столбиком по центру. */
     private fun drawIdleTall(g: Graphics2D, w: Int, h: Int, idle: IdleInfo, hint: String, maxW: Float) {
         val u = minOf(w.toFloat(), h * 9f / 16f)
@@ -204,7 +279,7 @@ class SlideRenderer(
         // Подсказка внизу экрана, в две строки, если не помещается.
         val hf = ui.deriveFont(u * 0.035f)
         val lines = app.deixis.core.wrapLine(hint, maxW) { TextLayout(it, hf, frc).advance }
-        lines.forEachIndexed { i, line -> drawCentered(g, line, hf, w, h - u * 0.08f - (lines.size - 1 - i) * u * 0.05f, Color(255, 255, 255, 110)) }
+        lines.forEachIndexed { i, line -> drawCentered(g, line, hf, w, h - u * 0.14f - (lines.size - 1 - i) * u * 0.05f, Color(255, 255, 255, 110)) }
     }
 
     /** Шрифт уменьшается, пока строка не уместится в [maxW]. */

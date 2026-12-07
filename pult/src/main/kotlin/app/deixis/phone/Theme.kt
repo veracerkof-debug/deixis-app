@@ -215,6 +215,10 @@ object T {
     val outline = 2.dp
     val hair = 0.5.dp
     val qr = 148.dp
+    /** Сроки приглашения докладчика, часы: на выбор оператору (экран принимает 1..24). */
+    val inviteHours = listOf(1, 4, 24)
+    /** Срок по умолчанию — индекс в [inviteHours]. */
+    const val inviteHoursDefault = 1
     val qrBig = 220.dp
     val tabMin = 50.dp
     val topMin = 56.dp

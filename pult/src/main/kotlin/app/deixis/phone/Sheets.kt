@@ -98,12 +98,26 @@ fun ConnectSheet(c: Controller, ui: Ui) {
         }
     }
     Note(L.connectNote)
+    // «Уйти с экранов» — здесь, а не в полосе показа, и с подтверждением: рабочий стол в зале от случайного касания.
+    val mode by c.mode.collectAsState()
+    val guestNow by c.guest.collectAsState()
+    if (outputs.isNotEmpty() && mode != Mode.AWAY && !guestNow) {
+        Group {
+            Cell(L.awayLong, kind = "away", onClick = {
+                ui.push(L.awayLong) {
+                    Note(L.awayConfirm, Modifier.padding(bottom = T.gap))
+                    Btn(L.awayLong, kind = BtnKind.DANGER) { c.mode(Mode.AWAY); ui.closeAll(); ui.toast(L.awayToast) }
+                }
+            })
+        }
+    }
 }
 
 /** Экран в списке подключённых: состояние, повтор, отключение. */
 @Composable
 fun OutputCell(c: Controller, o: OutputView) {
     val ui = LocalUi.current
+    val guest by c.guest.collectAsState()
     // Экран Deixis в сети: касание открывает его обновления.
     val open = if (c.can(RoleFeature.SCREEN_MANAGE) && o.state == OutState.ONLINE && (o.target.kind == Target.Kind.NETWORK || o.target.kind == Target.Kind.MANUAL || o.target.kind == Target.Kind.LOCAL)) ({ ui.push(L.screenNamed(c.nameOf(o.target, o.info))) { ScreenUpdateSheet(c, o.target) } }) else null
     // Имя — то, что сообщил сам экран, а не адрес, по которому его подключили.
@@ -113,7 +127,7 @@ fun OutputCell(c: Controller, o: OutputView) {
             OutState.PIN -> Pill("PIN", tint = true) { c.needPin.value = o.target }
             else -> Row(horizontalArrangement = Arrangement.spacedBy(T.gapXs), verticalAlignment = Alignment.CenterVertically) {
                 o.ms?.takeIf { o.state == OutState.ONLINE || o.state == OutState.SYNC }?.let { SignalBars(it) }
-                if (o.state == OutState.ONLINE && o.target.kind != Target.Kind.CABLE && o.target.kind != Target.Kind.MIRACAST) {
+                if (!guest && o.state == OutState.ONLINE && o.target.kind != Target.Kind.CABLE && o.target.kind != Target.Kind.MIRACAST) {
                     Pill(L.areaShort, tint = c.areaOf(o.target) != null, label = L.areaTitle) { ui.push(L.areaTitle) { AreaEditor(c, ui, o.target) } }
                 }
                 if (o.target.kind != Target.Kind.CABLE && o.target.kind != Target.Kind.MIRACAST && o.target.kind != Target.Kind.LOCAL) Pill(L.disconnect) { c.disconnect(o.target) }
@@ -130,9 +144,9 @@ fun PinSheet(c: Controller, t: Target) {
     LaunchedEffect(need) { if (need == null) ui.close() }
     DisposableEffect(Unit) { onDispose { if (c.needPin.value == t) c.needPin.value = null } }
     Note(L.pinFor(t.name), Modifier)
-    Field(pin, "0000", keyboard = KeyboardType.NumberPassword, code = true) { pin = it.filter(Char::isDigit).take(4) }
+    Field(pin, "0000", keyboard = KeyboardType.NumberPassword, code = true) { pin = it.filter(Char::isDigit).take(app.deixis.core.Pairing.GUEST_CODE_LENGTH) }
     Spacer(Modifier.height(12.dp))
-    Btn(L.connect, kind = BtnKind.TINT, enabled = pin.length == 4) { c.pair(t, pin) }
+    Btn(L.connect, kind = BtnKind.TINT, enabled = pin.length in setOf(4, app.deixis.core.Pairing.ADMIN_CODE_LENGTH, app.deixis.core.Pairing.GUEST_CODE_LENGTH)) { c.pair(t, pin) }
 }
 
 /** «Новое подключение»: устройство ввело верный PIN на экране и ждёт решения. Решили на экране — шторка уходит. */
@@ -333,15 +347,16 @@ private fun SettingsScreensPage(c: Controller) {
     @Suppress("UNUSED_VARIABLE") val book by c.profiles.collectAsState()
     // Область показа: картинка зала в дверной проём, окно или участок стены — по каждому подключённому экрану.
     val areaOuts = outs.filter { it.state == OutState.ONLINE && it.target.kind != Target.Kind.CABLE && it.target.kind != Target.Kind.MIRACAST }
-    GHead(L.areaTitle)
-    Group {
+    val guest by c.guest.collectAsState()
+    if (!guest) GHead(L.areaTitle)
+    if (!guest) Group {
         if (areaOuts.isEmpty()) Cell(L.noScreenYet, chevron = null)
         areaOuts.forEachIndexed { i, o ->
             if (i > 0) Sep(T.gutter)
             Cell(c.nameOf(o.target, o.info), kind = c.iconOf(o.target), onClick = { ui.push(L.areaTitle) { AreaEditor(c, ui, o.target) } }) { AreaThumb(c.areaOf(o.target)) }
         }
     }
-    if (c.isTeacher) {
+    if (c.isTeacher && !guest) {
         c.platform.access?.let { ac -> AccessBlock(ac, ui) }
         EcosystemBlock(c, ui)
     }

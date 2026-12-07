@@ -9,16 +9,12 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import java.io.File
+import app.deixis.receiver.ReceiverRuntime
 import app.deixis.receiver.ReceiverScreen
 import app.deixis.receiver.ScreenRole
 import app.deixis.receiver.VlcPlayer
@@ -37,23 +33,44 @@ class MainActivity : ComponentActivity() {
         val runtime = app.runtime
         val error = app.startError
         if (runtime == null || error != null) {
-            // Приёмник не запустился: вместо мгновенного закрытия — причина, её можно сфотографировать.
-            setContent { StartError(error ?: "Приёмник не создан") }
+            // Приёмник не запустился: в зал ничего не печатается (чёрный экран), причина — в журнале и файле для отчёта.
+            hallBlack(error ?: "Приёмник не создан")
             return
         }
         // libVLC — родная библиотека: если она не загрузилась на этом процессоре, видно причину, а не пустое закрытие.
         val vlc = try { VlcPlayer(this) { runtime.core.reportError(it) } } catch (e: Throwable) {
             android.util.Log.e("DeixisTV", "libVLC не запустился", e)
-            setContent { StartError("libVLC: " + e.stackTraceToString().lines().take(12).joinToString("\n")) }
+            hallBlack("libVLC: " + e.stackTraceToString().lines().take(12).joinToString("\n"))
             return
         }
         player = vlc
         // После обновления экран откроется сам (PackageReplacedReceiver).
         ScreenRole.mark(this, true)
-        setContent { ReceiverScreen(runtime, vlc, overscan = true) }
+        setContent { ReceiverScreen(runtime, vlc, overscan = true, onExit = { exitApp(runtime) }) }
         // «Уйти с экранов»: Deixis уходит назад, на ТВ — главный экран или другой вход.
         followAway(runtime)
         guardBackOnHall()
+    }
+
+    /** Сбой запуска не выходит в зал: чёрный экран, причина — в журнале Android и в файле `start-error.txt` для отчёта. */
+    private fun hallBlack(reason: String) {
+        android.util.Log.e("DeixisTV", reason)
+        runCatching { File(filesDir, "start-error.txt").writeText(reason) }
+        setContent { Box(Modifier.fillMaxSize().background(Color.Black)) }
+    }
+
+    /**
+     * «Выйти» на экране подключения: приём останавливается, автозапуск после обновления и включения выключается,
+     * приложение закрывается. Приёмник живёт в процессе, а не в окне, поэтому после остановки процесс завершается.
+     */
+    private fun exitApp(runtime: ReceiverRuntime) {
+        ScreenRole.mark(this, false)
+        Thread {
+            runCatching { runtime.stop() }
+            runOnUiThread { finishAndRemoveTask() }
+            runCatching { Thread.sleep(EXIT_GRACE_MS) }
+            android.os.Process.killProcess(android.os.Process.myPid())
+        }.apply { isDaemon = true; start() }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -85,14 +102,4 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@Composable
-private fun StartError(text: String) {
-    Column(Modifier.fillMaxSize().background(Color.Black).padding(48.dp)) {
-        BasicText("Deixis TV не запустился", style = TextStyle(color = Color.White, fontSize = 28.sp))
-        BasicText(
-            "Сфотографируйте этот экран и отправьте разработчику. Перезапуск приложения покажет экран ожидания, если ошибка разовая.",
-            Modifier.padding(top = 12.dp), style = TextStyle(color = Color.White.copy(alpha = 0.7f), fontSize = 16.sp),
-        )
-        BasicText(text, Modifier.padding(top = 24.dp), style = TextStyle(color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp))
-    }
-}
+private const val EXIT_GRACE_MS = 400L

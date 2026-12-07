@@ -110,7 +110,8 @@ libVLC (`org.videolan.android:libvlc-all`): почти любой формат, 
 - `ApkUpdates.updater(context, target, scope, beforeInstall)` — `Updater` из ядра (выпуски GitHub, выбор APK по `Build.SUPPORTED_ABIS`), файлы в `filesDir/updates`.
 - `verify(context, apk)`: тот же пакет, версия новее, тот же ключ подписи; иначе установка не начинается. `install` — сеанс `PackageInstaller`; ответ — `InstallResultReceiver` (подтверждение у оператора или причина в `onResult`).
 - `fromPlay` (установщик `com.android.vending` — обновляет магазин), `silent` (API 31+ и прошлую версию ставил сам Deixis — без вопроса), `canInstall`, `permissionIntent`.
-- `PackageReplacedReceiver` (`MY_PACKAGE_REPLACED`): если перед обновлением устройство было экраном (`ScreenRole`, файл `filesDir/screen-active`), открывает его снова.
+- `PackageReplacedReceiver` (`MY_PACKAGE_REPLACED`): если перед обновлением устройство было экраном (`ScreenRole`, файл `filesDir/screen-active`), открывает его снова (`ScreenRole.relaunch`).
+- `BootReceiver` (`BOOT_COMPLETED`, `QUICKBOOT_POWERON`, разрешение `RECEIVE_BOOT_COMPLETED`): то же после включения питания — Deixis TV, проектор, доска откроют экран сами. Метку `screen-active` снимает «Выйти» (и закрытие экрана «Назад» дважды): после выхода по своей воле автозапуска нет. **Оговорки (на устройстве не проверено):** (1) с Android 10 окно из фона не открывается — запуск проходит только при разрешении «Поверх других окон» (`SYSTEM_ALERT_WINDOW`, объявлено в манифесте `android/tv`; включается вручную в настройках устройства) или если производитель приставки делает исключение для `BOOT_COMPLETED`; иначе запуск тихо не происходит (в logcat `Background activity launch blocked`), экран открывают вручную; (2) до первого ручного запуска после установки Android держит приложение в «остановленном» состоянии и `BOOT_COMPLETED` не доставляет; (3) на некоторых оболочках ТВ автозапуск сторонним приложениям закрыт в настройках («Автозапуск», «Запуск при включении»); (4) на телефоне в режиме экрана (`ScreenActivity`) та же метка — после перезагрузки экран откроется сам, пока его не закрыли «Выйти». `SYSTEM_ALERT_WINDOW` для сборки Google Play требует обоснования в карточке приложения — решить при выпуске.
 - `ScreenUpdateHost` — обновление экрана с пульта (`/api/update`). Установка открывает окно системы поверх зала, поэтому при показе отказ («Сначала уберите показ…»). Режим «Автоматически»: раз в минуту, если обновление готово, экран простаивает 10 минут и `silent` — ставит молча.
 
 ### 1.11. `AndroidChecks`, `AndroidSql`
@@ -118,9 +119,16 @@ libVLC (`org.videolan.android:libvlc-all`): почти любой формат, 
 - `AndroidChecks` — проверки «Диагностики»: `wifi`, `device`, `player` (libVLC), `screen`, `notifications`, `battery`; названия на трёх языках через `Check(..., { it.t(ru, uz, en) })` из модуля `diag`.
 - `AndroidSql(file): SqlSource` — SQLite Android только на чтение для модулей MyBible.
 
-### 1.12. Известное о строках экрана
+### 1.12. Что видно в зале на Android (жёсткое правило: интерфейса в зале нет)
 
-Строки экрана не идут через `L`: в `ReceiverScreen.kt` по-русски написаны тексты `IdleScreen` («PIN для подключения», «Наведите камеру телефона…») и ошибки для пульта («Нет файла …», «Не удалось открыть PDF»); то же в `VlcPlayer`, `Away.kt`, `ApkUpdates.kt`, `PptxPdf.kt`, `PdfPages.kt` и в `StartError` Deixis TV. `StringsTest` эти папки не проверяет. По правилу CLAUDE.md («все строки — через систему переводов») это долг. Переводы есть только у проверок `AndroidChecks` (через `diag`).
+- Экран подключения (QR, PIN, адрес, версия) — только если экрану ещё не подключён ни один пульт (`core.pairing.senders()` пуст; как `idleInHall` на компьютере), либо по явному действию на самом экране: **ОК/Enter на пульте ДУ** или **удержание касанием** на чёрном экране — на 60 с (`REVEAL_MS`), либо кнопкой оператора «QR и код на экран» (`state.connectCard`). Иначе, когда показа нет, — чёрный экран.
+- Строка диагностики сервера («порт открыт…») на экран подключения выводится только при показе по действию на экране; при пустом `senders()` и по кнопке оператора её нет.
+- Ошибка запуска Deixis TV (`DeixisTvApp.startError`, сбой libVLC) в зал не печатается: чёрный экран, причина в logcat (`DeixisTV`) и файле `filesDir/start-error.txt` (+ `last-crash.txt`/`previous-crash.txt`).
+- «Выйти» (`ExitControl`, `ReceiverScreen.kt`) — в правом нижнем углу экрана подключения, только когда показа нет и это не карточка оператора. Фокусируется пультом ДУ (ОК) и нажимается касанием; первое нажатие спрашивает «Закрыть Deixis и остановить приём?» (фокус на «Отмена», вопрос гаснет через 8 с). Действие передаёт окно: Deixis TV (`MainActivity.exitApp`) — снимает метку автозапуска, останавливает приёмник и завершает процесс (приёмник живёт в `DeixisTvApp`); универсальный Deixis (`ScreenActivity`) — `finishAndRemoveTask`, `onDestroy` останавливает приёмник и `ScreenService`.
+
+### 1.13. Известное о строках экрана
+
+Строки экрана не идут через `L`: в `ReceiverScreen.kt` по-русски написаны тексты `IdleScreen` («PIN для подключения», «Наведите камеру телефона…») и ошибки для пульта («Нет файла …», «Не удалось открыть PDF»); то же в `VlcPlayer`, `Away.kt`, `ApkUpdates.kt`, `PptxPdf.kt`, `PdfPages.kt`. Новые строки приёмника (кнопка «Выйти», уведомление режима экрана) — в `receiver/.../Words.kt`, три языка по языку системы (как `Words` на компьютере). `StringsTest` эти папки не проверяет. По правилу CLAUDE.md («все строки — через систему переводов») это долг. Переводы есть только у проверок `AndroidChecks` (через `diag`).
 
 ## 2. `android/phone` — Deixis (универсальная)
 
@@ -142,6 +150,10 @@ libVLC (`org.videolan.android:libvlc-all`): почти любой формат, 
 ### 2.2. `ScreenActivity` — «Стать экраном»
 
 Тот же приёмник, что в Deixis TV, внутри универсального приложения. Открывается плиткой «Стать экраном» (`PhoneHost.becomeScreen`), а на ТВ — сразу (`LEANBACK_LAUNCHER`). `FLAG_KEEP_SCREEN_ON`, системные панели скрыты (`hideSystemBars`), `sensorLandscape`. Приёмник — синглтон `ScreenRuntime` (живёт, пока открыт режим экрана; сбой запуска пишется в журнал и не роняет приложение); на устройствах не из Google Play экран обновляется с пульта (`ScreenUpdateHost`). Выход (`isFinishing`) останавливает приёмник и снимает `ScreenRole`. Сеть открывается только здесь — по действию человека.
+
+### 2.2.1. `ScreenService` — экран в фоне
+
+Foreground-служба `connectedDevice` с `PARTIAL_WAKE_LOCK` на время режима экрана (запуск в `ScreenActivity.onCreate`, остановка при закрытии): без неё Doze рвёт связь, когда окно ушло в фон («Уйти с экранов», звонок). Wi-Fi без сна держит сам приёмник. Канал `IMPORTANCE_MIN` — уведомление тихое, без плашки. Из фона начать нельзя (`runCatching`): тогда экран работает как раньше. У Deixis TV службы нет (отдельный процесс-приёмник, окно не уходит в фон надолго, `FLAG_KEEP_SCREEN_ON`). На устройстве не проверено.
 
 ### 2.3. `ShowService` — связь в фоне
 
@@ -230,7 +242,7 @@ buildConfigField("boolean", "AIRPLAY", (providers.gradleProperty("deixis.store")
 
 ### `android/receiver` (вливается в оба приложения)
 - Разрешения: `INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`, `CHANGE_WIFI_MULTICAST_STATE` (mDNS), `WAKE_LOCK` (`WifiLock`), `REQUEST_INSTALL_PACKAGES`, `UPDATE_PACKAGES_WITHOUT_USER_ACTION` (обновление APK).
-- `InstallResultReceiver`, `PackageReplacedReceiver` (`MY_PACKAGE_REPLACED`), оба `exported="false"`.
+- `InstallResultReceiver`, `PackageReplacedReceiver` (`MY_PACKAGE_REPLACED`), оба `exported="false"`; `BootReceiver` (`BOOT_COMPLETED`, `RECEIVE_BOOT_COMPLETED`), `exported="true"`. В `android/tv` — ещё `SYSTEM_ALERT_WINDOW` (автозапуск из фона).
 
 ### `android/phone`
 - Разрешения: `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PROJECTION`, `RECORD_AUDIO` + `FOREGROUND_SERVICE_MICROPHONE` (звук приложений при трансляции; микрофон не включается), `POST_NOTIFICATIONS`, `FOREGROUND_SERVICE_CONNECTED_DEVICE` (`ShowService`), `CHANGE_NETWORK_STATE`, `WAKE_LOCK`.
@@ -239,7 +251,7 @@ buildConfigField("boolean", "AIRPLAY", (providers.gradleProperty("deixis.store")
 - `MainActivity`: `LAUNCHER`, `singleTop`, `adjustResize`; `VIEW` для схем `deixis` и `deixis-holyrics` (QR, открытые камерой).
 - `ScreenActivity`: `LEANBACK_LAUNCHER`, `singleTask`, `sensorLandscape`, тема `Theme.Deixis.Screen`, `exported="true"`.
 - `CastActivity`: `singleInstance`, `taskAffinity="app.deixis.phone.cast"`, `excludeFromRecents`, `exported="false"`.
-- Службы: `ScreenShareService` (`mediaProjection|microphone`), `ShowService` (`connectedDevice`).
+- Службы: `ScreenShareService` (`mediaProjection|microphone`), `ShowService` и `ScreenService` (`connectedDevice`).
 - `FileProvider` с authority `app.deixis.phone.files`, `res/xml/shared_files.xml`: только `cache/share/` (отчёт диагностики для «Поделиться»).
 
 ### `android/tv`

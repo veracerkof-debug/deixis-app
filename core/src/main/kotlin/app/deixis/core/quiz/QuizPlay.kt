@@ -23,6 +23,8 @@ sealed interface PlayIn {
     @Serializable @SerialName("join") data class Join(val name: String) : PlayIn
     @Serializable @SerialName("rejoin") data class Rejoin(val token: String) : PlayIn
     @Serializable @SerialName("answer") data class Answer(val choices: List<String>) : PlayIn
+    /** Сторож живости: страница шлёт его раз в несколько секунд и ждёт [PlayOut.Pong]; молчание — повод переподключиться. */
+    @Serializable @SerialName("ping") data object Ping : PlayIn
 }
 
 @Serializable
@@ -68,6 +70,10 @@ sealed interface PlayOut {
     @Serializable @SerialName("error") data class Error(val code: String) : PlayOut
     /** Игру закрыл ведущий. */
     @Serializable @SerialName("closed") data object Closed : PlayOut
+    /** Ответ на [PlayIn.Ping]. */
+    @Serializable @SerialName("pong") data object Pong : PlayOut
+    /** Ведущий убрал этого игрока. */
+    @Serializable @SerialName("removed") data object Removed : PlayOut
 }
 
 /** Для пульта ведущего: ход игры. Верные ответы здесь есть всегда: ведущий их знает. */
@@ -178,6 +184,15 @@ class QuizHub(
 
     fun end() = synchronized(lock) { endLocked() }
 
+    /** Убрать игрока по имени: его страница получает [PlayOut.Removed] и забывает токен. */
+    fun kick(name: String): Boolean = synchronized(lock) {
+        val g = game ?: return false
+        val token = g.kickByName(name) ?: return false
+        for ((_, l) in links) if (l.token == token) { l.out.trySend(PlayOut.Removed); l.token = null }
+        if (g.phase == GamePhase.LOBBY) refreshLobby(g)
+        true
+    }
+
     fun hostState(): QuizHostState? = synchronized(lock) {
         val g = game ?: return null
         val pr = g.progress()
@@ -199,6 +214,7 @@ class QuizHub(
 
     fun handle(id: Long, msg: PlayIn) = synchronized(lock) {
         val link = links[id] ?: return@synchronized
+        if (msg is PlayIn.Ping) { link.out.trySend(PlayOut.Pong); return@synchronized }
         val g = game
         if (g == null) { link.out.trySend(PlayOut.Closed); return@synchronized }
         when (msg) {
@@ -207,13 +223,16 @@ class QuizHub(
                     link.token = r.token
                     link.out.trySend(PlayOut.Joined(r.token, r.name, g.quiz.title, g.quiz.language))
                     // Число игроков получают все, и этот игрок тоже: отдельно ему не шлётся.
-                    refreshLobby(g)
+                    if (g.phase == GamePhase.LOBBY) refreshLobby(g)
+                    // Опоздавший между вопросами: ждёт следующего, чужие экраны и зал не трогаем.
+                    else link.out.trySend(PlayOut.Lobby(g.playerCount))
                 }
                 JoinResult.BadName -> link.out.trySend(PlayOut.Error("bad_name"))
                 JoinResult.NameTaken -> link.out.trySend(PlayOut.Error("name_taken"))
                 JoinResult.Full -> link.out.trySend(PlayOut.Error("full"))
                 JoinResult.Closed -> link.out.trySend(PlayOut.Error("closed"))
             }
+            is PlayIn.Ping -> Unit
             is PlayIn.Rejoin -> {
                 val name = g.rejoin(msg.token)
                 if (name == null) link.out.trySend(PlayOut.Error("unknown_token"))

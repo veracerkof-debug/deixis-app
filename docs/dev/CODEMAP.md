@@ -225,11 +225,12 @@ diag  ←api─  core  ←implementation─  desktop  (+ исходники pult
 | `ScreenDecoder.kt` | `ScreenDecoder` — MediaCodec для трансляции, без буфера. |
 | `ScreenSound.kt` | `playScreenSound` — AudioTrack малой задержки. |
 | `Away.kt` | `followAway` («Уйти с экранов»), `guardBackOnHall` (двойное «Назад»). |
-| `ApkUpdates.kt` | `ApkUpdates` (PackageInstaller), `InstallResultReceiver`, `PackageReplacedReceiver`, `ScreenRole`, `ScreenUpdateHost`. |
+| `ApkUpdates.kt` | `ApkUpdates` (PackageInstaller), `InstallResultReceiver`, `PackageReplacedReceiver`, `BootReceiver`, `ScreenRole`, `ScreenUpdateHost`. |
+| `Words.kt` | `Words` — строки приёмника на трёх языках («Выйти», уведомление экрана). |
 | `AndroidChecks.kt` | `object AndroidChecks` — проверки диагностики Android. |
 | `AndroidSql.kt` | `AndroidSql : SqlSource` — MyBible через SQLite Android. |
 
-Ресурсы: `res/font/` (`gfs_didot`, `noto_sans_semibold`, `carlito_*`, `caladea_*`, `liberation_sans_*`); `AndroidManifest.xml` регистрирует `InstallResultReceiver` и `PackageReplacedReceiver`.
+Ресурсы: `res/font/` (`gfs_didot`, `noto_sans_semibold`, `carlito_*`, `caladea_*`, `liberation_sans_*`); `AndroidManifest.xml` регистрирует `InstallResultReceiver`, `PackageReplacedReceiver` и `BootReceiver`.
 
 ### 2.6. `android/phone` — Deixis (пульт + экран), пакет `app.deixis.phone`
 
@@ -242,6 +243,7 @@ diag  ←api─  core  ←implementation─  desktop  (+ исходники pult
 | `VideoPreview.kt` | `VideoPreview` — предпросмотр видео на телефоне. |
 | `HdmiOutput.kt` | Вывод по кабелю USB-C → HDMI и Miracast: `CastOutput` (DisplayListener), `CastActivity` (окно на втором экране), `CastPresentation` (запасной путь). Имя файла не совпадает с именами классов. |
 | `ScreenActivity.kt` | `ScreenActivity` — режим «Стать экраном» (тот же приёмник, что в TV); `ScreenRuntime`. |
+| `ScreenService.kt` | `ScreenService` — служба с WakeLock на время режима экрана. |
 | `ScreenShare.kt` | `ScreenShareService` — демонстрация экрана (MediaProjection → H.264 → `ScreenStream`, звук → `AudioSender`). |
 | `ShowService.kt` | `ShowService` — видимая служба, держит связь с экранами в фоне. |
 | `DlnaOutput.kt` | `DlnaOutput : DlnaOut` — DLNA-телевизор как экран. |

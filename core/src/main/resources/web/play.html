@@ -66,13 +66,13 @@ input.free{margin-bottom:10px}
 const I18N = {
   ru:{join:"Войти в игру",name:"Имя",go:"Войти",wait:"Ждём начала игры",players:n=>"Игроков: "+n,q:(i,n)=>"Вопрос "+i+" из "+n,many:"Выберите все верные",send:"Ответить",sent:"Ответ принят. Можно изменить, пока идёт время.",
     right:"Верно",wrong:"Неверно",plus:n=>"+"+n+" очков",score:"Всего",rank:n=>n+" место",board:"Таблица",end:"Игра окончена",you:"Вы",closed:"Игра закрыта ведущим",noGame:"Игра ещё не открыта. Подождите ведущего.",
-    bad_name:"Имя: от 1 до 24 знаков",name_taken:"Такое имя уже занято",full:"Игроков уже максимум",closed2:"Игра уже идёт",unknown_token:"Игра началась заново — войдите ещё раз",bad_choice:"Выберите вариант",not_open:"Приём ответов закрыт",offline:"Нет связи. Подключаемся…",again:"Войти снова"},
+    bad_name:"Имя: от 1 до 24 знаков",name_taken:"Такое имя уже занято",full:"Игроков уже максимум",closed2:"Вопрос открыт. Войти можно между вопросами",unknown_token:"Игра началась заново — войдите ещё раз",bad_choice:"Выберите вариант",not_open:"Приём ответов закрыт",offline:"Нет связи. Подключаемся…",again:"Войти снова",removed:"Ведущий убрал из игры",notsent:"Ответ не отправлен: нет связи. Повторить после подключения"},
   uz:{join:"O‘yinga kirish",name:"Ism",go:"Kirish",wait:"O‘yin boshlanishini kutamiz",players:n=>"O‘yinchilar: "+n,q:(i,n)=>i+"-savol, jami "+n+" ta",many:"To‘g‘rilarining hammasini tanlang",send:"Javob berish",sent:"Javob qabul qilindi. Vaqt tugamaguncha o‘zgartirish mumkin.",
     right:"To‘g‘ri",wrong:"Noto‘g‘ri",plus:n=>"+"+n+" ball",score:"Jami",rank:n=>n+"-o‘rin",board:"Jadval",end:"O‘yin tugadi",you:"Siz",closed:"O‘yin boshlovchi tomonidan yopildi",noGame:"O‘yin hali ochilmagan. Boshlovchini kuting.",
-    bad_name:"Ism: 1 dan 24 gacha belgi",name_taken:"Bu ism band",full:"O‘yinchilar soni to‘lgan",closed2:"O‘yin allaqachon boshlangan",unknown_token:"O‘yin qaytadan boshlandi — yana kiring",bad_choice:"Variantni tanlang",not_open:"Javob qabul qilish yopilgan",offline:"Aloqa yo‘q. Ulanmoqda…",again:"Qayta kirish"},
+    bad_name:"Ism: 1 dan 24 gacha belgi",name_taken:"Bu ism band",full:"O‘yinchilar soni to‘lgan",closed2:"Savol ochiq. Savollar orasida kirish mumkin",unknown_token:"O‘yin qaytadan boshlandi — yana kiring",bad_choice:"Variantni tanlang",not_open:"Javob qabul qilish yopilgan",offline:"Aloqa yo‘q. Ulanmoqda…",again:"Qayta kirish",removed:"Boshlovchi o‘yindan chiqardi",notsent:"Javob yuborilmadi: aloqa yo‘q. Ulangandan keyin qayta yuborish"},
   en:{join:"Join the game",name:"Name",go:"Join",wait:"Waiting for the game to start",players:n=>"Players: "+n,q:(i,n)=>"Question "+i+" of "+n,many:"Select all that apply",send:"Answer",sent:"Answer received. You can change it until time runs out.",
     right:"Correct",wrong:"Incorrect",plus:n=>"+"+n+" points",score:"Total",rank:n=>"Place "+n,board:"Leaderboard",end:"Game over",you:"You",closed:"The game was closed by the host",noGame:"The game is not open yet. Please wait for the host.",
-    bad_name:"Name: 1 to 24 characters",name_taken:"That name is taken",full:"The game is full",closed2:"The game has already started",unknown_token:"The game restarted — please join again",bad_choice:"Choose an option",not_open:"Answers are closed",offline:"No connection. Reconnecting…",again:"Join again"},
+    bad_name:"Name: 1 to 24 characters",name_taken:"That name is taken",full:"The game is full",closed2:"A question is open. Joining is possible between questions",unknown_token:"The game restarted — please join again",bad_choice:"Choose an option",not_open:"Answers are closed",offline:"No connection. Reconnecting…",again:"Join again",removed:"The host removed you from the game",notsent:"Answer not sent: no connection. Try again once reconnected"},
 };
 Object.assign(I18N.ru, {up:"Выше",down:"Ниже",pick:"Выберите",typeHere:"Ваш ответ",wordN:n=>"Слово "+n,blankN:n=>"Пропуск "+n,thanks:"Спасибо, ответ принят",solution:"Верный ответ",submit:"Отправить"});
 Object.assign(I18N.uz, {up:"Yuqoriga",down:"Pastga",pick:"Tanlang",typeHere:"Javobingiz",wordN:n=>n+"-so‘z",blankN:n=>n+"-bo‘shliq",thanks:"Rahmat, javob qabul qilindi",solution:"To‘g‘ri javob",submit:"Yuborish"});
@@ -83,28 +83,56 @@ const $app = document.getElementById("app");
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const store = { get(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } }, set(k,v){ try{ v==null?localStorage.removeItem(k):localStorage.setItem(k,v); }catch(e){} } };
 const key = new URLSearchParams(location.search).get("k") || "";
-let sock = null, state = { screen:"connecting" }, token = store.get("deixis-play-token"), errorText = "", tick = null, fails = 0, picked = new Set(), q = null, shownAt = 0, ord = [], pairs = {}, typed = [], sentOnce = false;
+let sock = null, state = { screen:"connecting" }, token = store.get("deixis-play-token"), errorText = "", tick = null, fails = 0, picked = new Set(), q = null, shownAt = 0, ord = [], pairs = {}, typed = [], sentOnce = false, confirmed = new Set(), lastMsg = 0, watch = null, retry = null;
 
-function send(o){ if (sock && sock.readyState === 1) sock.send(JSON.stringify(o)); }
+function send(o){ if (sock && sock.readyState === 1) { try { sock.send(JSON.stringify(o)); return true; } catch(e) {} } return false; }
+// Сторож живости: полуоткрытое соединение (Wi-Fi пропал, телефон спал) выглядит открытым. Раз в 5 с шлём ping; нет ответа 15 с — закрываем и подключаемся заново.
+function startWatch(){
+  clearInterval(watch);
+  lastMsg = Date.now();
+  watch = setInterval(() => {
+    if (!sock || sock.readyState !== 1) return;
+    if (Date.now() - lastMsg > 15000) { try { sock.close(); } catch(e) {} return; }
+    send({ type:"ping" });
+  }, 5000);
+}
+function reconnectNow(){
+  if (state.screen === "closed") return;
+  if (sock && sock.readyState === 1) { send({ type:"ping" }); if (Date.now() - lastMsg > 15000) { try { sock.close(); } catch(e) {} } return; }
+  if (sock && sock.readyState === 0) return;
+  clearTimeout(retry); connect();
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) reconnectNow(); });
+window.addEventListener("online", reconnectNow);
+window.addEventListener("pageshow", reconnectNow);
 function connect(){
+  clearTimeout(retry);
+  if (sock && sock.readyState <= 1) return;
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
   sock = new WebSocket(proto + "//" + location.host + "/play/ws?k=" + encodeURIComponent(key));
-  sock.onopen = () => { fails = 0; if (token) send({ type:"rejoin", token }); else go({ screen:"join" }); };
-  sock.onmessage = e => { let m; try{ m = JSON.parse(e.data); }catch(_){ return; } onMsg(m); };
-  sock.onclose = () => { clearInterval(tick); fails++; if (state.screen !== "closed") { errorText = t.offline; render(); } setTimeout(connect, Math.min(1000 * fails, 5000)); };
+  const me = sock;
+  sock.onopen = () => { fails = 0; startWatch(); if (token) send({ type:"rejoin", token }); else go({ screen:"join" }); };
+  sock.onmessage = e => { lastMsg = Date.now(); if (me !== sock) return; let m; try{ m = JSON.parse(e.data); }catch(_){ return; } onMsg(m); };
+  sock.onclose = () => { if (me !== sock) return; clearInterval(tick); clearInterval(watch); fails++; if (state.screen !== "closed") { errorText = t.offline; render(); } retry = setTimeout(connect, Math.min(1000 * fails, 5000)); };
 }
 function go(s){ state = s; render(); }
 function onMsg(m){
   switch (m.type) {
     case "joined": token = m.token; store.set("deixis-play-token", token); if (I18N[m.lang]) { lang = m.lang; t = I18N[lang]; } state.title = m.title; state.name = m.name; errorText = ""; go({ screen:"lobby", players:0, title:m.title, name:m.name }); break;
     case "lobby": go({ screen:"lobby", players:m.players, title:state.title, name:state.name }); break;
-    case "question": q = m; shownAt = performance.now(); picked = new Set(m.picked); sentOnce = m.picked.length > 0; ord = m.kind === "order" ? (m.picked.length === m.options.length ? m.picked.slice() : m.options.map(o => o.id)) : []; pairs = {}; if (m.kind === "match") m.picked.forEach(x => { const i = x.indexOf("="); if (i > 0) pairs[x.slice(0, i)] = x.slice(i + 1); }); typed = []; if (m.kind === "fill" || m.kind === "input" || m.kind === "wordcloud") { typed = m.picked.map(x => m.kind === "fill" ? x.slice(x.indexOf("=") + 1) : x); } errorText = ""; go({ screen:"question", title:state.title, name:state.name }); startTick(); break;
-    case "accepted": picked = new Set(m.choices); sentOnce = true; render(); break;
+    case "pong": break;
+    case "removed": clearInterval(tick); token = null; store.set("deixis-play-token", null); errorText = t.removed; go({ screen:"closed", removed:true }); break;
+    case "question": { const same = q && state.screen === "question" && q.index === m.index && q.text === m.text && q.kind === m.kind;
+      q = m; shownAt = performance.now(); confirmed = new Set(m.picked); sentOnce = m.picked.length > 0; errorText = "";
+      // Тот же вопрос пришёл снова (переподключение): черновик ответа на телефоне не затираем, обновляем только время.
+      if (same) { render(); startTick(); break; }
+      picked = new Set(m.picked); ord = m.kind === "order" ? (m.picked.length === m.options.length ? m.picked.slice() : m.options.map(o => o.id)) : []; pairs = {}; if (m.kind === "match") m.picked.forEach(x => { const i = x.indexOf("="); if (i > 0) pairs[x.slice(0, i)] = x.slice(i + 1); }); typed = []; if (m.kind === "fill" || m.kind === "input" || m.kind === "wordcloud") { typed = m.picked.map(x => m.kind === "fill" ? x.slice(x.indexOf("=") + 1) : x); } go({ screen:"question", title:state.title, name:state.name }); startTick(); break; }
+    case "accepted": picked = new Set(m.choices); confirmed = new Set(m.choices); sentOnce = true; errorText = ""; render(); break;
     case "reveal": clearInterval(tick); go({ screen:"reveal", r:m, title:state.title, name:state.name }); break;
     case "board": go({ screen:"board", b:m, title:state.title, name:state.name }); break;
     case "end": clearInterval(tick); go({ screen:"end", b:m, title:state.title, name:state.name }); break;
-    case "closed": clearInterval(tick); token = null; store.set("deixis-play-token", null); go({ screen:"closed" }); break;
-    case "error": errorText = t[m.code === "closed" ? "closed2" : m.code] || m.code; if (m.code === "unknown_token") { token = null; store.set("deixis-play-token", null); go({ screen:"join" }); } else render(); break;
+    case "closed": clearInterval(tick); token = null; store.set("deixis-play-token", null); errorText = ""; go({ screen:"closed" }); break;
+    case "error": errorText = t[m.code === "closed" ? "closed2" : m.code] || m.code; if (m.code === "unknown_token") { token = null; store.set("deixis-play-token", null); go({ screen:"join" }); } else { if (state.screen === "question" && q && !q.multiple && (q.kind || "single") === "single") picked = new Set(confirmed); render(); } break;
   }
 }
 function startTick(){
@@ -117,6 +145,7 @@ function startTick(){
     if (left <= 0) clearInterval(tick);
   }, 100);
 }
+function sameSet(a, b){ if (a.size !== b.size) return false; for (const x of a) if (!b.has(x)) return false; return true; }
 function row(r, me){ return '<div class="row' + (me && me.name === r.name ? " me" : "") + '"><span class="n">' + r.rank + '</span><span>' + esc(r.name) + '</span><span class="s">' + r.score + '</span></div>'; }
 function render(){
   const head = '<div class="mark">ΔΕΙΞΙΣ</div>';
@@ -153,7 +182,7 @@ function render(){
         const multi = q.multiple;
         body = q.options.map(o => '<button class="ans' + (picked.has(o.id) ? " picked" : "") + '" data-id="' + esc(o.id) + '" aria-pressed="' + picked.has(o.id) + '"><span class="k">' + esc(o.mark) + '</span><span>' + esc(o.text) + '</span></button>').join("")
           + (multi ? '<button class="btn tint" id="send"' + (picked.size ? "" : " disabled") + '>' + esc(t.send) + '</button>' : "")
-          + (picked.size && !multi ? '<p class="sub center">' + esc(t.sent) + '</p>' : "");
+          + (confirmed.size && !multi && sameSet(confirmed, picked) ? '<p class="sub center">' + esc(t.sent) + '</p>' : "");
       }
       h += head + body + err;
       break; }
@@ -172,7 +201,7 @@ function render(){
       break; }
     case "board": h += '<h1>' + esc(t.board) + '</h1><div class="card">' + state.b.top.map(r => row(r, state.b.me)).join("") + '</div>' + (state.b.me && !state.b.top.some(r => r.name === state.b.me.name) ? '<div class="card">' + row(state.b.me, state.b.me) + '</div>' : ""); break;
     case "end": h += '<h1>' + esc(t.end) + '</h1>' + (state.b.me ? '<div class="big">' + state.b.me.score + '</div><p class="center sub">' + esc(t.rank(state.b.me.rank)) + '</p>' : "") + '<div class="card">' + state.b.top.map(r => row(r, state.b.me)).join("") + '</div>'; break;
-    case "closed": h += '<div class="spacer"></div><p class="center">' + esc(t.closed) + '</p><button class="btn" id="again">' + esc(t.again) + '</button><div class="spacer"></div>'; break;
+    case "closed": h += '<div class="spacer"></div><p class="center">' + esc(state.removed ? t.removed : t.closed) + '</p><button class="btn" id="again">' + esc(t.again) + '</button><div class="spacer"></div>'; break;
   }
   $app.innerHTML = h;
 }
@@ -186,7 +215,7 @@ function sendAnswer(){
   else if (k === "input") { typed = words(); choices = typed[0] ? [typed[0]] : []; }
   else if (k === "wordcloud") { typed = words(); choices = typed.filter(Boolean); }
   else choices = [...picked];
-  if (choices.length) send({ type:"answer", choices });
+  if (choices.length && !send({ type:"answer", choices })) { errorText = t.notsent; render(); }
 }
 $app.addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
@@ -197,9 +226,10 @@ $app.addEventListener("click", e => {
   else if (b.dataset.id && state.screen === "question") {
     const id = b.dataset.id;
     if (q.multiple) { picked.has(id) ? picked.delete(id) : picked.add(id); render(); }
-    else { picked = new Set([id]); send({ type:"answer", choices:[id] }); render(); }
+    else { picked = new Set([id]); if (!send({ type:"answer", choices:[id] })) { picked = new Set(confirmed); errorText = t.notsent; } render(); }
   }
 });
+$app.addEventListener("input", e => { const i = e.target.closest && e.target.closest("input.free"); if (i) typed[+i.dataset.i] = i.value; });
 $app.addEventListener("change", e => { const sel = e.target.closest("select.sel"); if (sel) pairs[sel.dataset.l] = sel.value; });
 $app.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.id === "name") document.getElementById("go").click(); else if (e.key === "Enter" && e.target.classList && e.target.classList.contains("free")) sendAnswer(); });
 render(); connect();

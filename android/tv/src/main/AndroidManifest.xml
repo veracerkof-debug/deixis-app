@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Автозапуск после включения: Android 10+ пускает окно из фона только при «Поверх других окон» (BootReceiver). -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <!-- Работает и на ТВ, и на досках и проекторах с сенсорным экраном. -->
     <uses-feature android:name="android.software.leanback" android:required="false" />

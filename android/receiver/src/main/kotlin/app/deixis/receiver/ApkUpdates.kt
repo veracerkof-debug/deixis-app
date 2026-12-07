@@ -145,11 +145,32 @@ class InstallResultReceiver : BroadcastReceiver() {
 class PackageReplacedReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
-        val pm = context.packageManager
-        val launch = pm.getLeanbackLaunchIntentForPackage(context.packageName)?.takeIf { ScreenRole.wasScreen(context) }
-            ?: pm.getLaunchIntentForPackage(context.packageName)?.takeIf { ScreenRole.wasScreen(context) }
-            ?: return
-        runCatching { context.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        ScreenRole.relaunch(context)
+    }
+}
+
+/**
+ * Автозапуск экрана после включения питания: ТВ, проектор или доска, которые работали экраном (метка [ScreenRole]),
+ * открывают Deixis сами, и зал не остаётся на меню устройства. «Выйти» на экране подключения метку снимает —
+ * после выхода по своей воле экран сам не открывается.
+ *
+ * Оговорка Android 10+: из фона система не пускает окно вперёд. Запуск проходит, если приложению разрешено
+ * «Поверх других окон» (на ТВ — `SYSTEM_ALERT_WINDOW` в манифесте и включённое разрешение в настройках устройства)
+ * или у производителя приставки запуск из `BOOT_COMPLETED` разрешён. Иначе запуск молча не происходит и
+ * экран открывают вручную; сервер приёма при этом не поднимается, пока окно не открыто.
+ */
+class BootReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action !in BOOT_ACTIONS) return
+        ScreenRole.relaunch(context)
+    }
+
+    private companion object {
+        val BOOT_ACTIONS = setOf(
+            Intent.ACTION_BOOT_COMPLETED,
+            "android.intent.action.QUICKBOOT_POWERON",
+            "com.htc.intent.action.QUICKBOOT_POWERON",
+        )
     }
 }
 
@@ -158,6 +179,15 @@ object ScreenRole {
     private fun file(context: Context) = File(context.filesDir, "screen-active")
     fun mark(context: Context, active: Boolean) { runCatching { if (active) file(context).writeText("1") else file(context).delete() } }
     fun wasScreen(context: Context): Boolean = file(context).isFile
+
+    /** Открывает окно экрана, если устройство работало экраном. Android может запретить запуск из фона: тогда тихо ничего. */
+    fun relaunch(context: Context): Boolean {
+        if (!wasScreen(context)) return false
+        val pm = context.packageManager
+        val launch = pm.getLeanbackLaunchIntentForPackage(context.packageName) ?: pm.getLaunchIntentForPackage(context.packageName) ?: return false
+        return runCatching { context.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            .onFailure { android.util.Log.w("Deixis", "Экран не открылся сам: ${it.message}") }.isSuccess
+    }
 }
 
 /**

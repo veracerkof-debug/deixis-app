@@ -51,7 +51,9 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -325,15 +327,16 @@ internal fun ShowMenu(c: Controller, ui: Ui) {
     val features = host.platform.features
     val acts = LocalActs.current
     val settings by c.settings.collectAsState()
+    val guest by c.guest.collectAsState()
     val sharing by c.sharing.collectAsState()
     val tiles = buildList {
         add(TileSpec(L.tPres, "pres") { ui.sheet(L.tPres) { PickSheet(c, ui, PickKind.PRESENTATION) } })
         add(TileSpec(L.tVideo, "media") { ui.sheet(L.tVideo) { PickSheet(c, ui, PickKind.VIDEO) } })
         add(TileSpec(L.tPhoto, "photo") { ui.sheet(L.tPhoto) { PickSheet(c, ui, PickKind.PHOTO) } })
         add(TileSpec(L.tText, "text") { ui.sheet(L.tText) { TextSheet(c, ui) } })
-        add(TileSpec(L.tCountdown, "clock") { ui.sheet(L.countdown) { CountdownSheet(c, ui) } })
-        if (settings.education) add(TileSpec(L.tQuiz, "pres") { ui.sheet(L.quizTitle) { QuizSheet(c, ui) } })
-        add(TileSpec(L.overlay, "layers") { ui.sheet(L.overlayTitle) { OverlaySheet(c, ui) } })
+        if (!guest) add(TileSpec(L.tCountdown, "clock") { ui.sheet(L.countdown) { CountdownSheet(c, ui) } })
+        if (settings.education && !guest) add(TileSpec(L.tQuiz, "pres") { ui.sheet(L.quizTitle) { QuizSheet(c, ui) } })
+        if (!guest) add(TileSpec(L.overlay, "layers") { ui.sheet(L.overlayTitle) { OverlaySheet(c, ui) } })
         if (features.screenShare) add(TileSpec(if (sharing) L.stopScreen else L.screenShare, "phone") {
             if (sharing) { ui.closeAll(); host.platform.stopScreenShare() } else ui.sheet(L.screenShare) { MirrorSheet(c, ui) }
         })
@@ -574,11 +577,19 @@ fun ControlBar(c: Controller, ui: Ui) {
     val mode by c.mode.collectAsState()
     val state by c.receiverState.collectAsState()
     val platform = LocalHost.current.platform
+    val guest by c.guest.collectAsState()
     val slide = live?.slide
     Column(Modifier.fillMaxWidth().background(p.cell)) {
         Box(Modifier.fillMaxWidth().height(T.hair).background(p.sep))
         Column(Modifier.padding(horizontal = T.gapS, vertical = T.gapXs), verticalArrangement = Arrangement.spacedBy(T.gapXs)) {
-            val black: @Composable RowScope.() -> Unit = { BarBtn("black", L.black, mode == Mode.BLACK) { c.mode(Mode.BLACK) } }
+            // Команда не дошла до экрана (связь потеряна): видно сразу, пульт повторит её сам, когда экран вернётся.
+            val missed by c.undelivered.collectAsState()
+            if (missed.isNotEmpty()) {
+                Txt(L.notDelivered(missed.joinToString(", ")), T.fLabel, Color.White, FontWeight.SemiBold,
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(T.rBtn)).background(p.red).padding(horizontal = T.gap, vertical = T.gapS)
+                        .semantics { liveRegion = LiveRegionMode.Assertive })
+            }
+            val black: @Composable RowScope.() -> Unit = { if (!guest) BarBtn("black", L.black, mode == Mode.BLACK) { c.mode(Mode.BLACK) } }
             when (slide) {
                 is Slide.Movie -> {
                     val v = state?.video
@@ -592,7 +603,8 @@ fun ControlBar(c: Controller, ui: Ui) {
                         BarBtn("fwd10", L.fwd10) { c.video(VideoAction.SEEK, deltaMs = 10_000) }
                         BarBtn("loop", L.loop, v?.loop == true) { c.video(VideoAction.LOOP) }
                         val vol = v?.volume ?: 100
-                        BarBtn("vol", "$vol%") { c.video(VideoAction.VOLUME, volume = if (vol >= 100) 0 else (vol + 20).coerceAtMost(100)) }
+                        // Касание не обнуляет звук в зале: шаг вверх до максимума, затем вниз на середину, но не ниже VOLUME_MIN.
+                        BarBtn("vol", "$vol%") { c.video(VideoAction.VOLUME, volume = nextVolume(vol)) }
                     }
                 }
                 is Slide.Screen -> Row(horizontalArrangement = Arrangement.spacedBy(T.gapS)) {
@@ -604,7 +616,7 @@ fun ControlBar(c: Controller, ui: Ui) {
                     val run by c.timer.collectAsState()
                     val left = rememberTimerLeft(c)
                     Txt(timerText(run, left), T.fBody, if (left != null && left <= 0) p.live else p.ink, FontWeight.SemiBold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(T.gapS)) {
+                    if (!guest) Row(horizontalArrangement = Arrangement.spacedBy(T.gapS)) {
                         black()
                         val running = run?.running ?: true
                         BarBtn(if (running) "pause" else "play", if (running) L.pause else L.play) { c.timerToggle() }
@@ -616,18 +628,18 @@ fun ControlBar(c: Controller, ui: Ui) {
                 }
                 else -> Row(horizontalArrangement = Arrangement.spacedBy(T.gapS)) {
                     black()
-                    BarBtn("logo", L.logo, mode == Mode.LOGO) { c.mode(Mode.LOGO) }
+                    if (!guest) BarBtn("logo", L.logo, mode == Mode.LOGO) { c.mode(Mode.LOGO) }
                     // Слои поверх показа: что в эфире — видно акцентом, касание — поправить, добавить, убрать.
                     val layers by c.overlays.collectAsState()
-                    BarBtn("layers", L.layers, !layers.isEmpty) { ui.sheet(L.overlayTitle) { OverlaySheet(c, ui) } }
+                    if (!guest) BarBtn("layers", L.layers, !layers.isEmpty) { ui.sheet(L.overlayTitle) { OverlaySheet(c, ui) } }
                     BarBtn("prev", L.prev) { c.step(-1) }
                     BarBtn("next", L.next) { c.step(1) }
                     BarBtn("brush", L.look) { if (c.live.value != null) openTune(c, ui) else openStyle(c, ui) }
-                    // Уйти с экранов: окна Deixis прячутся, на экранах то, что было до него; ещё раз — вернуться.
-                    BarBtn("away", L.awayLong, mode == Mode.AWAY) {
-                        val back = mode == Mode.AWAY
+                    // «Уйти с экранов» — не в полосе: рабочий стол в зале от случайного касания. Вход — «Подключённые экраны»,
+                    // с подтверждением. Здесь остаётся только возврат, когда Deixis уже ушёл.
+                    if (mode == Mode.AWAY) BarBtn("away", L.awayLong, true) {
                         c.mode(Mode.AWAY)
-                        ui.toast(if (back) L.awayBack else L.awayToast)
+                        ui.toast(L.awayBack)
                     }
                 }
             }
@@ -704,3 +716,10 @@ fun PhoneMirrorHelp(c: Controller, ui: Ui) {
     Btn(L.connectCodes, Modifier.padding(top = T.gap), icon = "qr", kind = BtnKind.TINT) { ui.push(L.connectCodes) { ConnectCodesSheet(c, ui) } }
     Note(L.mirrorHelpApple, Modifier.padding(top = T.gap))
 }
+
+/** Громкость видео по касанию: не ниже [VOLUME_MIN], от максимума — к середине; ноль одним касанием не ставится. */
+internal fun nextVolume(vol: Int): Int = if (vol >= VOLUME_MAX) VOLUME_MID else (vol + VOLUME_STEP).coerceIn(VOLUME_MIN, VOLUME_MAX)
+private const val VOLUME_MAX = 100
+private const val VOLUME_MID = 60
+private const val VOLUME_MIN = 20
+private const val VOLUME_STEP = 20

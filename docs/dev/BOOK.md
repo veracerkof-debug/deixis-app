@@ -89,3 +89,11 @@
 
 ## Схемы-таблицы и упражнения у доски (2026-12-07)
 Код: `Book.kt` (`BScheme`, `BDrill`), `BookLive.kt` (состояние `SchemeState`/`DrillState` и `SchemeView` — что показывать при состоянии), `BookPaginator.schemeItems/drillItems` (отдельная страница с меткой `scheme:<id>`/`drill:<id>`), `BookValidator` (пределы), `BookSession.live` + `updateScheme/updateDrill` (меняют состояние и сразу показывают отрывок в зале), `SchemeUi.kt` (кнопки на телефоне: варианты, слои, строки; варианты ответов), `BlockView` в `BookReader`. Страницы делятся заново с учётом `BookProfile.live`. Пример — в `sample-nn` (спряжение читать/писать/смотреть, начальная форма). Тест — `BookSchemeTest`. ТЗ выгрузке — `TZ-EXPORT.md` п. 5. На устройствах не проверено.
+
+### Шифрование вшитой книги (2026-12-07)
+Репозиторий и Dev-APK публичны, поэтому книгу с ответами нельзя держать в них открытой. Код готов: `core/.../BundledBook.kt` (AES-256-GCM, ключ — HKDF-SHA256 от закрытого ключа автора, тот же, что вставляется в Dev «Лицензии → Ключ автора»; в AAD — версия), `tools/book/encrypt-bundled.js`, тест `BundledBookTest` (чужой ключ, пустой ключ, подмена версии и порча дают ошибку, не мусор; файл Node читается Kotlin). `AndroidPlatform.bundledTextbook()` берёт `textbook.deixis-book.enc`, а если его нет — прежний открытый `.json.gz`. `TextbookSync.installBundled()`: зашифрованную книгу без ключа не ставит (молча), с ключом расшифровывает и ставит; сохранение ключа в «Ключе автора» запускает установку сразу.
+
+**Шаги автора (ключа у Claude нет, поэтому текущий файл пока открыт):**
+1. `DEIXIS_AUTHOR_KEY='<закрытый ключ>' node tools/book/encrypt-bundled.js <открытая-книга.json.gz> --version c26432e+otvety` (открытую копию держать вне репозитория, например в `android/phone/book-plain/` — путь в `.gitignore`). Появятся `textbook.deixis-book.enc` и `textbook.version` в `android/phone/src/devAssets/`.
+2. `git rm android/phone/src/devAssets/textbook.deixis-book.json.gz`, коммит `.enc`.
+3. Открытая версия остаётся в истории git и в уже выпущенных Dev-APK: чтобы убрать, нужна чистка истории (`git filter-repo --path android/phone/src/devAssets/textbook.deixis-book.json.gz --invert-paths` + принудительная отправка) и удаление старых релизов Dev. Решает автор; пока этого нет, считать ответы публичными.
