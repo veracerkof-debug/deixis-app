@@ -34,7 +34,7 @@ class ApprovalWindow(private val answer: (id: String, allow: Boolean) -> Unit) {
         body.border = BorderFactory.createEmptyBorder(PAD, PAD, PAD, PAD)
         val who = JLabel("<html><b>${esc(req.sender.ifBlank { Words.browser })}</b><br>${esc(req.address)}</html>")
         val more = requests.size - 1
-        val ask = JLabel("<html>${esc(Words.newConnectAsk)}${if (more > 0) " " + esc(Words.moreWaiting(more)) else ""}</html>")
+        val ask = JLabel("<html>${esc(if (req.kind == ConnectRequest.AIRPLAY) Words.airPlayAskText else Words.newConnectAsk)}${if (more > 0) " " + esc(Words.moreWaiting(more)) else ""}</html>")
         body.add(who, BorderLayout.NORTH)
         body.add(ask, BorderLayout.CENTER)
         val buttons = JPanel(FlowLayout(FlowLayout.RIGHT, GAP, 0))

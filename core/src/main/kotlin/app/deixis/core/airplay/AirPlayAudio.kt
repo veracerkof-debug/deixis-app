@@ -7,26 +7,17 @@ package app.deixis.core.airplay
  * на каждый пакет, ключ — sha512(ключ FairPlay + секрет ECDH)[0..16], значения ct 2/4/8 и ASC для AAC-ELD)
  * переписан по lib/raop_rtp.c, lib/raop_buffer.c и lib/raop_handlers.h проекта UxPlay (GPL-3.0),
  * который восходит к RPiPlay и shairplay (LGPL-2.1+). Подробности — в NOTICE.
- * В UxPlay декодирует GStreamer; здесь ALAC разбирается своим декодером (Alac.kt), AAC — платформой (см. [AirPlayAacFactory]).
+ * В UxPlay декодирует GStreamer; здесь ALAC разбирается своим декодером (Alac.kt), AAC — платформой (см. [AacFactory]).
  */
 
+import app.deixis.core.AacDecoder
+import app.deixis.core.AacFactory
 import app.deixis.core.AudioChunk
 import app.deixis.core.AudioFormat
 import java.io.Closeable
 import javax.crypto.Cipher
 import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
-
-/** Декодер AAC, который даёт платформа (MediaCodec на Android, FFmpeg на компьютере): кадр → PCM 16 бит стерео 44100 Гц. */
-interface AirPlayAacDecoder : Closeable {
-    /** null — кадр не разобран (испорчен или декодер ещё не выдал звук); соседние кадры это не трогает. */
-    fun decode(frame: ByteArray): ByteArray?
-}
-
-fun interface AirPlayAacFactory {
-    /** [asc] — AudioSpecificConfig. null — платформа этот вид AAC не умеет: звука не будет, картинка идёт. */
-    fun create(asc: ByteArray): AirPlayAacDecoder?
-}
 
 /** Линейный пересчёт 44100 → 48000 Гц (стерео, 16 бит) с общим множителем громкости. Состояние хранится между пакетами. */
 class LinearResampler(srcRate: Int = 44_100, dstRate: Int = AudioFormat.RATE) {
@@ -70,14 +61,14 @@ class AirPlayAudio(
     spf: Int,
     private val key: ByteArray,
     private val iv: ByteArray,
-    aac: AirPlayAacFactory?,
+    aac: AacFactory?,
     private val out: (AudioChunk) -> Unit,
 ) : Closeable {
     private val cipher = Cipher.getInstance("AES/CBC/NoPadding")
     private val keySpec = SecretKeySpec(key, "AES")
     private val resampler = LinearResampler()
     private var alac: AlacDecoder? = null
-    private var aacDecoder: AirPlayAacDecoder? = null
+    private var aacDecoder: AacDecoder? = null
     private var lastSeq = -1
     private var failures = 0
 

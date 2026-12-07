@@ -1,5 +1,6 @@
 package app.deixis.core.airplay
 
+import app.deixis.core.AacFactory
 import app.deixis.core.ConnectRequest
 import app.deixis.core.MirrorOutput
 import app.deixis.core.ReceiverCore
@@ -28,7 +29,7 @@ class AirPlayHost(
     private val core: ReceiverCore,
     private val dataDir: File,
     private val address: () -> InetAddress?,
-    private val aac: AirPlayAacFactory? = null,
+    private val aac: AacFactory? = null,
 ) {
     private val flag = File(dataDir, "airplay-on")
     private val accessFile = File(dataDir, "airplay-access")

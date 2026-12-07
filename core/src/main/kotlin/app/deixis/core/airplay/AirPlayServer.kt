@@ -10,6 +10,7 @@ package app.deixis.core.airplay
  * Подробности — в NOTICE.
  */
 
+import app.deixis.core.AacFactory
 import app.deixis.core.AudioChunk
 import app.deixis.core.MirrorSink
 import java.io.BufferedInputStream
@@ -49,7 +50,7 @@ class AirPlayServer(
     private val height: Int = 1080,
     private val fps: Int = 30,
     private val approve: ((AirPlayGuest) -> Boolean)? = null,
-    private val aac: AirPlayAacFactory? = null,
+    private val aac: AacFactory? = null,
 ) : Closeable {
     private var server: ServerSocket? = null
     private var mdns: JmDNS? = null

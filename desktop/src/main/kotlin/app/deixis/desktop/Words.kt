@@ -25,6 +25,23 @@ object Words {
         "Bu qurilma to‘g‘ri PIN kiritdi va ekranni boshqarishni so‘ramoqda. Ruxsat berilsinmi?",
         "This device entered the correct PIN and asks to control the screen. Let it in?",
     )
+    val airPlayAccess get() = t("Допуск AirPlay", "AirPlay ruxsati", "AirPlay access")
+    val airPlayAsk get() = t("Спрашивать оператора", "Operatordan so‘rash", "Ask the operator")
+    val airPlayOpen get() = t("Без вопроса", "So‘roqsiz", "Without asking")
+    fun airPlayPassword(pw: String?) = t(
+        "По паролю" + (pw?.let { ": $it" } ?: ""), "Parol bo‘yicha" + (pw?.let { ": $it" } ?: ""), "By password" + (pw?.let { ": $it" } ?: ""),
+    )
+    /** Подсказка перед показом с iPhone: уведомления iPhone попадают в зал, пока он не в режиме «Не беспокоить». */
+    val airPlayHint get() = t(
+        "На iPhone или iPad включить «Не беспокоить» (Пункт управления → Фокусировка): иначе уведомления и звонки покажутся в зале.",
+        "iPhone yoki iPad’da «Bezovta qilmang» rejimini yoqing (Boshqaruv markazi → Fokus): aks holda bildirishnomalar va qo‘ng‘iroqlar zalda ko‘rinadi.",
+        "On the iPhone or iPad turn on Do Not Disturb (Control Center → Focus): otherwise notifications and calls show up in the hall.",
+    )
+    val airPlayAskText get() = t(
+        "Это устройство просит показать свой экран по AirPlay. Пустить? Пока не разрешено, в зал ничего не выводится. ",
+        "Bu qurilma ekranini AirPlay orqali ko‘rsatishni so‘ramoqda. Ruxsat berilsinmi? Ruxsatgacha zalga hech narsa chiqmaydi. ",
+        "This device asks to show its screen over AirPlay. Let it in? Nothing reaches the hall until allowed. ",
+    ) + airPlayHint
     val allow get() = t("Разрешить", "Ruxsat berish", "Allow")
     val reject get() = t("Отклонить", "Rad etish", "Reject")
     val exit get() = t("Выйти", "Chiqish", "Exit")

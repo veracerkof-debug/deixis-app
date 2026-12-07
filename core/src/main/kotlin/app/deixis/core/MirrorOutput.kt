@@ -92,3 +92,18 @@ class MirrorOutput(private val core: ReceiverCore) : MirrorSink, Closeable {
         scope.cancel()
     }
 }
+
+/**
+ * Декодер AAC, который даёт платформа для звука AirPlay (MediaCodec на Android, FFmpeg на компьютере): кадр → PCM 16 бит стерео 44100 Гц.
+ * Лежит здесь, а не в пакете airplay, чтобы код платформы не тянул пакет AirPlay в сборку для Google Play.
+ */
+interface AacDecoder : Closeable {
+    /** null — кадр не разобран (испорчен или декодер ещё не выдал звук); соседние кадры это не трогает. */
+    fun decode(frame: ByteArray): ByteArray?
+}
+
+fun interface AacFactory {
+    /** [asc] — AudioSpecificConfig. null — платформа этот вид AAC не умеет: звука не будет, картинка идёт. */
+    fun create(asc: ByteArray): AacDecoder?
+}
+

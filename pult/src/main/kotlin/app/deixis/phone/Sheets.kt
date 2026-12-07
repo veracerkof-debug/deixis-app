@@ -160,7 +160,7 @@ fun ApproveSheet(c: Controller, a: Approval) {
     val list by c.approvals.collectAsState()
     LaunchedEffect(list) { if (list.none { it.request.id == a.request.id }) ui.close() }
     Group { Cell(a.request.sender.ifBlank { L.browserDevice }, L.wantsScreen(a.target.name, a.request.address), "phone", chevron = null) }
-    Note(L.newConnectAsk)
+    Note(if (a.request.kind == "airplay") L.airPlayAsk else L.newConnectAsk)
     Spacer(Modifier.height(12.dp))
     Btn(L.allow, kind = BtnKind.TINT) { c.answerConnect(a, true); ui.close() }
     Spacer(Modifier.height(8.dp))

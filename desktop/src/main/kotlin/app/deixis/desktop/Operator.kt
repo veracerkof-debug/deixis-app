@@ -99,6 +99,11 @@ interface TrayActions {
     /** Принимает ли экран AirPlay. */
     fun airPlay(): Boolean
     fun setAirPlay(on: Boolean)
+    /** Кого пускать по AirPlay: "ask" (спрашивать оператора), "open" (без вопроса), "password" (по паролю). */
+    fun airPlayAccess(): String = "ask"
+    fun setAirPlayAccess(id: String) {}
+    /** Пароль AirPlay, пока выбран режим «по паролю». */
+    fun airPlayPassword(): String? = null
     /** QR и код подключения на экране (поверх показа) — по действию оператора. */
     fun connectCard(): Boolean
     fun setConnectCard(on: Boolean)
@@ -112,6 +117,7 @@ class Tray private constructor(private val actions: TrayActions, private val ico
     private val screens = Menu("Экраны")
     private val airPlay = CheckboxMenuItem(ReceiverApp.AIRPLAY_LABEL)
     private val connect = CheckboxMenuItem(Words.connectCard)
+    private val access = Menu(Words.airPlayAccess)
 
     init {
         val popup = PopupMenu()
@@ -121,6 +127,7 @@ class Tray private constructor(private val actions: TrayActions, private val ico
         popup.add(screens)
         airPlay.addItemListener { actions.setAirPlay(airPlay.state) }
         popup.add(airPlay)
+        popup.add(access)
         popup.add(item("Как работает компьютер…") { actions.chooseRole() })
         popup.add(item("Holyrics — телефон по QR…") { actions.holyrics() })
         popup.add(item("Обновления…") { actions.updates() })
@@ -136,6 +143,13 @@ class Tray private constructor(private val actions: TrayActions, private val ico
     fun rebuild() {
         airPlay.state = actions.airPlay()
         connect.state = actions.connectCard()
+        access.removeAll()
+        val current = actions.airPlayAccess()
+        for ((id, label) in listOf("ask" to Words.airPlayAsk, "open" to Words.airPlayOpen, "password" to Words.airPlayPassword(actions.airPlayPassword()))) {
+            val choice = CheckboxMenuItem(label, current == id)
+            choice.addItemListener { actions.setAirPlayAccess(id) }
+            access.add(choice)
+        }
         screens.removeAll()
         for (m in actions.monitors()) {
             val menu = Menu(m.name + " · ${m.width}×${m.height}" + if (m.primary) " · пульт" else "")

@@ -103,7 +103,7 @@ class ReceiverRuntime(
         core.bible = app.deixis.core.BibleStore(File(dataDir, "bible")) { AndroidSql(it) }
         core.conversions = app.deixis.core.Conversions(core, PptxPdf.converter(appContext), File(dataDir, "convert"))
         // AirPlay — в сборках с GitHub и F-Droid; в сборке для Google Play его нет (DECISIONS.md, NOTICE).
-        if (BuildConfig.AIRPLAY && !loopbackOnly) core.airPlay = app.deixis.core.airplay.AirPlayHost(core, dataDir) { advertised }
+        if (BuildConfig.AIRPLAY && !loopbackOnly) core.airPlay = app.deixis.core.airplay.AirPlayHost(core, dataDir, { advertised }, MediaCodecAac.factory)
         core.pairingUri = ::pairingUri
         if (!loopbackOnly) AndroidAudioOut(appContext, File(dataDir, "audio-out.txt")).also { core.audioOut = it; ScreenSoundRoute.current = it }
         core.pairingAppUri = ::pairingAppUri

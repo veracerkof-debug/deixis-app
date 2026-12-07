@@ -176,7 +176,7 @@ class ReceiverApp(private val opts: ReceiverOptions) : OutputHost {
         core.updates = updates
         tlsIdentity = runCatching { TlsIdentity.loadOrCreate(File(opts.dataDir, "tls"), core.info.name) }.getOrNull()
         server = ReceiverServer(core, opts.port, tls = tlsIdentity)
-        airPlay = AirPlayHost(core, opts.dataDir) { address }
+        airPlay = AirPlayHost(core, opts.dataDir, { address }, FfmpegAac.factory)
         core.airPlay = airPlay
         core.capture = DesktopCapture()
         if (dev) core.power = DesktopPower()
@@ -201,6 +201,18 @@ class ReceiverApp(private val opts: ReceiverOptions) : OutputHost {
     /** Переключатель приёма AirPlay из меню; в сети он появляется или пропадает сразу. */
     private fun setAirPlay(on: Boolean) {
         scope.launch(Dispatchers.IO) { airPlay.setEnabled(on); SwingUtilities.invokeLater { tray?.rebuild() } }
+    }
+
+    /** Режим допуска AirPlay из меню: приём перезапускается, в сети он объявляется заново. */
+    private fun setAirPlayAccess(id: String) {
+        scope.launch(Dispatchers.IO) { airPlay.setAccess(app.deixis.core.airplay.AirPlayAccess.of(id)); SwingUtilities.invokeLater { tray?.rebuild() } }
+    }
+
+    /** Подменю «Допуск AirPlay» для меню программы (macOS и окно). */
+    private fun airPlayAccessMenu(): javax.swing.JMenu = javax.swing.JMenu(Words.airPlayAccess).apply {
+        val current = airPlay.access.id
+        for ((id, label) in listOf("ask" to Words.airPlayAsk, "open" to Words.airPlayOpen, "password" to Words.airPlayPassword(airPlay.password.takeIf { current == "password" })))
+            add(javax.swing.JCheckBoxMenuItem(label, current == id).apply { addActionListener { setAirPlayAccess(id) } })
     }
 
     /** Размер монитора зала по сохранённому выбору; без мониторов (проверки) — 1920×1080. */
@@ -812,6 +824,7 @@ class ReceiverApp(private val opts: ReceiverOptions) : OutputHost {
             m.add(if (inWindow) item("Во весь экран", "F11") { setWindowed(windowId, false) } else item("В окно", "Esc") { setWindowed(windowId, true) })
         }
         m.add(javax.swing.JCheckBoxMenuItem(AIRPLAY_LABEL, airPlay.enabled).apply { addActionListener { setAirPlay(isSelected) } })
+        m.add(airPlayAccessMenu())
         m.add(item("Как работает компьютер…") { chooseRole() })
         m.add(item("Holyrics — телефон по QR…") { showHolyricsQr() })
         m.add(item("Обновления…") { showUpdates() })
@@ -842,6 +855,9 @@ class ReceiverApp(private val opts: ReceiverOptions) : OutputHost {
         override fun holyrics() = showHolyricsQr()
         override fun airPlay() = this@ReceiverApp.airPlay.enabled
         override fun setAirPlay(on: Boolean) = this@ReceiverApp.setAirPlay(on)
+        override fun airPlayAccess() = airPlay.access.id
+        override fun airPlayPassword() = airPlay.password
+        override fun setAirPlayAccess(id: String) = this@ReceiverApp.setAirPlayAccess(id)
         override fun connectCard() = core.state.value.connectCard
         // Без зала («Пульт») QR и код — в пульте: «Устройства» → «QR и код для подключения».
         override fun setConnectCard(on: Boolean) = if (role == Role.REMOTE) openOperator() else core.connectCard(on)

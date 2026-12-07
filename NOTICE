@@ -87,6 +87,13 @@ All these licences are compatible with GPL-3.0-or-later. The rewrite is not part
 Google Play build (gradle property deixis.store=play turns it off). AirPlay, iPhone, iPad and
 Mac are trademarks of Apple Inc.; Deixis is not affiliated with or endorsed by Apple.
 
+AirPlay audio (core/src/main/kotlin/app/deixis/core/airplay/AirPlayAudio.kt, Alac.kt; desktop FfmpegAac.kt;
+android MediaCodecAac.kt) follows UxPlay's lib/raop_rtp.c, lib/raop_buffer.c and lib/raop_handlers.h (GPL-3.0; RPiPlay and
+shairplay parts LGPL-2.1+) for the RTP layout, AES-CBC packet decryption and the AAC-ELD AudioSpecificConfig. The ALAC
+decoder (Alac.kt) was written from the open ALAC format (Apple Lossless Audio Codec, Apache-2.0,
+https://github.com/macosforge/alac) and checked against FFmpeg's ALAC output (AlacTest); no code was copied.
+Like the rest of the AirPlay receiver it is not part of the Google Play build.
+
 Bouncy Castle (org.bouncycastle:bcprov-jdk18on, MIT-style Bouncy Castle Licence) provides
 Ed25519 and X25519 for AirPlay pairing.
 
