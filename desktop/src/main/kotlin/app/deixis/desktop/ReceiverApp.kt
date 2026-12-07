@@ -140,8 +140,7 @@ class ReceiverApp(private val opts: ReceiverOptions) : OutputHost {
             app.deixis.diag.Log.captureConsole()
             println("Deixis $APP_VERSION · ${app.deixis.diag.Diagnostics.system()}")
         }
-        val idFile = File(opts.dataDir, "id")
-        val id = idFile.takeIf { it.isFile }?.readText()?.trim() ?: UUID.randomUUID().toString().also { idFile.writeText(it) }
+        val id = app.deixis.core.loadOrCreateId(File(opts.dataDir, "id"))
         val name = opts.name ?: runCatching { InetAddress.getLocalHost().hostName }.getOrNull() ?: "Компьютер"
         // Пульт строит превью в пропорциях зала: размер первого монитора, который показывает зал.
         val screen = hallSize()
@@ -1010,6 +1009,8 @@ class ReceiverApp(private val opts: ReceiverOptions) : OutputHost {
     }
 
     // OutputHost
+
+    override fun defaultVolume(): Int = core.deviceSettings.settings.value.defaultVolume
 
     override fun file(sha256: String): File? = core.files.file(sha256)
     override fun streamUrl(): String = server.localStreamUrl(port)

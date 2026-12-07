@@ -86,8 +86,7 @@ class ReceiverRuntime(
 
     init {
         dataDir.mkdirs()
-        val idFile = File(dataDir, "id")
-        val id = idFile.takeIf { it.isFile }?.readText()?.trim() ?: UUID.randomUUID().toString().also { idFile.writeText(it) }
+        val id = app.deixis.core.loadOrCreateId(File(dataDir, "id"))
         val metrics = appContext.resources.displayMetrics
         // Презентации PPTX и документы DOCX экран переводит сам (встроенный перевод), без компьютера.
         val (w, h) = screen ?: (metrics.widthPixels to metrics.heightPixels)
