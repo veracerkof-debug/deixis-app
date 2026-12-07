@@ -107,7 +107,7 @@ fun OutputCell(c: Controller, o: OutputView) {
     // Экран Deixis в сети: касание открывает его обновления.
     val open = if (c.can(RoleFeature.SCREEN_MANAGE) && o.state == OutState.ONLINE && (o.target.kind == Target.Kind.NETWORK || o.target.kind == Target.Kind.MANUAL || o.target.kind == Target.Kind.LOCAL)) ({ ui.push(L.screenNamed(c.nameOf(o.target, o.info))) { ScreenUpdateSheet(c, o.target) } }) else null
     // Имя — то, что сообщил сам экран, а не адрес, по которому его подключили.
-    Cell(c.nameOf(o.target, o.info), "${o.target.via} · ${o.state.text}" + (o.info?.appVersion?.let { " · $it" } ?: ""), c.iconOf(o.target), chevron = null, onClick = open) {
+    Cell(c.nameOf(o.target, o.info), "${o.target.via} · ${o.state.text}" + (o.info?.appVersion?.let { " · $it" } ?: "") + (o.ms?.takeIf { o.state == OutState.ONLINE || o.state == OutState.SYNC }?.let { " · " + L.linkQuality(it) } ?: ""), c.iconOf(o.target), chevron = null, onClick = open) {
         when (o.state) {
             OutState.OFFLINE -> Pill(L.retry) { c.retry(o.target) }
             OutState.PIN -> Pill("PIN", tint = true) { c.needPin.value = o.target }

@@ -17,53 +17,58 @@ import kotlinx.coroutines.withContext
 val Edition.textbookSync: Boolean get() = this == Edition.DEV || this == Edition.TEACHER || this == Edition.EDUCATION
 
 // i18n:off
-/**
- * Где учебник «Интерактивный русский» берётся и обновляется: версия на этом устройстве и одна кнопка «Проверить и обновить».
- * Показывается наверху вкладки «Уроки» и в оглавлении книги. Сеть — только по нажатию (CLAUDE.md: сеть по действию оператора).
- */
-@Composable
-fun TextbookSyncCard(c: Controller) {
-    if (!c.platform.edition.textbookSync) return
-    val ui = LocalUi.current
-    val prefs = remember { c.platform.prefs("textbook-sync") }
-    val scope = rememberCoroutineScope()
-    var have by remember { mutableStateOf(prefs.getString("version", "") ?: "") }
-    var checked by remember { mutableStateOf(prefs.getString("checked", "") ?: "") }
-    var status by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
-    Group {
-        Cell(
-            "Учебник «Интерактивный русский»",
-            (if (have.isBlank()) "ещё не загружен" else "версия $have") + (if (checked.isNotBlank()) " · проверено $checked" else "") + "\nИсточник: сайт учебника на GitHub",
-            kind = "info", chevron = null,
-        )
-    }
-    Btn(if (busy) "Идёт загрузка…" else "Проверить и обновить", Modifier.fillMaxWidth(), kind = BtnKind.TINT, icon = "refresh", enabled = !busy) {
+/** Состояние обновления учебника: версия на устройстве и запуск проверки. Сеть — только по нажатию (CLAUDE.md). */
+class TextbookSync(private val c: Controller, private val ui: Ui, private val scope: kotlinx.coroutines.CoroutineScope) {
+    private val prefs = c.platform.prefs("textbook-sync")
+    var have by mutableStateOf(prefs.getString("version", "") ?: "")
+    var busy by mutableStateOf(false)
+    var progress by mutableStateOf("")
+
+    fun run() {
+        if (busy) return
         busy = true
-        status = "Проверка версии…"
+        progress = "Проверка версии…"
         scope.launch {
             val r = runCatching {
                 withContext(Dispatchers.IO) {
                     val meta = app.deixis.core.book.BookSync.remote()
-                    if (meta.version == have && c.books.list.value.isNotEmpty()) return@withContext "Уже последняя версия ($have)"
-                    status = "Загрузка учебника…"
+                    if (meta.version == have && c.books.list.value.isNotEmpty()) return@withContext "Учебник последней версии ($have)"
+                    progress = "Загрузка учебника…"
                     val dir = java.io.File(c.platform.cacheDir, "textbook").also { it.mkdirs() }
                     val out = java.io.File(dir, "book.json")
-                    app.deixis.core.book.BookSync.fetchTo(java.io.File(dir, "book.gz"), out) { n -> status = "Загружено ${n / 1_048_576} МБ" }
-                    status = "Установка…"
+                    app.deixis.core.book.BookSync.fetchTo(java.io.File(dir, "book.gz"), out) { n -> progress = "Загружено ${n / 1_048_576} МБ" }
+                    progress = "Установка…"
                     val id = c.books.importTrusted(out)
                     out.delete()
                     if (id == null) "Файл учебника не прошёл проверку"
-                    else { prefs.edit { putString("version", meta.version) }; have = meta.version; "Готово: версия ${meta.version}" }
+                    else { prefs.edit { putString("version", meta.version) }; have = meta.version; "Учебник обновлён: версия ${meta.version}" }
                 }
             }.getOrElse { "Не вышло: ${it.message ?: "нет связи"}" }
-            checked = java.text.SimpleDateFormat("d.MM HH:mm", java.util.Locale.ROOT).format(java.util.Date())
-            prefs.edit { putString("checked", checked) }
-            status = r
+            prefs.edit { putString("checked", java.text.SimpleDateFormat("d.MM HH:mm", java.util.Locale.ROOT).format(java.util.Date())) }
+            progress = ""
             busy = false
             ui.toast(r)
         }
     }
-    if (status.isNotBlank()) Note(status, Modifier.padding(top = T.gapS))
+}
+
+@Composable
+fun rememberTextbookSync(c: Controller, ui: Ui): TextbookSync? {
+    if (!c.platform.edition.textbookSync) return null
+    val scope = rememberCoroutineScope()
+    return remember { TextbookSync(c, ui, scope) }
+}
+
+/** Маленькая строка обновления учебника: версия мелким шрифтом и значок «обновить» (в шапке раздела, а не карточкой на пол-экрана). */
+@Composable
+fun TextbookSyncBar(sync: TextbookSync?) {
+    if (sync == null) return
+    androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(horizontal = T.gutter), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Txt(
+            if (sync.busy) sync.progress else if (sync.have.isBlank()) "Учебник не загружен" else "Версия учебника ${sync.have}",
+            T.fLabel, P.current.l2, modifier = Modifier.weight(1f), lines = 1,
+        )
+        IconBtn("refresh", if (sync.busy) "Идёт загрузка" else "Проверить и обновить учебник") { sync.run() }
+    }
 }
 // i18n:on

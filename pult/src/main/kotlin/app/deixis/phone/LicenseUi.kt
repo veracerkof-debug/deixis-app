@@ -211,6 +211,6 @@ fun LicenseIssueSheet(c: Controller, t: Target?) {
 @Composable
 fun TextbookSyncSheet(c: Controller) {
     Note("Учебник «Интерактивный русский» берётся с GitHub (сайт учебника, без ответов к упражнениям). Сеть — только по этой кнопке.", Modifier.padding(bottom = T.gap))
-    TextbookSyncCard(c)
+    TextbookSyncBar(rememberTextbookSync(c, LocalUi.current))
 }
 // i18n:on

@@ -422,7 +422,9 @@ object BookPaginator {
         val w = profile.width
         val mx = max(40f, w * 0.055f)
         val top = 70f
-        val bottom = H - 86f
+        val fullBottom = H - 86f
+        /** Нижняя граница текущего отрывка: ниже полной, когда страницы выравниваются по заполнению. */
+        var bottom = fullBottom
         val pages = ArrayList<BookPage>()
         var ops = ArrayList<BookOp>(); var aops = ArrayList<BookOp>()
         var y = top; var action: String? = null; var answersOnly = false; var hasContent = false; var gap = 0f
@@ -447,7 +449,36 @@ object BookPaginator {
             list.filterIsInstance<OpText>().firstOrNull { it.runs.any { r -> r.text.isNotBlank() } }?.runs?.joinToString("") { it.text }?.trim()?.take(60).orEmpty()
     }
 
+    /**
+     * Страницы выравниваются по заполнению: отрывок между принудительными разрывами сначала раскладывается как обычно (сколько получилось
+     * страниц), потом заново с самой высокой границей, при которой страниц столько же. Выходит ровно, а не «страница полная, потом три строки».
+     */
     private fun flow(list: List<Item>, pk: Packer) {
+        var from = 0
+        fun run(to: Int) {
+            val seg = list.subList(from, to)
+            if (seg.isEmpty()) return
+            fun trial(bottom: Float): Int {
+                val t = Packer(pk.profile, "").also { it.gap = pk.gap; it.bottom = bottom }
+                flowItems(seg, t)
+                return t.pages.size + if (t.hasContent) 1 else 0
+            }
+            val n = trial(pk.fullBottom)
+            if (n >= 2) {
+                var lo = pk.top + 120f; var hi = pk.fullBottom
+                repeat(9) { val mid = (lo + hi) / 2f; if (trial(mid) <= n) hi = mid else lo = mid }
+                pk.bottom = hi
+            }
+            flowItems(seg, pk)
+            pk.bottom = pk.fullBottom
+        }
+        list.forEachIndexed { idx, it ->
+            if (it === Item.PageBreak || it === Item.AnswersOnly) { run(idx); pk.newPage(); if (it === Item.AnswersOnly) pk.answersOnly = true; from = idx + 1 }
+        }
+        run(list.size)
+    }
+
+    private fun flowItems(list: List<Item>, pk: Packer) {
         var i = 0
         while (i < list.size) {
             when (val it = list[i]) {

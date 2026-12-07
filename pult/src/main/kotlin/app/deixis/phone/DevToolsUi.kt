@@ -104,6 +104,7 @@ fun DevToolsSheet(c: Controller, t: Target) {
     Group { Cell("Файлы устройства", "Смотреть, забрать текст, положить, удалить — папка данных «${i.device}»", kind = "info", onClick = { ui.push("Файлы устройства") { DevFilesSheet(c, t) } }) }
     GHead("Обновление")
     Group { Cell("Обновить устройство без интернета", "Установщик с этого устройства — на «${i.device}»", kind = "info", onClick = { ui.push("Обновление без интернета") { UpdatePushSheet(c, t, i) } }) }
+    Group { Cell("Склад установщиков", "Все сборки (телефон, ТВ, Windows, Mac, Linux) хранятся здесь и уходят по Wi-Fi", kind = "info", onClick = { ui.push("Склад установщиков") { InstallersSheet(c) } }) }
     // i18n:on
 
     GHead(L.devNow)

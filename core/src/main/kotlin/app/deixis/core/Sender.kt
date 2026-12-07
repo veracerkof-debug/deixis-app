@@ -157,6 +157,9 @@ class SenderClient(
     private val _state = MutableStateFlow<ReceiverState?>(null)
     /** Состояние приёмника, как он его прислал. */
     val state: StateFlow<ReceiverState?> = _state.asStateFlow()
+    private val _latency = MutableStateFlow<Int?>(null)
+    /** Отклик экрана, мс (сглаженный): по нему видно, слабая ли связь. null — пока не измерен или связи нет. */
+    val latency: StateFlow<Int?> = _latency.asStateFlow()
 
     private val _errors = MutableSharedFlow<ErrorMsg>(extraBufferCapacity = 16)
     val errors: SharedFlow<ErrorMsg> = _errors.asSharedFlow()
@@ -330,7 +333,7 @@ class SenderClient(
                 if (frame !is Frame.Text) continue
                 when (val msg = decodeMsg(frame.readText())) {
                     is Status -> _state.value = msg.state
-                    is Pong -> lastPong = System.currentTimeMillis()
+                    is Pong -> { lastPong = System.currentTimeMillis(); val rtt = (lastPong - msg.t).toInt().coerceIn(0, 60_000); _latency.value = _latency.value?.let { (it * 3 + rtt) / 4 } ?: rtt }
                     is ErrorMsg -> _errors.tryEmit(msg)
                     is Peers -> _peers.value = msg.state
                     else -> Unit
@@ -340,6 +343,7 @@ class SenderClient(
             pinger.cancel()
             writer.cancel()
             _peers.value = null
+            _latency.value = null
         }
         true
     }

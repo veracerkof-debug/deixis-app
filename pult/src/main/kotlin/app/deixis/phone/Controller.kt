@@ -110,7 +110,7 @@ enum class OutState {
     val text: String get() = when (this) { ONLINE -> L.stOnline; SYNC -> L.stSync; CONNECTING -> L.stConnecting; OFFLINE -> L.stOffline; PIN -> L.stPin }
 }
 
-data class OutputView(val target: Target, val state: OutState, val info: ReceiverInfo?)
+data class OutputView(val target: Target, val state: OutState, val info: ReceiverInfo?, /** Отклик экрана, мс; null — не измерен. */ val ms: Int? = null)
 
 /** Файл, который не передаётся из-за размера. */
 data class LargeFile(val uri: String, val name: String, val mime: String)
@@ -405,7 +405,7 @@ class Controller(val platform: Platform) {
     /** Подключённые экраны с состоянием: показ идёт на все сразу. */
     val outputs: StateFlow<List<OutputView>> = outs.flatMapLatest { list ->
         if (list.isEmpty()) flowOf(emptyList())
-        else combine(list.map { o -> combine(o.client.connection, o.syncing) { conn, sync -> view(o.target, conn, sync) } }) { it.toList() }
+        else combine(list.map { o -> combine(o.client.connection, o.syncing, o.client.latency) { conn, sync, ms -> view(o.target, conn, sync, ms) } }) { it.toList() }
     }.combine(dlnaTarget) { list, d -> list + listOfNotNull(d?.let { OutputView(it, OutState.ONLINE, null) }) }
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
@@ -418,7 +418,7 @@ class Controller(val platform: Platform) {
         outputs.map { it.isNotEmpty() }.distinctUntilChanged().collect { if (it) platform.keepAlive() }
     }
 
-    private fun view(t: Target, c: Connection, sync: Int) = OutputView(
+    private fun view(t: Target, c: Connection, sync: Int, ms: Int?) = OutputView(
         t,
         when {
             c is Connection.Connected && sync > 0 -> OutState.SYNC
@@ -428,6 +428,7 @@ class Controller(val platform: Platform) {
             else -> OutState.CONNECTING
         },
         (c as? Connection.Connected)?.receiver,
+        ms,
     )
 
     /** Главный экран: по нему видно состояние показа, через него идут зрители, трансляция и Holyrics. */

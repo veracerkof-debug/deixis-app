@@ -41,11 +41,11 @@ fun BooksSection(c: Controller, ui: Ui) {
     val scope = rememberCoroutineScope()
     var problems by remember { mutableStateOf<List<app.deixis.core.quiz.QuizIssue>>(emptyList()) }
     GHead(L.booksTitle)
-    TextbookSyncCard(c)
+    TextbookSyncBar(rememberTextbookSync(c, ui))
     if (list.isNotEmpty()) Group(Modifier.padding(top = T.gapS)) {
         list.forEachIndexed { i, m ->
             if (i > 0) Sep(T.gutter)
-            Cell(m.title, listOf(m.subtitle.takeIf { it.isNotBlank() }, L.bookCounts(m.chapters, m.lessons)).filterNotNull().joinToString(" · "), kind = "lib", onClick = { ui.sheet(m.title) { BookSheet(c, ui, m.id) } })
+            Cell(m.title, listOf(m.subtitle.takeIf { it.isNotBlank() }, L.bookCounts(m.chapters, m.lessons)).filterNotNull().joinToString(" · "), kind = "lib", onClick = { ui.sheet(m.title, big = true) { BookSheet(c, ui, m.id) } })
         }
     }
     Group(Modifier.padding(top = T.gapS)) {
@@ -79,6 +79,7 @@ fun BookSheet(c: Controller, ui: Ui, id: String) {
     val book = remember(id) { c.books.read(id) }
     if (book == null) { Note(L.lessonBad); return }
     val scope = rememberCoroutineScope()
+    val sync = rememberTextbookSync(c, ui)
     val settings = c.settings.collectAsState().value
     val dark = settings.bookDark
     val paper = remember(dark) { paletteOf(if (dark) "dark" else "paper") }
@@ -92,7 +93,7 @@ fun BookSheet(c: Controller, ui: Ui, id: String) {
             Txt(L.bookCounts(book.chapters.size, book.chapters.sumOf { it.lessons.size }), T.fLabel, paper.tintText, androidx.compose.ui.text.font.FontWeight.SemiBold, Modifier.padding(horizontal = T.gutter, vertical = T.gapXs))
             Spacer(Modifier.height(T.gap))
             androidx.compose.foundation.layout.Column(Modifier.padding(horizontal = T.gutter)) {
-                TextbookSyncCard(c)
+                TextbookSyncBar(sync)
                 Field(query, L.bookSearchHint) { query = it }
             }
             Spacer(Modifier.height(T.gap))
