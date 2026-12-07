@@ -59,6 +59,8 @@ class ReceiverCore(
     /** Ключ страницы для зрителей. Хранится между запусками: перезагрузка ТВ не ломает уже открытые ссылки. */
     val viewKey: String = newViewKey(),
 ) {
+    init { pairing.screenId = info.id }
+
     private val _state = MutableStateFlow(ReceiverState())
     val state: StateFlow<ReceiverState> = _state.asStateFlow()
 

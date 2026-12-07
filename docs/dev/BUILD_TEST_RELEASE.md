@@ -485,8 +485,12 @@ APK_DIR=out ./tools/android-smoke.sh                                            
 ## 6. Версии и журнал изменений
 
 - **Одна версия для всех приложений**, пробных сборок нет (`prerelease: false`). Метка — `vX.Y.Z`.
-- **Android:** `DEIXIS_VERSION` (без `v`) → `versionName`; `versionCode = X*10000 + Y*100 + Z` (не меньше 1),
-  в `android/phone/build.gradle.kts` и `android/tv/build.gradle.kts`. Без переменной — `0.1.0` / 1.
+- **Android:** `DEIXIS_VERSION` (без `v`) → `versionName`; `versionCode = X*1 000 000 + Y*1 000 + Z` (не меньше 1; с 0.10.65, прежняя схема X*10000 + Y*100 + Z сталкивала 0.10.100 и 0.11.0),
+  в `android/phone/build.gradle.kts` и `android/tv/build.gradle.kts`; Y и Z — до 999, больше — сборка падает. Без переменной — `0.1.0` / 1000.
+  Выпущенные коды не уменьшаются: новая формула для любой версии не меньше прежней (0.10.64 было 1064, 0.10.65 станет 10065).
+- **Откат** — это выпуск НОВОЙ версии с новым, большим номером и содержимым прежней: Android не ставит APK с меньшим `versionCode`
+  (ни `verify` в `ApkUpdates`, ни системный установщик), `checkUpdatePackage` отказывает в передаче старее установленной ещё до отправки
+  файла. Порядок: ветка с откатом содержимого → раздел в `CHANGELOG.md` → `release.yml` с версией на единицу больше последней. Данные при обновлении сохраняются.
 - **Компьютер:** задача `writeVersion` в `desktop/build.gradle.kts` пишет `DEIXIS_VERSION` (или `0.1.0`) в ресурс
   `deixis-version.txt`; программа читает его как `ReceiverApp.APP_VERSION`. Версия пакета `jpackage` —
   `APP_VERSION` из `release.yml` (на macOS `1.0.N`, см. 3.5).

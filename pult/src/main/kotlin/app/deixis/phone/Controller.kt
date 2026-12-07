@@ -730,7 +730,9 @@ class Controller(val platform: Platform) {
             try {
                 // Deixis Dev: подпись ключом автора пускает администратором на любое устройство без PIN; не вышло — ключ экосистемы, затем PIN.
                 val tk = adminKey?.let { k ->
-                    app.deixis.core.DevAuth.proof(k, senderName())?.let { pr ->
+                    val si = runCatching { c.info() }.getOrNull()
+                    (if (si != null) app.deixis.core.DevAuth.proofFor(k, senderName(), si.id, si.appVersion)
+                    else app.deixis.core.DevAuth.proof(k, senderName()))?.let { pr ->
                         val ca = client(t)
                         try { runCatching { ca.pair(pr) }.getOrNull() } finally { ca.close() }
                     }
