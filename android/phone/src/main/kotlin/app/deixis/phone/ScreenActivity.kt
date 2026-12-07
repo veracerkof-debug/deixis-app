@@ -111,8 +111,8 @@ private object ScreenRuntime {
         val platform = if (ScreenActivity.isTelevision(app)) "android-tv" else "android-screen"
         ReceiverRuntime(app, name, platform, File(app.filesDir, "screen")).also { rt ->
             runtime = rt
-            // Светильник есть только в Deixis Dev; экран, назначенный светильником, сразу светит последнее состояние.
-            if (BuildConfig.EDITION == "dev") rt.core.enableLight()
+            // Светильником может стать экран любой версии; управляет только Dev. Назначенный светильником сразу светит последнее состояние.
+            rt.core.enableLight()
             // Пульт может обновить этот экран, как Deixis TV.
             if (BuildConfig.EDITION == "dev") rt.core.power = AndroidPower()
             val phone = app as PhoneApp

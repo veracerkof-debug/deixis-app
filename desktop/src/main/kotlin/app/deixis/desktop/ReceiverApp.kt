@@ -153,8 +153,8 @@ class ReceiverApp(private val opts: ReceiverOptions) : OutputHost {
         // Для веб-пульта: модули Библии хранятся здесь, страницы PDF считаются здесь.
         core.bible = BibleStore(File(opts.dataDir, "bible")) { JdbcSql(it) }
         core.pageCounter = { f -> PdfPages.count(f) }
-        // Светильник есть только в версии Dev (задаётся сборкой, как и остальное по редакции).
-        if (app.deixis.phone.Edition.of(ReceiverApp::class.java.getResourceAsStream("/deixis-edition.txt")?.use { it.readBytes().decodeToString().trim() }) == app.deixis.phone.Edition.DEV) core.enableLight()
+        // Светильником может стать экран любой версии: команды принимает только токен Dev (маршруты /api/light).
+        core.enableLight()
         pdfConverter = OfficeConverter(engines)
         pdfEngines = engines
         core.conversions = Conversions(core, pdfConverter, File(opts.dataDir, "convert"))

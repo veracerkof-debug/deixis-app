@@ -44,6 +44,8 @@ class DeixisTvApp : Application() {
             val name = Settings.Global.getString(contentResolver, Settings.Global.DEVICE_NAME)?.takeIf { it.isNotBlank() } ?: Build.MODEL
             val rt = ReceiverRuntime(this, name, "android-tv", File(filesDir, "receiver"))
             runtime = rt
+            // Экран ТВ может стать светильником по команде Dev (маршруты /api/light принимают только токен Dev).
+            rt.core.enableLight()
             // Обновления ТВ — с пульта (`/api/update`): на экране зала нет своих настроек.
             if (!ApkUpdates.fromPlay(this)) rt.core.updates = ScreenUpdateHost(this, rt.core, ApkUpdates.updater(this, UpdateTarget.TV, scope), scope)
             scope.launch {

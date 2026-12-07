@@ -12,9 +12,9 @@ import io.ktor.server.routing.get
 import io.ktor.server.routing.put
 
 /**
- * Светильник (только Deixis Dev): GET /api/light — назначен ли экран светильником и его состояние; PUT /api/light — новое
+ * Светильник (команды только от Deixis Dev; светить может экран любой версии): GET /api/light — назначен ли экран светильником и его состояние; PUT /api/light — новое
  * состояние и/или назначение (тело — [LightPut]). Только администратору: гость открытого экрана светом не управляет.
- * В сборках без светильника ([ReceiverCore.lightEnabled] = false) отвечает 404 — экран не выдаёт, что умеет это.
+ * Пока светильник не включён платформой ([ReceiverCore.lightEnabled] = false), отвечает 404.
  */
 internal fun Route.lightRoutes(core: ReceiverCore, authorized: ApplicationCall.() -> Boolean) {
     suspend fun ApplicationCall.reply(info: LightInfo) =
