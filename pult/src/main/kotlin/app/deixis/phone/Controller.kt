@@ -178,7 +178,9 @@ class Controller(val platform: Platform) {
      */
     private val crashGuard = kotlinx.coroutines.CoroutineExceptionHandler { _, e ->
         if (e is kotlinx.coroutines.CancellationException) return@CoroutineExceptionHandler
+        // i18n:off — запись журнала: его читает разработчик, а не оператор
         app.deixis.diag.Log.e(app.deixis.diag.Log.Tag.CONN, "Сбой фоновой работы пульта", e)
+        // i18n:on
         val now = System.currentTimeMillis()
         if (now - lastCrashToast > CRASH_TOAST_MS) {
             lastCrashToast = now
