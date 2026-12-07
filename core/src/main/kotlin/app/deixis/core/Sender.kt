@@ -133,6 +133,24 @@ class SenderClient(
         onPinned(info.tlsPort, info.fingerprint)
     }
 
+    /**
+     * Шифрованный порт экрана мог смениться (перезапуск, порт занят — экран берёт свободный), а запомненный остался прежним:
+     * тогда «соединение отклонено» навсегда, пока человек не сопряжёт экран заново. Открытый порт экрана отвечает на `/info`:
+     * если отпечаток тот же (то же устройство), берём новый порт и запоминаем его. Чужой отпечаток не принимается.
+     */
+    private suspend fun refreshTlsPort() {
+        val fp = fingerprint ?: return
+        if (tlsPort <= 0) return
+        val info = runCatching {
+            val r = http.get("http://$host:$port/info")
+            if (r.status != HttpStatusCode.OK) null else DeixisJson.decodeFromString(ReceiverInfo.serializer(), r.bodyAsText())
+        }.getOrNull() ?: return
+        if (info.fingerprint != fp || info.tlsPort <= 0 || info.tlsPort == tlsPort) return
+        app.deixis.diag.Log.i(app.deixis.diag.Log.Tag.CONN, "Шифрованный порт экрана $host сменился: $tlsPort → ${info.tlsPort}")
+        tlsPort = info.tlsPort
+        onPinned(info.tlsPort, fp)
+    }
+
     private val _connection = MutableStateFlow<Connection>(Connection.Idle)
     val connection: StateFlow<Connection> = _connection.asStateFlow()
 
@@ -190,7 +208,7 @@ class SenderClient(
     /** [onAwaiting] — PIN верный, экран ждёт «Разрешить» у своего оператора (до минуты). */
     suspend fun pair(pin: String, onAwaiting: () -> Unit = {}): String {
         // Шифрованный вход экрана — до PIN: тогда PIN и токен не видны в сети.
-        if (!secure) runCatching { info() }.getOrNull()?.let(::adopt)
+        if (!secure) runCatching { info() }.getOrNull()?.let(::adopt) else refreshTlsPort()
         var result: Result<String>? = null
         try {
             pairSession(pin, onAwaiting) { result = it }
@@ -265,6 +283,8 @@ class SenderClient(
                         return@launch
                     }
                     conn(Connection.Lost(e.message ?: e::class.simpleName.orEmpty()))
+                    // Экран перезапустился и взял другой шифрованный порт: запомненный больше не отвечает.
+                    refreshTlsPort()
                 }
                 delay(pause)
                 pause = (pause * 2).coerceAtMost(5_000)
