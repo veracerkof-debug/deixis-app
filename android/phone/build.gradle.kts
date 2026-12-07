@@ -5,16 +5,10 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-// Версия из метки релиза (v1.2.3 → 1.2.3); без метки — 0.1.0.
-val deixisVersion = System.getenv("DEIXIS_VERSION")?.removePrefix("v") ?: "0.1.0"
-// versionCode = major·1 000 000 + minor·1 000 + patch. Прежняя схема (major·10 000 + minor·100 + patch) совпадала у 0.10.100 и 0.11.0 —
-// установка отказалась бы «понижать»; новая не меньше прежней для любой версии (выпущенные коды не уменьшаются), а minor и patch
-// теперь до 999. Больше — сборка останавливается, а не выпускает код, который столкнётся с другим. Откат — только новой версией с новым номером.
-val deixisVersionCode = deixisVersion.split('.', '-').take(3).map { it.toIntOrNull() ?: 0 }.let { v ->
-    val major = v.getOrElse(0) { 0 }; val minor = v.getOrElse(1) { 0 }; val patch = v.getOrElse(2) { 0 }
-    require(minor in 0..999 && patch in 0..999 && major in 0..2000) { "Версия $deixisVersion не помещается в versionCode: minor и patch до 999, major до 2000" }
-    (major * 1_000_000 + minor * 1_000 + patch).coerceAtLeast(1)
-}
+// Версия и versionCode — общая схема в gradle/deixis-version.gradle.kts (major·10⁶ + minor·10³ + patch).
+apply(from = rootProject.file("gradle/deixis-version.gradle.kts"))
+val deixisVersion: String by extra
+val deixisVersionCode: Int by extra
 
 // Версия программы: standard (Deixis), education (Deixis Education, умная доска), teacher (Deixis Teacher), student (Deixis Student), dev (Deixis Dev). Задаётся сборкой (DEIXIS_EDITION).
 val deixisEdition = System.getenv("DEIXIS_EDITION")?.lowercase()?.takeIf { it in setOf("standard", "education", "teacher", "student", "dev") } ?: "standard"
@@ -87,8 +81,6 @@ dependencies {
     implementation(libs.camera.core); implementation(libs.camera.camera2); implementation(libs.camera.lifecycle); implementation(libs.camera.view)
     implementation(libs.zxing)
 
-    testImplementation(libs.kotlin.test.junit)
 }
 
-// Данные прошлых версий (testdata/compat): новая сборка обязана их прочитать.
-android.testOptions.unitTests.all { it.systemProperty("deixis.compat", rootProject.file("testdata/compat").path) }
+// Проверки пульта без Android-импортов живут в desktop/src/test/kotlin/app/deixis/phone (запускаются локально: :desktop:test).

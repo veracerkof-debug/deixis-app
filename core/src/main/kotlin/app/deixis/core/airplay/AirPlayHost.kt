@@ -52,7 +52,7 @@ class AirPlayHost(
 
     private fun newPassword(): String {
         val p = "%04d".format(java.security.SecureRandom().nextInt(10_000))
-        runCatching { dataDir.mkdirs(); passwordFile.writeText(p) }
+        app.deixis.core.tryWriteDurably(passwordFile, p, "пароль AirPlay")
         return p
     }
 
@@ -73,7 +73,7 @@ class AirPlayHost(
     fun setAccess(a: AirPlayAccess) {
         if (a == access) return
         dataDir.mkdirs()
-        accessFile.writeText(a.id)
+        app.deixis.core.writeDurably(accessFile, a.id)
         if (a == AirPlayAccess.PASSWORD) newPassword()
         if (server != null) { close(); start() }
     }

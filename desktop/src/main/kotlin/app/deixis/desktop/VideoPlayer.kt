@@ -7,15 +7,22 @@ import uk.co.caprica.vlcj.factory.MediaPlayerFactory
 import uk.co.caprica.vlcj.factory.discovery.NativeDiscovery
 import uk.co.caprica.vlcj.player.base.MediaPlayer
 import uk.co.caprica.vlcj.player.base.MediaPlayerEventAdapter
-import uk.co.caprica.vlcj.player.component.CallbackMediaPlayerComponent
 import uk.co.caprica.vlcj.player.component.EmbeddedMediaPlayerComponent
 import uk.co.caprica.vlcj.player.component.InputEvents
-import uk.co.caprica.vlcj.player.component.callback.FilledCallbackImagePainter
-import uk.co.caprica.vlcj.player.component.callback.ScaledCallbackImagePainter
+import uk.co.caprica.vlcj.player.embedded.videosurface.callback.BufferFormat
+import uk.co.caprica.vlcj.player.embedded.videosurface.callback.BufferFormatCallback
+import uk.co.caprica.vlcj.player.embedded.videosurface.callback.RenderCallback
+import uk.co.caprica.vlcj.player.embedded.videosurface.callback.format.RV32BufferFormat
 import uk.co.caprica.vlcj.player.embedded.EmbeddedMediaPlayer
 import uk.co.caprica.vlcj.media.VideoOrientation
 import java.awt.Component
+import java.awt.Graphics
+import java.awt.Graphics2D
+import java.awt.RenderingHints
+import java.awt.image.BufferedImage
+import java.awt.image.DataBufferInt
 import java.io.File
+import java.nio.ByteBuffer
 import javax.swing.SwingUtilities
 
 /**
@@ -26,19 +33,27 @@ class VideoPlayer(private val onError: (String) -> Unit, private val onFinished:
 
     val available: Boolean = vlcFound
 
+    /** Громкость нового видео, 0–100 (настройка устройства из Dev); пульт после начала меняет её командой. */
+    var defaultVolume: () -> Int = { 100 }
+
     /** Параметры libVLC для диагностики на месте, например `DEIXIS_VLC_ARGS="--vout=xcb_x11 -vv"`. */
     private val vlcArgs = DEFAULT_ARGS + System.getenv("DEIXIS_VLC_ARGS")?.split(' ')?.filter { it.isNotBlank() }.orEmpty()
 
     /**
      * Windows и Linux: VLC рисует прямо в окно. На macOS встроить окно VLC в окно Java нельзя (зависает),
-     * поэтому кадры идут через память и рисуются самим окном, с сохранением пропорций.
+     * поэтому кадры идут через память (свои обратные вызовы, как у [BackgroundVideo]) и рисуются [MemoryFrameView]
+     * на всю свою площадь: окно видео ([VideoPane]) уже задало ей нужные пропорции.
      * Ввод VLC отключён: мышь и клавиши получает окно вывода, а не проигрыватель.
      */
     // Своя фабрика (экземпляр libVLC) освобождается вместе с проигрывателем: компонент vlcj чужую фабрику не освобождает.
     private val factory: MediaPlayerFactory? = if (available) MediaPlayerFactory(vlcArgs) else null
+    // Мак: проигрыватель и компонент свои. Прежний vlcj CallbackMediaPlayerComponent на раннере macOS (CI, с 2026-12-07)
+    // показывал лишь узкую полоску кадра, хотя видео шло; свои обратные вызовы там работают (BackdropGuiTest).
+    private val memoryView: MemoryFrameView? = if (factory != null && isMac) MemoryFrameView() else null
+    private val memoryPlayer: EmbeddedMediaPlayer? = memoryView?.let { v -> factory!!.mediaPlayers().newEmbeddedMediaPlayer().also { v.attach(factory, it) } }
     private val component: javax.swing.JComponent? = when {
         factory == null -> null
-        isMac -> CallbackMediaPlayerComponent(factory, null, InputEvents.NONE, true, ScaledCallbackImagePainter())
+        memoryView != null -> memoryView
         else -> EmbeddedMediaPlayerComponent(factory, null, null, InputEvents.DISABLE_NATIVE, null)
     }
     private var released = false
@@ -51,14 +66,14 @@ class VideoPlayer(private val onError: (String) -> Unit, private val onFinished:
     val surface: Component?
         get() = when (val c = component) {
             is EmbeddedMediaPlayerComponent -> c.videoSurfaceComponent()
-            is CallbackMediaPlayerComponent -> c.videoSurfaceComponent()
+            is MemoryFrameView -> c
             else -> null
         }
 
     private val player: EmbeddedMediaPlayer?
         get() = when (val c = component) {
             is EmbeddedMediaPlayerComponent -> c.mediaPlayer()
-            is CallbackMediaPlayerComponent -> c.mediaPlayer()
+            is MemoryFrameView -> memoryPlayer
             else -> null
         }
 
@@ -77,15 +92,17 @@ class VideoPlayer(private val onError: (String) -> Unit, private val onFinished:
 
     /** Растянуть кадр на окно [size] (ширина, высота) без сохранения пропорций; null — обычные пропорции. */
     fun stretchTo(size: Pair<Int, Int>?) {
-        when (val c = component) {
-            // На Маке кадр рисует само окно: растянуть — другой способ рисования, а не пропорции VLC.
-            is CallbackMediaPlayerComponent -> c.setImagePainter(if (size != null) FilledCallbackImagePainter() else ScaledCallbackImagePainter())
-            else -> runCatching { player?.video()?.setAspectRatio(size?.let { "${it.first}:${it.second}" }) }
-        }
+        // На Маке кадр всегда заполняет свою площадь, а её пропорции задаёт VideoPane: менять нечего.
+        if (component is MemoryFrameView) return
+        runCatching { player?.video()?.setAspectRatio(size?.let { "${it.first}:${it.second}" }) }
     }
 
     /** Уменьшенный снимок текущего кадра — для размытых полей. */
     fun snapshot(width: Int): java.awt.image.BufferedImage? = runCatching { player?.snapshots()?.get(width, 0) }.getOrNull()
+
+    /** Для сообщений падений проверок: что видит проигрыватель и компонент. */
+    fun diagnostics(): String = "выходов VLC ${runCatching { player?.status()?.videoOutputs() }.getOrNull()}, кадр ${displaySize()}, " +
+        (memoryView?.describe() ?: "встроенное окно VLC") + ", границы ${component?.bounds}"
 
     private var currentName = ""
     private var resumeAfterHide = false
@@ -130,6 +147,7 @@ class VideoPlayer(private val onError: (String) -> Unit, private val onFinished:
             if (startMs > 0) ":start-time=${startMs / 1000.0}" else null,
             if (audio) null else ":no-audio",
         ).toTypedArray()
+        if (audio) runCatching { mp.audio().setVolume(defaultVolume().coerceIn(0, 100)) }
         if (!mp.media().play(file.absolutePath, *options)) onError("Не удалось открыть «$name»")
     }
 
@@ -247,9 +265,58 @@ class VideoPlayer(private val onError: (String) -> Unit, private val onFinished:
         runCatching {
             when (val c = component) {
                 is EmbeddedMediaPlayerComponent -> c.release()
-                is CallbackMediaPlayerComponent -> c.release()
+                is MemoryFrameView -> memoryPlayer?.release()
             }
         }
         runCatching { factory?.release() }
     }
+}
+
+/**
+ * Мак: кадр VLC в памяти. Размер буфера — размер кадра, но не шире [MAX_W]; рисуется на всю площадь компонента.
+ * Кадр пишется потоком VLC, читается потоком окон: перекос двух соседних кадров допустим (так же у [BackgroundVideo]).
+ */
+internal class MemoryFrameView : javax.swing.JComponent() {
+    @Volatile private var image: BufferedImage? = null
+    @Volatile var frames = 0L
+        private set
+
+    init { isOpaque = false }
+
+    /** Размер буфера кадра и число принятых кадров: для сообщений падений проверок. */
+    fun describe(): String = "буфер ${image?.width}x${image?.height}, кадров $frames, компонент ${width}x$height"
+
+    fun attach(factory: MediaPlayerFactory, player: EmbeddedMediaPlayer) {
+        player.videoSurface().set(factory.videoSurfaces().newVideoSurface(object : BufferFormatCallback {
+            override fun getBufferFormat(sourceWidth: Int, sourceHeight: Int): BufferFormat {
+                val scale = if (sourceWidth > MAX_W) MAX_W.toFloat() / sourceWidth else 1f
+                val w = (sourceWidth * scale).toInt().coerceAtLeast(1)
+                val h = (sourceHeight * scale).toInt().coerceAtLeast(1)
+                image = BufferedImage(w, h, BufferedImage.TYPE_INT_RGB)
+                return RV32BufferFormat(w, h)
+            }
+            override fun newFormatSize(bufferWidth: Int, bufferHeight: Int, displayWidth: Int, displayHeight: Int) = Unit
+            override fun allocatedBuffers(buffers: Array<out ByteBuffer>) = Unit
+        }, object : RenderCallback {
+            override fun lock(mediaPlayer: MediaPlayer) = Unit
+            override fun display(mediaPlayer: MediaPlayer, nativeBuffers: Array<out ByteBuffer>, bufferFormat: BufferFormat, displayWidth: Int, displayHeight: Int) {
+                val img = image ?: return
+                val data = (img.raster.dataBuffer as DataBufferInt).data
+                val ib = nativeBuffers[0].asIntBuffer()
+                ib.get(data, 0, minOf(data.size, ib.remaining()))
+                frames++
+                repaint()
+            }
+            override fun unlock(mediaPlayer: MediaPlayer) = Unit
+        }, true))
+    }
+
+    override fun paintComponent(g: Graphics) {
+        val img = image ?: return
+        val g2 = g as Graphics2D
+        g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR)
+        g2.drawImage(img, 0, 0, width, height, null)
+    }
+
+    private companion object { const val MAX_W = 1920 }
 }

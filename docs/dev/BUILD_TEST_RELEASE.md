@@ -109,7 +109,7 @@ android.nonTransitiveRClass=true
 ./gradlew :diag:test
 ./gradlew :core:test                                  # сам ставит LC_ALL=C.UTF-8 тестам
 LC_ALL=C.UTF-8 ./gradlew :desktop:test                # окна без -Ddeixis.gui=1 пропускаются
-./gradlew :android:phone:testDebugUnitTest            # нужен Android SDK
+./gradlew :desktop:test --tests 'app.deixis.phone.*'  # проверки пульта (перенесены из android/phone), SDK не нужен
 ./gradlew :android:receiver:testDebugUnitTest         # задача есть, но тестов в модуле нет (0 файлов)
 ```
 
@@ -241,7 +241,7 @@ APK_DIR=out ./tools/android-smoke.sh                                            
 |---|---|---|---|
 | `core-desktop` «Ядро и компьютер» | ubuntu-latest, `DEIXIS_SKIP_ANDROID=1` | `:diag:test :core:test :desktop:test :desktop:distZip -Ddeixis.outputsPng=build/frames`; при падении — `tools/test-failures.py` | `frames` (всегда), `test-reports` (при падении), `deixis-desktop` (zip) |
 | `desktop-gui` «Окна компьютера» | матрица macOS / Windows / Linux, `fail-fast: false` | ставит VLC и ffmpeg (apt / choco / brew), запускает GUI-классы (2.2), затем `OverlayWindowGuiTest`; ошибка, если `DesktopWindowTest` пропущен | `gui-reports-<ОС>` (при падении) |
-| `android` «Android (телефон и ТВ)» | ubuntu-latest (SDK раннера) | `:android:phone:testDebugUnitTest :android:phone:assembleDebug :android:tv:assembleDebug --continue` | `deixis-android` (debug APK) |
+| `android` «Android (телефон и ТВ)» | ubuntu-latest (SDK раннера) | `:android:phone:assembleDebug :android:tv:assembleDebug --continue` | `deixis-android` (debug APK) |
 
 Таймауты не заданы (по умолчанию GitHub — 360 мин).
 
@@ -510,7 +510,7 @@ APK_DIR=out ./tools/android-smoke.sh                                            
 - [ ] `./gradlew :diag:test :core:test` (с Android SDK можно добавить `DEIXIS_SKIP_ANDROID=1`, чтобы не тянуть AGP).
 - [ ] `LC_ALL=C.UTF-8 ./gradlew :desktop:test` — если менялись `desktop/` или `pult/`.
 - [ ] GUI-проверки (2.2) под `xvfb-run` — если менялись окна, мониторы, слой, видео.
-- [ ] С Android SDK: `./gradlew :android:phone:testDebugUnitTest :android:phone:assembleDebug :android:tv:assembleDebug`.
+- [ ] С Android SDK: `./gradlew :android:phone:assembleDebug :android:tv:assembleDebug`.
 - [ ] Новые строки — во всех трёх языках (`StringsTest`), цвета/размеры — из токенов, новый жест — в `DESIGN.md`.
 - [ ] Менялся формат сохраняемых данных — `CompatTest`/`CompatDesktopTest`/`CompatLibraryTest` зелёные.
 - [ ] Значимое решение — строкой в `DECISIONS.md`; изменение для пользователей — строкой `- …` в будущий раздел `CHANGELOG.md`.

@@ -95,6 +95,10 @@ class ReceiverApp(private val opts: ReceiverOptions) : OutputHost {
     /** `--screen N`: зал только на этом мониторе, пока оператор не выберет иначе. */
     @Volatile private var screenOverride: Int? = opts.screen
     @Volatile private var advertisement: AutoCloseable? = null
+    /** UDP-отклик на широковещательный запрос пульта ([Beacon]); null — порт отклика занят, поиск идёт по mDNS и TCP. */
+    @Volatile private var beacon: AutoCloseable? = null
+    /** Все адреса компьютера для QR (основной первым): второй адаптер, своя точка доступа. Обновляется при смене сети. */
+    @Volatile private var altHosts: List<String> = emptyList()
     private var browsing: Job? = null
     private var port = 0
     /** Адрес компьютера в сети. Меняется, когда сменилась сеть (Wi-Fi, кабель, точка доступа): [watchNetwork] следит и объявляет заново. */
@@ -248,6 +252,8 @@ class ReceiverApp(private val opts: ReceiverOptions) : OutputHost {
         // даже если пульт в этот раз ещё не открывали (роль «Экран»).
         runCatching { operatorToken() }
         Discovery.logNetwork(address)
+        beacon = runCatching { Beacon.serve { core.publicInfo().let { BeaconReply(it.id, it.name, it.platform, port, it.tlsPort, it.fingerprint) } } }
+            .onFailure { app.deixis.diag.Log.w("net", "отклик на поиск (UDP ${Beacon.PORT}) не запущен", it) }.getOrNull()
         scope.launch(Dispatchers.IO) {
             WindowsFirewall.logState()
             // Без правила брандмауэра Windows не пускает ответы поиска (mDNS) и входящие соединения: «ничего не находится и не подключается».
@@ -267,8 +273,8 @@ class ReceiverApp(private val opts: ReceiverOptions) : OutputHost {
                 }
             }
         }
-        core.pairingUri = { address?.let { PairingCode(it.hostAddress, port, core.pairing.pin, core.info.id, core.info.name, core.tls?.port ?: 0, core.tls?.fingerprint.orEmpty()).toUri() } }
-        core.pairingAppUri = { address?.let { PairingCode(it.hostAddress, port, core.pairing.pin, core.info.id, core.info.name, core.tls?.port ?: 0, core.tls?.fingerprint.orEmpty()).toAppUri() } }
+        core.pairingUri = { address?.let { PairingCode(it.hostAddress, port, core.pairing.pin, core.info.id, core.info.name, core.tls?.port ?: 0, core.tls?.fingerprint.orEmpty(), altOf(it)).toUri() } }
+        core.pairingAppUri = { address?.let { PairingCode(it.hostAddress, port, core.pairing.pin, core.info.id, core.info.name, core.tls?.port ?: 0, core.tls?.fingerprint.orEmpty(), altOf(it)).toAppUri() } }
         core.onActivate = {
             core.returnToScreens()
             openOperator()
@@ -608,16 +614,25 @@ class ReceiverApp(private val opts: ReceiverOptions) : OutputHost {
             advertisement = null
             if (!first && changed) { airPlay.close(); scope.launch(Dispatchers.IO) { airPlay.start() } }
             first = false
-            val n = net ?: return@collectLatest
+            val n = net ?: run { altHosts = emptyList(); return@collectLatest }
             val a = n.address
-            val ad = runCatching { Discovery.advertise(core.publicInfo(), port, a) }
+            // Все годные сети компьютера (Wi-Fi и своя точка доступа, Wi-Fi и кабель): объявляемся и ищем в каждой, а в QR идут все адреса.
+            altHosts = Discovery.allHosts(a).filter { it != a.hostAddress }.take(PairingCode.MAX_ALT)
+            val ad = runCatching { Discovery.advertiseAll(core.publicInfo(), port, listOf(a) + n.others.map { it.address }) }
                 .onFailure { System.err.println("Поиск в сети недоступен: ${it.message}"); app.deixis.diag.Log.w("net", "объявление в сети не удалось", it) }
                 .getOrNull()
             // Пока объявлялись, сеть могла смениться снова или программа закрыться: такое объявление уже не нужно.
             if (exiting || currentCoroutineContext()[Job]?.isActive == false) runCatching { ad?.close() } else advertisement = ad
-            runCatching { Discovery.browse(a, n.prefix).collect { relay.found(it) } }
+            // Перебор подсети нужен, пока открыт пульт или есть связанные экраны без связи; иначе — только mDNS и отклик (не сканируем сеть зря).
+            runCatching {
+                Discovery.browse(a, n.prefix, extra = n.others, sweepWhen = { pult?.showing == true || relay.outputs.value.any { it.linked && it.state != "online" } })
+                    .collect { relay.found(it) }
+            }
         }
     }
+
+    /** Остальные адреса компьютера для QR, кроме основного [primary]. */
+    private fun altOf(primary: InetAddress): List<String> = altHosts.filter { it != primary.hostAddress }
 
     private fun hallWindow() = windows.values.firstOrNull { it.primary }
 
@@ -628,7 +643,7 @@ class ReceiverApp(private val opts: ReceiverOptions) : OutputHost {
             name = core.info.name,
             pin = pin,
             address = "${address?.hostAddress ?: "127.0.0.1"}:$port",
-            pairingUri = address?.let { a -> PairingCode(a.hostAddress, port, pin, core.info.id, core.info.name, core.tls?.port ?: 0, core.tls?.fingerprint.orEmpty()).let { when { !core.state.value.connectCard -> it.toUri(); core.state.value.connectKind == "app" -> it.toAppUri(); core.state.value.connectKind == "play" -> core.playUri() ?: it.toUri(); else -> it.toUri() } } },
+            pairingUri = address?.let { a -> PairingCode(a.hostAddress, port, pin, core.info.id, core.info.name, core.tls?.port ?: 0, core.tls?.fingerprint.orEmpty(), altOf(a)).let { when { !core.state.value.connectCard -> it.toUri(); core.state.value.connectKind == "app" -> it.toAppUri(); core.state.value.connectKind == "play" -> core.playUri() ?: it.toUri(); else -> it.toUri() } } },
             kind = if (core.state.value.connectCard) core.state.value.connectKind else "web",
             version = core.info.appVersion,
         )
@@ -1080,6 +1095,7 @@ class ReceiverApp(private val opts: ReceiverOptions) : OutputHost {
         val jobs = listOf<() -> Unit>(
             { relay.close() },
             { advertisement?.close() },
+            { beacon?.close() },
             { airPlay.close() },
             { (core.capture as? DesktopCapture)?.close() },
             { server.stop() },

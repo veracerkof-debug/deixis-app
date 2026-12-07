@@ -56,7 +56,7 @@ class StringsTest {
     @Test
     fun noRussianLiteralsOutsideStrings() {
         // Пульт: общий код (pult/), Android телефона и платформа компьютера.
-        val dirs = listOf("src/main/kotlin/app/deixis/phone", "../../pult/src/main/kotlin/app/deixis/phone", "../../desktop/src/main/kotlin/app/deixis/phone").map(::File)
+        val dirs = listOf("../android/phone/src/main/kotlin/app/deixis/phone", "../pult/src/main/kotlin/app/deixis/phone", "src/main/kotlin/app/deixis/phone").map(::File)
         dirs.forEach { assertTrue(it.isDirectory, "исходники пульта: ${it.absolutePath}") }
         val found = mutableListOf<String>()
         dirs.flatMap { d -> d.listFiles { f -> f.extension == "kt" && f.name != "Strings.kt" }!!.toList() }.sorted().forEach { f ->

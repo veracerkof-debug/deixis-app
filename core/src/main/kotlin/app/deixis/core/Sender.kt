@@ -60,6 +60,12 @@ sealed interface Connection {
     data class Denied(val reason: DenyReason) : Connection
 }
 
+/**
+ * Экран отказался принять файл (не совпал размер или хэш, нет места): повторять то же бессмысленно. [noSpace] — отказ из-за
+ * места, а не из-за самого файла: хэш пересчитывать не нужно.
+ */
+class UploadRejectedException(message: String, val noSpace: Boolean = false) : IOException(message)
+
 class PairingException(val reason: DenyReason) : Exception("Сопряжение отклонено: $reason")
 
 /**
@@ -111,28 +117,44 @@ class SenderClient(
         if (fp != null) engine { https { trustManager = PinnedTrustManager(fp) } }
     }
 
+    /** Замок для полей адреса и отпечатка: [relocate], [trust], [adopt] и цикл связи работают из разных потоков. */
+    private val lock = Any()
+
     /**
      * Экран тот же, а адрес другой (сменился IP): дальнейшие попытки идут на новый адрес. Пока связь есть, ничего не меняется;
-     * потеряна — повтор запускается сразу, не дожидаясь паузы. Отпечаток не меняется: чужой сертификат по новому адресу не пустят.
-     * Возвращает true, если адрес сменился.
+     * потеряна — повтор запускается сразу, не дожидаясь паузы. Отказ «по адресу другой сертификат» ([Connection.Denied] с
+     * UNTRUSTED_SCREEN) на новом адресе тоже снимается: подключение начинается заново, а отпечаток всё равно не пустит чужого.
+     * Без запомненного отпечатка адрес не меняется: проверить, что там тот же экран, нечем, а токен ушёл бы тому, кто назвался
+     * тем же id. Вызывать можно из любого потока. Возвращает true, если адрес сменился.
      */
     fun relocate(host: String, port: Int): Boolean {
-        if (sameDevice || host.isEmpty() || port <= 0 || (host == this.host && port == this.port)) return false
-        if (_connection.value is Connection.Connected) return false
-        app.deixis.diag.Log.i(app.deixis.diag.Log.Tag.CONN, "Экран перешёл на другой адрес: ${this.host}:${this.port} → $host:$port")
-        this.host = host
-        this.port = port
-        token?.let { if (loop != null && _connection.value !is Connection.Denied) connect(it) }
+        val restart: String?
+        synchronized(lock) {
+            if (sameDevice || host.isEmpty() || port <= 0 || (host == this.host && port == this.port)) return false
+            if (!secure) return false
+            val c = _connection.value
+            if (c is Connection.Connected) return false
+            // Отказ по другой причине (токен не принят и т. п.) новый адрес не лечит.
+            if (c is Connection.Denied && c.reason != DenyReason.UNTRUSTED_SCREEN) return false
+            app.deixis.diag.Log.i(app.deixis.diag.Log.Tag.CONN, "Экран перешёл на другой адрес: ${this.host}:${this.port} → $host:$port")
+            this.host = host
+            this.port = port
+            restart = token?.takeIf { loop != null }
+        }
+        restart?.let { connect(it) }
         return true
     }
 
     /** Запомненный ранее отпечаток экрана: связь сразу по шифрованному каналу (до [pair] или [connect]). */
     fun trust(tlsPort: Int, fingerprint: String) {
-        if (secure || tlsPort <= 0 || fingerprint.length != FINGERPRINT_LENGTH) return
-        this.tlsPort = tlsPort
-        this.fingerprint = fingerprint
-        val old = http
-        http = client(fingerprint)
+        val old: HttpClient
+        synchronized(lock) {
+            if (secure || tlsPort <= 0 || fingerprint.length != FINGERPRINT_LENGTH) return
+            this.tlsPort = tlsPort
+            this.fingerprint = fingerprint
+            old = http
+            http = client(fingerprint)
+        }
         old.close()
     }
 
@@ -146,10 +168,14 @@ class SenderClient(
         // Шифрованный вход пометил бы токен «только по шифрованному каналу», и экран перестал бы считать
         // пульт «этим компьютером» (и пускать по нему повторный запуск программы).
         if (sameDevice) return
-        tlsPort = info.tlsPort
-        fingerprint = info.fingerprint
-        val old = http
-        http = client(info.fingerprint)
+        val old: HttpClient
+        synchronized(lock) {
+            if (secure) return
+            tlsPort = info.tlsPort
+            fingerprint = info.fingerprint
+            old = http
+            http = client(info.fingerprint)
+        }
         scope.launch { delay(OLD_CLIENT_GRACE_MS); old.close() }
         onPinned(info.tlsPort, info.fingerprint)
     }
@@ -225,8 +251,19 @@ class SenderClient(
         return "http://${localHostName(id)}.local:$port/view?k=$key"
     }
 
-    private var loop: Job? = null
-    private var outbox = Channel<Msg>(Channel.BUFFERED)
+    @Volatile private var loop: Job? = null
+    @Volatile private var outbox = Channel<Sent>(Channel.BUFFERED)
+
+    /** Команда в очереди пульта: [writtenAt] — когда она целиком ушла в сокет (0 — ещё нет). */
+    private class Sent(val msg: Msg) { @Volatile var writtenAt = 0L }
+
+    /** Отправленное, о чём экран ещё не подтвердил ответом на проверку связи ([Pong] на ping, посланный позже). Под [pendingLock]. */
+    private val unconfirmed = ArrayList<Sent>()
+    private val pendingLock = Any()
+    /** Команды, которые не дошли до экрана при последнем обрыве: забирает [takeUndelivered]. */
+    private var undelivered = emptyList<Msg>()
+    /** Сколько раз подряд экран ответил «токен не знаю»: сопряжение считается потерянным только со второго ответа. */
+    @Volatile private var unknownStrikes = 0
 
     /** Первое подключение: PIN с экрана приёмника. Возвращает токен для следующих подключений. */
     /** [onAwaiting] — PIN верный, экран ждёт «Разрешить» у своего оператора (до минуты). */
@@ -261,11 +298,16 @@ class SenderClient(
         }
     }
 
-    private var settled: kotlin.reflect.KClass<out Connection>? = null
+    @Volatile private var settled: kotlin.reflect.KClass<out Connection>? = null
 
     /** Смена состояния связи; в журнал — только переход между устойчивыми состояниями (повторные попытки при обрыве его не засоряют). */
     private fun conn(next: Connection) {
+        // Связь не работает: что ушло без подтверждения — недоставлено; собирается до того, как пульт увидит новое состояние
+        // (и ещё раз после: команда могла проскочить в окно между проверкой и сменой состояния).
+        val down = next is Connection.Lost || next is Connection.Denied
+        if (down) collectUndelivered()
         _connection.value = next
+        if (down) collectUndelivered()
         if (next is Connection.Connecting || next is Connection.Idle) { if (next is Connection.Idle) settled = null; return }
         if (settled == next::class) return
         settled = next::class
@@ -280,29 +322,41 @@ class SenderClient(
 
     /** Подключается по токену и держит связь, пока не вызван [close]. */
     fun connect(token: String) {
+        synchronized(lock) { startLoop(token) }
+    }
+
+    private fun startLoop(token: String) {
         this.token = token
         loop?.cancel()
+        unknownStrikes = 0
         loop = scope.launch {
             var pause = 500L
             while (isActive) {
                 // Своя очередь на каждую сессию: команды, застрявшие в оборванной, не приходят потом
                 // в новую — в зал не возвращается слайд, который давно пролистали.
                 outbox.close()
+                collectUndelivered()
                 outbox = Channel(Channel.BUFFERED)
                 conn(Connection.Connecting)
                 try {
                     // Старое сопряжение без шифрования: узнать у экрана его шифрованный вход и перейти на него.
                     if (!secure) runCatching { info() }.getOrNull()?.let(::adopt)
                     http.webSocket(urlString = "${wsBase()}/ws") {
-                        if (runSession(token)) pause = 500L
+                        if (runSession(token)) { pause = 500L; unknownStrikes = 0 }
                     }
                     if (_connection.value is Connection.Denied) return@launch
                     conn(Connection.Lost("Связь закрыта"))
                 } catch (e: CancellationException) {
                     throw e
+                } catch (e: OutdatedPultException) {
+                    // Экран прислал то, чего эта версия не разбирает (новый тип содержимого): повторять бессмысленно.
+                    app.deixis.diag.Log.w(app.deixis.diag.Log.Tag.CONN, "Экран $host:$port прислал неизвестное: нужен пульт новее", e)
+                    conn(Connection.Denied(DenyReason.INCOMPATIBLE_VERSION))
+                    return@launch
                 } catch (e: Exception) {
                     if (e.isUntrusted()) {
-                        // По адресу экрана — другой сертификат: токен туда не отправляется, связь не повторяется.
+                        // По адресу экрана — другой сертификат: токен туда не отправляется, связь не повторяется
+                        // (пока [relocate] не принесёт другой адрес).
                         conn(Connection.Denied(DenyReason.UNTRUSTED_SCREEN))
                         return@launch
                     }
@@ -310,10 +364,25 @@ class SenderClient(
                     // Экран перезапустился и взял другой шифрованный порт: запомненный больше не отвечает.
                     refreshTlsPort()
                 }
-                delay(pause)
+                // «Токен не знаю» перепроверяется через паузу: один такой ответ (экран только поднялся, перезапуск) пару не стирает.
+                delay(if (unknownStrikes > 0) UNKNOWN_RECHECK_MS else pause)
                 pause = (pause * 2).coerceAtMost(2_000)
             }
         }
+    }
+
+    /** Экран прислал кадр, который эта версия пульта не разбирает: пульт старее экрана. */
+    private class OutdatedPultException(what: String) : Exception("Пульт старее экрана: $what")
+
+    /**
+     * Разбор кадра экрана. Неизвестное сообщение от более новой версии пропускается ([decodeMsg] даёт null), но не состояние
+     * экрана (welcome, status): их без нового типа содержимого не разобрать, а пропуск оставил бы пульт «связанным» и слепым.
+     */
+    private fun decode(text: String): Msg? {
+        decodeMsg(text)?.let { return it }
+        val head = text.take(120)
+        if (STATE_FRAME.containsMatchIn(head)) throw OutdatedPultException(head)
+        return null
     }
 
     /** Возвращает true, если сессия дошла до welcome. */
@@ -321,14 +390,17 @@ class SenderClient(
         send(Frame.Text(Hello(PROTOCOL_VERSION, senderName, token).encode()))
         // withTimeoutOrNull: истёкшее ожидание — обрыв связи, после него цикл подключается заново. withTimeout бросил бы
         // отмену, и цикл переподключения молча закончился бы навсегда.
-        when (val first = withTimeoutOrNull(10_000) { (incoming.receiveCatching().getOrNull() as? Frame.Text)?.readText()?.let(::decodeMsg) }) {
+        when (val first = withTimeoutOrNull(10_000) { (incoming.receiveCatching().getOrNull() as? Frame.Text)?.readText()?.let(::decode) }) {
             is Welcome -> {
+                unknownStrikes = 0
                 _state.value = first.state
                 receiverId = first.receiver.id
                 _viewKey.value = first.viewKey
                 conn(Connection.Connected(first.receiver))
             }
             is Denied -> {
+                // Первый ответ «токен не знаю» не окончателен: ответ может быть случайным (экран перезапускается, сброс на лету).
+                if (first.reason == DenyReason.UNKNOWN_TOKEN && ++unknownStrikes < UNKNOWN_CONFIRMS) return@coroutineScope false
                 conn(Connection.Denied(first.reason))
                 return@coroutineScope false
             }
@@ -346,15 +418,24 @@ class SenderClient(
         }
         val box = outbox
         val writer = launch {
-            for (msg in box) send(Frame.Text(msg.encode()))
+            for (sent in box) {
+                send(Frame.Text(sent.msg.encode()))
+                sent.writtenAt = System.currentTimeMillis()
+            }
         }
         if (approver) send(Frame.Text(ApproverReady().encode()))
         try {
             for (frame in incoming) {
                 if (frame !is Frame.Text) continue
-                when (val msg = decodeMsg(frame.readText())) {
+                when (val msg = decode(frame.readText())) {
                     is Status -> _state.value = msg.state
-                    is Pong -> { lastPong = System.currentTimeMillis(); val rtt = (lastPong - msg.t).toInt().coerceIn(0, 60_000); _latency.value = _latency.value?.let { (it * 3 + rtt) / 4 } ?: rtt }
+                    is Pong -> {
+                        lastPong = System.currentTimeMillis()
+                        // Всё, что целиком ушло в сокет до этого ping, экран получил (TCP не переставляет): подтверждено.
+                        synchronized(pendingLock) { unconfirmed.removeAll { it.writtenAt in 1..msg.t } }
+                        val rtt = (lastPong - msg.t).toInt().coerceIn(0, 60_000)
+                        _latency.value = _latency.value?.let { (it * 3 + rtt) / 4 } ?: rtt
+                    }
                     is ErrorMsg -> _errors.tryEmit(msg)
                     is Peers -> _peers.value = msg.state
                     else -> Unit
@@ -365,17 +446,38 @@ class SenderClient(
             writer.cancel()
             _peers.value = null
             _latency.value = null
+            // Не подтверждённое до обрыва (и не успевшее уйти из очереди) считается недоставленным.
+            collectUndelivered()
         }
         true
     }
 
+    /** Из очереди отправленного — в [undelivered]: то, что ушло после последнего подтверждённого ping, или не ушло совсем. */
+    private fun collectUndelivered() {
+        val lost = synchronized(pendingLock) { unconfirmed.map { it.msg }.also { unconfirmed.clear() } }
+        if (lost.isEmpty()) return
+        synchronized(pendingLock) { undelivered = (undelivered + lost).takeLast(UNDELIVERED_KEEP) }
+    }
+
+    /**
+     * Команды, которые пульт отправил, но экран, судя по оборвавшейся связи, мог не получить (после последнего подтверждённого
+     * ответа на проверку связи). Забирает и очищает; пульт повторяет их по возвращении связи.
+     */
+    fun takeUndelivered(): List<Msg> = synchronized(pendingLock) { undelivered.also { undelivered = emptyList() } }
+
     /**
      * Отправляет команду. Без связи команда не копится: устаревший слайд,
      * показанный через минуту после переподключения, хуже, чем ничего.
+     * true — команда ушла в очередь связи; что она дошла, подтверждает только следующий ответ экрана на проверку связи:
+     * не подтверждённое до обрыва вернётся через [takeUndelivered].
      */
     fun send(msg: Msg): Boolean {
         if (_connection.value !is Connection.Connected) return false
-        return outbox.trySend(msg).isSuccess
+        val sent = Sent(msg)
+        synchronized(pendingLock) { unconfirmed += sent }
+        val ok = outbox.trySend(sent).isSuccess
+        if (!ok) synchronized(pendingLock) { unconfirmed -= sent }
+        return ok
     }
 
     fun show(content: Content, next: Content? = null) = send(Show(content, next))
@@ -418,13 +520,13 @@ class SenderClient(
                     val after = DeixisJson.decodeFromString(FileStatus.serializer(), response.bodyAsText())
                     if (after.complete) return ref
                 } else if (response.status == HttpStatusCode.BadRequest || response.status == HttpStatusCode.InsufficientStorage) {
-                    throw UploadRejected(response.bodyAsText())
+                    throw UploadRejectedException(response.bodyAsText(), noSpace = response.status == HttpStatusCode.InsufficientStorage)
                 }
                 // 409: экран ещё дописывает прежний кусок или ждёт другого смещения — подождать и спросить снова.
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: UploadRejected) {
-                throw IOException(e.message, e)
+            } catch (e: UploadRejectedException) {
+                throw e
             } catch (e: Exception) {
                 lastError = e
             }
@@ -434,7 +536,6 @@ class SenderClient(
         throw IOException(uploadError(source.name, lastError), lastError)
     }
 
-    private class UploadRejected(message: String) : Exception(message)
 
     /**
      * Просит приёмник взять файл из Holyrics на его компьютере (фото, видео, фон темы).
@@ -961,7 +1062,14 @@ class ScreenStream internal constructor(
     }
 }
 
+private val STATE_FRAME = Regex("\"type\"\\s*:\\s*\"(welcome|status)\"")
 private const val UPLOAD_RETRY_MS = 250L
+/** Через сколько повторить вход после ответа «токен не знаю». */
+private const val UNKNOWN_RECHECK_MS = 2_000L
+/** Сколько ответов «токен не знаю» подряд нужно, чтобы сопряжение считалось потерянным. */
+private const val UNKNOWN_CONFIRMS = 2
+/** Сколько недоставленных команд помнится (хвост за один обрыв). */
+private const val UNDELIVERED_KEEP = 64
 /** Длина отпечатка сертификата экрана (SHA-256, base64url). */
 private const val FINGERPRINT_LENGTH = 43
 /** Старый клиент закрывается не сразу: идущая передача файла успевает закончиться. */

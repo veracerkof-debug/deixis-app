@@ -52,7 +52,7 @@ class VideoFitGuiTest {
             player.play(file, "tall.mp4", loop = true, startMs = 0)
             val end = System.currentTimeMillis() + 15_000
             while (player.displaySize() == null && System.currentTimeMillis() < end) Thread.sleep(100)
-            assertTrue(player.displaySize() != null, "VLC узнал размер кадра")
+            assertTrue(player.displaySize() != null, "VLC узнал размер кадра: ${player.diagnostics()}")
             val robot = Robot()
             fun redColumns(img: java.awt.image.BufferedImage) = (0 until img.width).filter { x -> red(img.getRGB(x, img.height / 2)) }
             // Снимок, когда кадр уже на экране: на загруженной машине VLC выводит первый кадр не сразу.
@@ -66,14 +66,14 @@ class VideoFitGuiTest {
                     img = robot.createScreenCapture(Rectangle(frame.locationOnScreen.x, frame.locationOnScreen.y, 800, 450))
                 }
                 pngDir?.let { it.mkdirs(); ImageIO.write(img, "png", File(it, "$name.png")) }
-                println("$name: столбцов кадра ${redColumns(img).size}, окон вывода VLC ${runCatching { player.state() }.getOrNull()}")
+                println("$name: столбцов кадра ${redColumns(img).size}, ${runCatching { player.state() }.getOrNull()}, ${player.diagnostics()}")
                 return img
             }
 
             val fit = shot("fit-black", VideoFit.FIT, VideoBackdrop.BLACK)
             val cols = redColumns(fit)
             // Вписать: полоса шириной 450·360/640 ≈ 253 по центру, поля чёрные.
-            assertTrue(cols.size in 240..266 && cols.first() in 260..285, "вписано по центру: ${cols.size} столбцов с ${cols.firstOrNull()}")
+            assertTrue(cols.size in 240..266 && cols.first() in 260..285, "вписано по центру: ${cols.size} столбцов с ${cols.firstOrNull()}; ${player.diagnostics()}")
             assertTrue(Color(fit.getRGB(20, 225)).let { it.red < 30 && it.green < 30 && it.blue < 30 }, "поля чёрные")
 
             val theme = shot("fit-theme", VideoFit.FIT, VideoBackdrop.THEME, 0xFF18233A) { Color(it.getRGB(20, 225)).blue > 40 }
@@ -91,14 +91,14 @@ class VideoFitGuiTest {
             assertTrue(bad.isEmpty(), "в кадре посторонние точки (надписи VLC): ${bad.size}, например ${bad.take(5)}")
 
             val fill = shot("fill", VideoFit.FILL, VideoBackdrop.BLACK) { redColumns(it).size > 780 }
-            assertTrue(redColumns(fill).size > 780, "заполнить: кадр на всю ширину")
+            assertTrue(redColumns(fill).size > 780, "заполнить: кадр на всю ширину; ${player.diagnostics()}")
 
             val stretch = shot("stretch", VideoFit.STRETCH, VideoBackdrop.BLACK) { red(it.getRGB(400, 5)) }
-            assertTrue(redColumns(stretch).size > 780 && red(stretch.getRGB(400, 5)) && red(stretch.getRGB(400, 444)), "растянуть: весь экран")
+            assertTrue(redColumns(stretch).size > 780 && red(stretch.getRGB(400, 5)) && red(stretch.getRGB(400, 444)), "растянуть: весь экран; ${player.diagnostics()}")
 
             val orig = shot("original", VideoFit.ORIGINAL, VideoBackdrop.BLACK) { redColumns(it).size in 350..370 }
             val oc = redColumns(orig)
-            assertTrue(oc.size in 350..370, "исходный размер: 360 столбцов, а не ${oc.size}")
+            assertTrue(oc.size in 350..370, "исходный размер: 360 столбцов, а не ${oc.size}; ${player.diagnostics()}")
         } finally {
             runCatching { player.stop(); player.release() }
             SwingUtilities.invokeAndWait { frame.dispose() }

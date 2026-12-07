@@ -29,10 +29,10 @@ class DeixisTvApp : Application() {
         super.onCreate()
         // Падение записывается в файл: при следующем запуске экран покажет причину, а не закроется молча.
         val crashFile = File(filesDir, "last-crash.txt")
-        val previous = Thread.getDefaultUncaughtExceptionHandler()
-        Thread.setDefaultUncaughtExceptionHandler { t, e ->
-            runCatching { crashFile.writeText(describe(e)) }
-            previous?.uncaughtException(t, e)
+        // Падение посреди показа: причина — в файл, окно поднимается заново через пару секунд, процесс завершается без
+        // системного окна (CrashRestart; от круга падений защищает CrashLoop).
+        app.deixis.receiver.CrashRestart.install(this, crashFile, ::describe) {
+            packageManager.getLeanbackLaunchIntentForPackage(packageName) ?: packageManager.getLaunchIntentForPackage(packageName)
         }
         // Прошлое падение (например, сбой видео посреди показа) не закрывает зал текстом ошибки: экран
         // запускается как обычно, а причина остаётся в файле для отчёта. Экран ошибки — только если не запустился сейчас.

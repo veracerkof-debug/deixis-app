@@ -44,7 +44,7 @@
 ```sh
 export LC_ALL=C.UTF-8            # кириллица в именах файлов тестов
 ./gradlew :diag:test :core:test :desktop:test
-ANDROID_HOME=/opt/android-sdk ./gradlew :android:phone:testDebugUnitTest :android:receiver:testDebugUnitTest
+ANDROID_HOME=/opt/android-sdk ./gradlew :android:receiver:testDebugUnitTest
 # окна (Linux):
 xvfb-run -a -s "-screen 0 1600x1000x24" ./gradlew :desktop:test -Ddeixis.gui=1 --tests '*DesktopWindowTest*' --tests '*PultWindowTest*'
 ```

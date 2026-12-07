@@ -73,6 +73,8 @@ interface OutputHost {
     /** Звук трансляции экрана из приёмника этой программы; null — нет. */
     fun streamAudio(): kotlinx.coroutines.flow.Flow<app.deixis.core.AudioChunk>? = null
     fun reportError(message: String?)
+    /** Громкость видео по умолчанию, 0–100: настройка устройства из Dev (`core.deviceSettings`). */
+    fun defaultVolume(): Int = 100
     fun reportVideo(state: VideoState?)
     fun quit()
     fun openOperator()
@@ -451,6 +453,7 @@ class OutputWindow(
             onFinished = { if (playingSha == STREAM) restartStream() else if (primary) host.reportVideo(video?.state()) },
         )
         video = v
+        v.defaultVolume = { host.defaultVolume() }
         v.view?.let { it.background = Color.BLACK }
         val pane = VideoPane(v)
         videoPane = pane

@@ -15,7 +15,8 @@ on:
 
 concurrency:
   group: ui-shots-${{ github.ref }}
-  cancel-in-progress: true
+  # основная ветка: идущий прогон доходит до конца
+  cancel-in-progress: ${{ github.ref != 'refs/heads/ccr-7f6c4278-1t09zq' }}
 
 permissions:
   contents: read

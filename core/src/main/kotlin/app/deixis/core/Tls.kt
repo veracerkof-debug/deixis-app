@@ -72,9 +72,12 @@ class TlsIdentity private constructor(val certificate: X509Certificate, private 
             val keyFile = File(dir, "tls-key.der")
             val certFile = File(dir, "tls-cert.der")
             if (keyFile.isFile && certFile.isFile) {
-                runCatching {
+                try {
                     val key = KeyFactory.getInstance("EC").generatePrivate(PKCS8EncodedKeySpec(keyFile.readBytes()))
                     return TlsIdentity(certificateOf(certFile.readBytes()), key)
+                } catch (e: Exception) {
+                    // Ключ не читается: старые файлы остаются копиями `.bad`, а не пропадают молча (пульты запомнили отпечаток).
+                    quarantine(keyFile, "ключ TLS", e); quarantine(certFile, "сертификат TLS", e)
                 }
             }
             val pair = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1"), SecureRandom()) }.generateKeyPair()
@@ -88,12 +91,6 @@ class TlsIdentity private constructor(val certificate: X509Certificate, private 
 
         private fun certificateOf(der: ByteArray) =
             CertificateFactory.getInstance("X.509").generateCertificate(der.inputStream()) as X509Certificate
-
-        private fun writeDurably(file: File, bytes: ByteArray) {
-            val tmp = File(file.parentFile, file.name + ".tmp")
-            java.io.FileOutputStream(tmp).use { it.write(bytes); it.fd.sync() }
-            if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
-        }
     }
 }
 
@@ -132,6 +129,8 @@ class TlsGateway(
     private val port: Int,
     private val target: () -> Int,
     private val maxConnections: Int = 64,
+    /** Сколько мс соединение может молчать в обе стороны (веб-сокеты пингуют раз в секунду, загрузка шлёт байты), прежде чем его закроют. */
+    private val idleMs: Long = IDLE_MS,
 ) {
     @Volatile private var server: ServerSocket? = null
 
@@ -142,6 +141,8 @@ class TlsGateway(
     val origins = java.util.concurrent.ConcurrentHashMap<Int, String>()
     private val pool = Executors.newCachedThreadPool { r -> Thread(r, "deixis-tls").apply { isDaemon = true } }
     private val slots = Semaphore(maxConnections)
+    private val watchdog = java.util.concurrent.ScheduledThreadPoolExecutor(1) { r -> Thread(r, "deixis-tls-idle").apply { isDaemon = true } }
+        .apply { removeOnCancelPolicy = true }
 
     /** Запуск; возвращает фактический порт. */
     fun start(): Int {
@@ -156,7 +157,12 @@ class TlsGateway(
 
     private fun acceptLoop(ss: ServerSocket) {
         while (!ss.isClosed) {
-            val client = runCatching { ss.accept() }.getOrNull() ?: continue
+            val client = try { ss.accept() } catch (e: Exception) {
+                if (ss.isClosed) break
+                // Постоянная ошибка accept (кончились дескрипторы и т.п.): без паузы цикл жёг бы процессор и журнал.
+                try { Thread.sleep(ACCEPT_ERROR_PAUSE_MS) } catch (_: InterruptedException) { break }
+                continue
+            }
             if (!slots.tryAcquire()) { runCatching { client.close() }; continue }
             pool.execute {
                 try { serve(client as SSLSocket) } finally { slots.release() }
@@ -166,34 +172,45 @@ class TlsGateway(
 
     private fun serve(client: SSLSocket) {
         val inner = Socket()
+        var idleGuard: java.util.concurrent.ScheduledFuture<*>? = null
         try {
             client.soTimeout = HANDSHAKE_TIMEOUT_MS
             client.startHandshake()
             client.soTimeout = 0
+            val activity = java.util.concurrent.atomic.AtomicLong(System.nanoTime())
+            val guard = watchdog.scheduleWithFixedDelay({
+                if (System.nanoTime() - activity.get() > idleMs * 1_000_000L) {
+                    runCatching { client.close() }
+                    runCatching { inner.close() }
+                }
+            }, (idleMs / 4).coerceAtLeast(20), (idleMs / 4).coerceAtLeast(20), java.util.concurrent.TimeUnit.MILLISECONDS)
+            idleGuard = guard
             client.tcpNoDelay = true
             inner.tcpNoDelay = true
             // Именно 127.0.0.1, как у внутреннего входа сервера: на Android getLoopbackAddress() — это ::1 (IPv6),
             // и соединение туда отклонялось — шифрованный вход Android-экрана закрывался без ответа.
             inner.connect(InetSocketAddress(INNER_HOST, target()), CONNECT_TIMEOUT_MS)
             origins[inner.localPort] = client.inetAddress.hostAddress ?: "tls"
-            val back = pool.submit { pump(inner.getInputStream(), client.getOutputStream()); runCatching { client.close() } }
-            pump(client.getInputStream(), inner.getOutputStream())
+            val back = pool.submit { pump(inner.getInputStream(), client.getOutputStream(), activity); runCatching { client.close() } }
+            pump(client.getInputStream(), inner.getOutputStream(), activity)
             runCatching { inner.shutdownOutput() }
             runCatching { back.get() }
         } catch (_: Exception) {
         } finally {
+            idleGuard?.cancel(false)
             origins.remove(inner.localPort)
             runCatching { client.close() }
             runCatching { inner.close() }
         }
     }
 
-    private fun pump(from: InputStream, to: OutputStream) {
+    private fun pump(from: InputStream, to: OutputStream, activity: java.util.concurrent.atomic.AtomicLong) {
         val buf = ByteArray(BUFFER)
         try {
             while (true) {
                 val n = from.read(buf)
                 if (n < 0) break
+                activity.set(System.nanoTime())
                 to.write(buf, 0, n)
                 to.flush()
             }
@@ -204,6 +221,7 @@ class TlsGateway(
     fun stop() {
         runCatching { server?.close() }
         server = null
+        watchdog.shutdownNow()
         pool.shutdownNow()
     }
 
@@ -211,6 +229,9 @@ class TlsGateway(
         const val HANDSHAKE_TIMEOUT_MS = 10_000
         const val CONNECT_TIMEOUT_MS = 5_000
         const val BUFFER = 64 * 1024
+        const val ACCEPT_ERROR_PAUSE_MS = 200L
+        /** Соединение без единого байта в обе стороны столько мс закрывается: слот шлюза не держит мёртвый пульт. */
+        const val IDLE_MS = 60_000L
         /** Внутренний вход сервера (Receiver: connector на "127.0.0.1"). */
         val INNER_HOST: InetAddress = InetAddress.getByAddress("localhost", byteArrayOf(127, 0, 0, 1))
     }

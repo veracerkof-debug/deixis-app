@@ -598,7 +598,7 @@ val DeixisJson = Json { classDiscriminator = "type"; ignoreUnknownKeys = true; e
 | `core/src/test/.../ProtocolTest` | `everyMessageSurvivesRoundTrip`, `messageFromNewerVersionIsIgnored` (неизвестный `type` → `null`), `unknownFieldsAreIgnored` |
 | `core/src/test/.../CompatTest.pairedRemotesSurviveTheUpdate` | `testdata/compat/tokens-*.json` (0.7.0, 0.8.0, 0.9.2) читаются `FileTokenStore`, пульт не просит PIN заново |
 | `desktop/src/test/.../CompatDesktopTest.monitorChoicesSurviveTheUpdate` | `testdata/compat/monitors-*.json` |
-| `android/phone/src/test/.../CompatLibraryTest.everyPastLibraryOpensCompletely` | `testdata/compat/library-*.json` |
+| `desktop/src/test/.../phone/CompatLibraryTest.everyPastLibraryOpensCompletely` | `testdata/compat/library-*.json` |
 | `tools/compat-fixtures.sh vX.Y.Z` | записывает образцы кодом самого выпуска (генератор — `testdata/compat/generator/`); образцы не правятся руками (`testdata/compat/README.md`) |
 | `SecureLinkTest`, `TlsTest` | TLS: объявление входа, переход на TLS и отказ токена по HTTP, отказ чужому сертификату, переход старого сопряжения |
 | `GuestInviteTest` | приглашение докладчика: срок, одноразовость, отзыв; гость не может `kick`/`setArea`/`mode`, админ может |

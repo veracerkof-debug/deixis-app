@@ -13,7 +13,7 @@ import kotlin.test.assertTrue
  * Если тест падает, выпуск не выходит.
  */
 class CompatLibraryTest {
-    private val dir = File(System.getProperty("deixis.compat") ?: "../../testdata/compat")
+    private val dir = File(System.getProperty("deixis.compat") ?: "../testdata/compat")
 
     private fun libraries() = dir.listFiles().orEmpty().filter { it.name.startsWith("library-") }.sortedBy { it.name }
 

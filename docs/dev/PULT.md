@@ -243,7 +243,7 @@
 - `object L`: свойства — готовые строки (`val connect: String get() = t("Подключить", "Ulash", "Connect")`), функции — шаблоны с числами и именами (`fun slidesN(n: Int)`), `ruPlural(n, one, few, many)`. `t(ru, uz, en)` — приватная.
 - Строки обязаны быть `get()`, а не значением: иначе они вычислятся один раз и не сменятся с языком.
 - Обращения на «ты» и «вы» нет: инфинитив и безличные формы («Подключить», «Сначала убрать показ…»).
-- `StringsTest` (`android/phone/src/test/.../StringsTest.kt`):
+- `StringsTest` (`desktop/src/test/.../phone/StringsTest.kt`):
   - `everyStringHasAllThreeLanguages` — каждое публичное свойство и функция `L`, возвращающие `String`, на каждом языке непустые; в узбекском и английском нет кириллицы. Функции вызываются с перебором значений перечисления или с числами 1, 2, 5, 11, 22. Строк должно быть больше 500.
   - `noRussianLiteralsOutsideStrings` — «храповик»: лексер Kotlin (`kotlinLiterals`) находит строковые литералы в `android/phone/src/main/.../phone`, `pult/.../phone`, `desktop/.../phone` (кроме `Strings.kt`); кириллица в литерале — ошибка. Исключения: участки между `// i18n:off` и `// i18n:on` (демо-набор в `Controller.kt`) и короткий `ALLOWED` (журнал в `ScreenActivity.kt`, «беспровод» в `HdmiOutput.kt`, «Демо» и «Горы» в `Controller.kt`).
   - Тест не смотрит `android/receiver`, `android/tv` и `desktop/.../desktop` — там русские строки есть (см. ANDROID.md).
@@ -263,7 +263,7 @@
 ### …строку
 1. В `Strings.kt`, в подходящий раздел `L`: `val myThing: String get() = t("…", "…", "…")` или функцию-шаблон. Узбекский — латиницей, без кириллицы; без «ты/вы».
 2. В коде — только `L.myThing`.
-3. `./gradlew :android:phone:testDebugUnitTest --tests '*StringsTest*'`.
+3. `./gradlew :desktop:test --tests '*StringsTest*'`.
 
 ### …значок
 1. В `Theme.kt`, в `paths`: `"name" to listOf(Part("…"))` — контур 24×24; заливка — `fill = true`, другая толщина — `width`. Комментарий, если смысл неочевиден.

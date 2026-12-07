@@ -169,7 +169,6 @@ object T {
     /** Колесо мыши: пикселей прокрутки на один щелчок в горизонтальных рядах (полка тем). */
     const val wheelStep = 60f
     val tabLine = 2.dp
-    val tabLineW = 28.dp
     val gapS = 6.dp
     val gapXs = 2.dp
     val rowPadV = 11.dp

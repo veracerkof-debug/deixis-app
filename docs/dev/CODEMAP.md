@@ -119,7 +119,7 @@ diag  ←api─  core  ←implementation─  desktop  (+ исходники pult
 | Файл | Что внутри |
 |---|---|
 | `pult/.../phone/App.kt` | Корень интерфейса `DeixisPhone`: `AppTab`, `Ui` (вкладка, шторка, полноэкранный слайд, тосты), `SheetSpec`, `FullSpec`, `LocalUi`, вкладки, хост шторок, тосты, `Modifier.swipes`. |
-| `pult/.../phone/Controller.kt` | `Controller` — вся логика пульта (≈1900 строк): данные/профили/копии, поиск и подключение экранов (`targets`, `outputs`, `connect`, `pair`), показ (`live`, `preview`, `goLive`, `step`, `mode`, `video`), отсчёт, слой, темы и оформление, передача файлов заранее, импорт, Библия, Holyrics, трансляция экрана, диагностика. Также `Target`, `OutState`, `OutputView`, `LargeFile`, `Approval`, `OnScreens`, `mb()`. |
+| `pult/.../phone/Controller.kt` | `Controller` — вся логика пульта (≈2740 строк): данные/профили/копии, поиск и подключение экранов (`targets`, `outputs`, `connect`, `pair`), показ (`live`, `preview`, `goLive`, `step`, `mode`, `video`), отсчёт, слой, темы и оформление, передача файлов заранее, импорт, Библия, Holyrics, трансляция экрана, диагностика. Также `Target`, `OutState`, `OutputView`, `LargeFile`, `Approval`, `OnScreens`, `mb()`. |
 | `pult/.../phone/Model.kt` | Данные: `Kind`, `LibItem`, `Setlist`, `AppSettings`, `WorkMode` (DEIXIS/HOLYRICS), `ThemePanel`, `StoreData`, `OverlayDrafts`, `Theme`, `Slide`, `Source`, `Cue`; хранение: `writeDurably`, `StoreWriter` (запись в своём потоке), `Store`. |
 | `pult/.../phone/StoreRead.kt` | `ReadStore`, `object StoreRead` — чтение библиотеки строго, затем по частям (данные более новой версии). |
 | `pult/.../phone/Profiles.kt` | `Profile`, `ProfileKind`, `Accent`, `ProfileBook`, `Profiles` (папки `profiles/<id>/`), шторка `ProfilesSheet` и редактор. |
@@ -315,7 +315,7 @@ diag  ←api─  core  ←implementation─  desktop  (+ исходники pult
 
 ## 4. Проверки
 
-Запуск: `./gradlew :core:test`, `:desktop:test`, `:diag:test`, `:android:phone:testDebugUnitTest`. GUI-проверки компьютера включаются `-Ddeixis.gui=1`. Ручные свойства: `deixis.dumpStream`, `deixis.render`, `deixis.renderFile`, `deixis.pptDump`, `deixis.docxPng`, `deixis.docxFile` (core), `deixis.outputsPng`, `deixis.trayPng` (desktop).
+Запуск: `./gradlew :core:test`, `:desktop:test`, `:diag:test`, `:desktop:test` (в нём и проверки пульта без Android; в модуле `android/phone` тестов нет). GUI-проверки компьютера включаются `-Ddeixis.gui=1`. Ручные свойства: `deixis.dumpStream`, `deixis.render`, `deixis.renderFile`, `deixis.pptDump`, `deixis.docxPng`, `deixis.docxFile` (core), `deixis.outputsPng`, `deixis.trayPng` (desktop).
 
 ### `diag`
 
@@ -402,9 +402,9 @@ diag  ←api─  core  ←implementation─  desktop  (+ исходники pult
 
 Тестовые ресурсы: `desktop/src/test/resources/colour.pdf`, `lecture16x9.ppt`, `lecture16x9.pptx`.
 
-### `android/phone` (`android/phone/src/test/kotlin/app/deixis/phone/`)
+### Проверки пульта (`desktop/src/test/kotlin/app/deixis/phone/`, запускаются как `:desktop:test`)
 
-Здесь же проверяется код `pult/`.
+Код `pult/` и `android/phone` без Android-импортов проверяется здесь (с 2026-12-07 тесты перенесены из `android/phone/src/test`: так они идут локально, без Android SDK).
 
 | Файл | Что проверяет |
 |---|---|

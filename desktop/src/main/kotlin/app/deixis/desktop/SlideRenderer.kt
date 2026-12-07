@@ -2,6 +2,7 @@ package app.deixis.desktop
 
 import app.deixis.core.Content
 import app.deixis.core.FileStore
+import app.deixis.core.ImageFit
 import app.deixis.core.LogoMark
 import app.deixis.core.LogoStyle
 import app.deixis.core.ImageContent
@@ -560,10 +561,51 @@ class SlideRenderer(
         imageCache?.let { (key, img) -> if (key == sha) return img }
         synchronized(backgrounds) { backgrounds[sha] }?.let { return it }
         val file = files.file(sha) ?: error("Нет файла «$name»")
-        val img = ImageIO.read(file) ?: error("Формат «$name» не поддерживается")
+        val img = readImage(file) ?: error("Формат «$name» не поддерживается")
         imageCache = sha to img
         synchronized(backgrounds) { backgrounds[sha] = img }
         return img
+    }
+
+    /**
+     * Картинка читается с прореживанием под самый большой экран ([IMAGE_MAX_W]×[IMAGE_MAX_H]): снимок в 100 Мп или длинная
+     * панорама не занимает память целиком. Поворот по метке EXIF применяется, чтобы фото с телефона не лежало на боку.
+     */
+    private fun readImage(file: java.io.File): BufferedImage? {
+        val turn = ImageFit.turn(ImageFit.exifOrientation(file))
+        val raw = runCatching { readSubsampled(file, turn) }.getOrNull() ?: ImageIO.read(file) ?: return null
+        return turned(raw, turn)
+    }
+
+    private fun readSubsampled(file: java.io.File, turn: ImageFit.Turn): BufferedImage? =
+        ImageIO.createImageInputStream(file)?.use { input ->
+            val readers = ImageIO.getImageReaders(input)
+            if (!readers.hasNext()) return null
+            val reader = readers.next()
+            try {
+                reader.setInput(input, true, true)
+                val (ow, oh) = ImageFit.orientedSize(reader.getWidth(0), reader.getHeight(0), turn)
+                val s = ImageFit.sampleSize(ow, oh, IMAGE_MAX_W, IMAGE_MAX_H)
+                val param = reader.defaultReadParam
+                if (s > 1) param.setSourceSubsampling(s, s, 0, 0)
+                reader.read(0, param)
+            } finally {
+                reader.dispose()
+            }
+        }
+
+    private fun turned(src: BufferedImage, turn: ImageFit.Turn): BufferedImage {
+        if (turn.identity) return src
+        val (ow, oh) = ImageFit.orientedSize(src.width, src.height, turn)
+        val out = BufferedImage(ow, oh, if (src.colorModel.hasAlpha()) BufferedImage.TYPE_INT_ARGB else BufferedImage.TYPE_INT_RGB)
+        val t = java.awt.geom.AffineTransform()
+        t.translate(ow / 2.0, oh / 2.0)
+        if (turn.mirror) t.scale(-1.0, 1.0)
+        t.rotate(Math.toRadians(turn.degrees.toDouble()))
+        t.translate(-src.width / 2.0, -src.height / 2.0)
+        val g = out.createGraphics()
+        try { g.drawImage(src, t, null) } finally { g.dispose() }
+        return out
     }
 
     private fun loadPdfPage(c: PdfContent, w: Int, h: Int): BufferedImage {
@@ -571,6 +613,10 @@ class SlideRenderer(
         return PdfPages.page(file, c.page, w, h, c.file.name)
     }
 }
+
+/** Предел размера картинки в памяти: больше 4K экрана читать незачем. */
+private const val IMAGE_MAX_W = 3840
+private const val IMAGE_MAX_H = 2160
 
 /** Подпись чуть тише основного текста. */
 const val REF_ALPHA = 0.75f

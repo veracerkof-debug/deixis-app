@@ -14,6 +14,8 @@ import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
 import org.videolan.libvlc.util.VLCVideoLayout
 import java.io.File
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 
 /**
  * Видео через libVLC: играет почти любой формат, аппаратное декодирование включено,
@@ -29,12 +31,32 @@ class VlcPlayer(context: Context, private val onError: (String) -> Unit) {
     private val player = MediaPlayer(libVlc)
     private val main = Handler(Looper.getMainLooper())
 
+    /**
+     * Все команды плееру (play/stop/pause/seek/громкость), чтение размера кадра из файла и освобождение идут в одном
+     * потоке по очереди: libVLC может блокировать вызов на сотни миллисекунд, а в главном потоке это зависший
+     * показ и пропущенные кадры. Один поток сохраняет порядок команд (stop перед play, а не наоборот).
+     */
+    private val exec = Executors.newSingleThreadExecutor { Thread(it, "deixis-vlc").apply { isDaemon = true } }
+
+    private fun onPlayer(block: () -> Unit) {
+        try {
+            exec.execute { runCatching(block).onFailure { android.util.Log.w("DeixisVlc", "Команда плееру не выполнена", it) } }
+        } catch (_: RejectedExecutionException) {
+            // плеер уже освобождён
+        }
+    }
+
+    /** Громкость нового видео, 0–100 (настройка устройства из Dev); пульт после начала меняет её командой. */
+    @Volatile var defaultVolume: Int = 100
+
+    @Volatile private var volumePending = false
+
     private var name = ""
     private var loop = false
     private var startedAt = 0L
     private var userPaused = false
     private var stuckReported = false
-    private var resumeAfterHide = false
+    @Volatile private var resumeAfterHide = false
     private var attached = false
 
     /**
@@ -60,7 +82,8 @@ class VlcPlayer(context: Context, private val onError: (String) -> Unit) {
             when (event.type) {
                 MediaPlayer.Event.Vout -> main.post { trackSize()?.let { size.value = it; aspect.value = it.first / it.second } }
                 MediaPlayer.Event.EncounteredError -> main.post { onError("Не удалось воспроизвести «$name»") }
-                MediaPlayer.Event.EndReached -> if (loop) main.post { player.stop(); player.play() }
+                MediaPlayer.Event.Playing -> if (volumePending) { volumePending = false; onPlayer { player.volume = defaultVolume.coerceIn(0, 100) } }
+                MediaPlayer.Event.EndReached -> if (loop) onPlayer { player.stop(); player.play() }
             }
         }
     }
@@ -85,14 +108,20 @@ class VlcPlayer(context: Context, private val onError: (String) -> Unit) {
         stuckReported = false
         resumeAfterHide = false
         this.file = file
-        size.value = fileSize(file)
-        aspect.value = size.value?.let { it.first / it.second }
-        val media = Media(libVlc, file.absolutePath)
-        media.setHWDecoderEnabled(true, false)
-        if (startMs > 0) media.addOption(":start-time=${startMs / 1000.0}")
-        player.setMedia(media)
-        media.release()
-        player.play()
+        size.value = null
+        aspect.value = null
+        volumePending = true
+        onPlayer {
+            // Размер кадра читается из файла здесь, не в главном потоке; точнее его даёт дорожка VLC (Vout) — она не перетирается.
+            val sz = fileSize(file)
+            if (sz != null) main.post { if (this.file == file && size.value == null) { size.value = sz; aspect.value = sz.first / sz.second } }
+            val media = Media(libVlc, file.absolutePath)
+            media.setHWDecoderEnabled(true, false)
+            if (startMs > 0) media.addOption(":start-time=${startMs / 1000.0}")
+            player.setMedia(media)
+            media.release()
+            player.play()
+        }
     }
 
     /** Предпросмотр на пульте: файл телефона по дескриптору (content://), без копирования. */
@@ -106,31 +135,33 @@ class VlcPlayer(context: Context, private val onError: (String) -> Unit) {
         aspect.value = null
         size.value = null
         file = null
-        val media = Media(libVlc, fd)
-        media.setHWDecoderEnabled(true, false)
-        if (startMs > 0) media.addOption(":start-time=${startMs / 1000.0}")
-        player.setMedia(media)
-        media.release()
-        player.play()
+        onPlayer {
+            val media = Media(libVlc, fd)
+            media.setHWDecoderEnabled(true, false)
+            if (startMs > 0) media.addOption(":start-time=${startMs / 1000.0}")
+            player.setMedia(media)
+            media.release()
+            player.play()
+        }
     }
 
     fun apply(cmd: VideoCommand) {
         when (cmd.action) {
-            VideoAction.PLAY -> { userPaused = false; player.play() }
-            VideoAction.PAUSE -> { userPaused = true; player.pause() }
-            VideoAction.SEEK -> cmd.positionMs?.let { player.setTime(it.coerceAtLeast(0)) }
-            VideoAction.VOLUME -> cmd.volume?.let { player.setVolume(it.coerceIn(0, 200)) }
+            VideoAction.PLAY -> { userPaused = false; onPlayer { player.play() } }
+            VideoAction.PAUSE -> { userPaused = true; onPlayer { player.pause() } }
+            VideoAction.SEEK -> cmd.positionMs?.let { onPlayer { player.setTime(it.coerceAtLeast(0)) } }
+            VideoAction.VOLUME -> cmd.volume?.let { onPlayer { player.setVolume(it.coerceIn(0, 200)) } }
             VideoAction.LOOP -> cmd.loop?.let { loop = it }
         }
     }
 
     /** На «Чёрный» и «Логотип» фильм встаёт на паузу и продолжается, когда картинку вернули. */
-    fun hide() {
+    fun hide() = onPlayer {
         resumeAfterHide = player.isPlaying
         if (resumeAfterHide) player.pause()
     }
 
-    fun unhide() {
+    fun unhide() = onPlayer {
         if (resumeAfterHide) player.play()
         resumeAfterHide = false
     }
@@ -138,7 +169,8 @@ class VlcPlayer(context: Context, private val onError: (String) -> Unit) {
     fun stop() {
         startedAt = 0L
         resumeAfterHide = false
-        player.stop()
+        volumePending = false
+        onPlayer { player.stop() }
     }
 
     fun state(): VideoState {
@@ -185,8 +217,8 @@ class VlcPlayer(context: Context, private val onError: (String) -> Unit) {
 
     fun release() {
         detach()
-        player.release()
-        libVlc.release()
+        onPlayer { player.release(); libVlc.release() }
+        exec.shutdown()
     }
 }
 

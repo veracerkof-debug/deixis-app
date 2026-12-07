@@ -8,13 +8,17 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.NetworkInterface
@@ -36,73 +40,144 @@ data class FoundReceiver(val id: String, val name: String, val host: String, val
  */
 object Discovery {
 
+    /** JmDNS после `create` мог стартовать с ошибкой и сразу закрыться (нет интерфейса, сеть пропала): такой объект не годится. */
+    private fun inactive(j: JmDNS): Boolean = runCatching {
+        val i = j as javax.jmdns.impl.JmDNSImpl
+        i.isClosing || i.isClosed || i.isCanceling || i.isCanceled
+    }.getOrDefault(false)
+
+    /** `JmDNS.close()` ждёт до 5 с: закрываем в отдельном потоке, чтобы не задерживать новый поиск и поток событий сети. */
+    private fun closeAsync(j: JmDNS) {
+        runCatching { Thread({ runCatching { j.close() } }, "deixis-jmdns-close").apply { isDaemon = true; start() } }
+    }
+
     /** Объявляет приёмник в сети. Закрыть — вызвать `close()` у результата. */
     fun advertise(info: ReceiverInfo, port: Int, address: InetAddress? = localAddress()): AutoCloseable {
         // Имя в сети вида deixis-ab12.local: его понимают iPhone и компьютеры, и оно не меняется, если роутер выдал новый IP.
         val jmdns = JmDNS.create(address, localHostName(info.id))
+        if (inactive(jmdns)) { closeAsync(jmdns); throw java.io.IOException("mDNS не запустился") }
         val props = mapOf("id" to info.id, "v" to PROTOCOL_VERSION.toString(), "platform" to info.platform) +
             (if (info.tlsPort > 0) mapOf("tp" to info.tlsPort.toString(), "fp" to info.fingerprint) else emptyMap())
-        jmdns.registerService(ServiceInfo.create(SERVICE_TYPE, info.name, port, 0, 0, props))
+        // Не вышло зарегистрировать — JmDNS закрывается, иначе его потоки и сокеты остаются жить до конца программы.
+        try {
+            jmdns.registerService(ServiceInfo.create(SERVICE_TYPE, info.name, port, 0, 0, props))
+        } catch (e: Throwable) {
+            runCatching { jmdns.unregisterAllServices() }
+            closeAsync(jmdns)
+            throw e
+        }
         app.deixis.diag.Log.i("net", "объявлен в сети (mDNS): «${info.name}», порт $port, адрес ${address?.hostAddress ?: "любой"}")
         return AutoCloseable {
-            jmdns.unregisterAllServices()
-            jmdns.close()
+            runCatching { jmdns.unregisterAllServices() }
+            closeAsync(jmdns)
         }
     }
 
     /**
-     * Поток найденных приёмников; при каждом изменении приходит полный список. Два пути одновременно: mDNS (объявления)
-     * и быстрый опрос своей подсети по порту по умолчанию ([scanSubnet]). Опрос находит экран за 1–2 секунды и там, где mDNS
-     * режут (брандмауэр, роутер, прошивка проектора) или JmDNS долго стартует (Windows с множеством адаптеров).
+     * Объявляет приёмник на каждом из адресов (Wi-Fi и своя точка доступа, Wi-Fi и кабель): пульты в каждой из сетей его найдут.
+     * Адрес, где объявление не вышло, пропускается; не вышло нигде — исключение. Закрыть — `close()` у результата.
+     */
+    fun advertiseAll(info: ReceiverInfo, port: Int, addresses: List<InetAddress>): AutoCloseable {
+        val ads = ArrayList<AutoCloseable>()
+        var failure: Throwable? = null
+        for (a in addresses.distinct()) {
+            try { ads += advertise(info, port, a) } catch (e: Exception) { failure = e; app.deixis.diag.Log.w("net", "объявление на ${a.hostAddress} не удалось", e) }
+        }
+        if (ads.isEmpty() && failure != null) throw failure
+        return AutoCloseable { ads.forEach { runCatching { it.close() } } }
+    }
+
+    /**
+     * Поток найденных приёмников; при каждом изменении приходит полный список. Три пути одновременно: mDNS (объявления),
+     * UDP-отклик ([Beacon]: один широковещательный пакет вместо сотен соединений) и опрос подсети по порту экрана ([scanSubnet]) —
+     * для старых экранов без отклика и сетей, где UDP режут. Порядок в каждом цикле: запомненные адреса ([known], быстро) → отклик →
+     * подсеть. Опрос находит экран за 1–2 секунды и там, где mDNS режут (брандмауэр, роутер, прошивка проектора) или JmDNS долго
+     * стартует (Windows с множеством адаптеров).
      *
-     * Поток привязан к одному адресу: JmDNS открывается на его интерфейсе. Сменилась сеть — поток закрывают и открывают заново
-     * на новом адресе (пульт делает это по [netFlow]). [prefix] — длина маски сети адреса (опрос не шире /22). [known] — последние
-     * известные адреса запомненных экранов: их спрашивают в первую очередь, даже вне подсети. [calm] — «все запомненные экраны
-     * на связи»: тогда опрос редкий. Периоды — [scanDelayMs].
+     * Поток привязан к адресу: JmDNS открывается на его интерфейсе. Сменилась сеть — поток закрывают и открывают заново
+     * на новом адресе (пульт делает это по [netFlow]). [prefix] — длина маски сети адреса (опрос не шире /22). [extra] — остальные
+     * годные сети устройства (Wi-Fi и своя точка доступа): в них идёт тот же поиск. [known] — последние известные адреса запомненных
+     * экранов: их спрашивают в первую очередь, даже вне подсети, на порту 47820 и всех запасных. [calm] — «все запомненные экраны
+     * на связи»: тогда опрос редкий. [sweepWhen] — нужен ли сейчас перебор подсети (компьютеру без открытого пульта он не нужен:
+     * иначе это выглядит как сканирование портов). Периоды — [scanDelayMs]. Экран пропадает из списка после [MISS_LIMIT] пропусков
+     * подряд, а не после одного. Подсказка «почему не нашлось» — [hint].
      */
     fun browse(
         address: InetAddress? = localAddress(),
         prefix: Int = 24,
         known: () -> List<HostPort> = { emptyList() },
         calm: () -> Boolean = { false },
+        extra: List<LocalNet> = emptyList(),
+        sweepWhen: () -> Boolean = { true },
     ): Flow<List<FoundReceiver>> = callbackFlow {
+        val me = address as? Inet4Address
+        val nets = listOfNotNull(me?.let { LocalNet(it, prefix) }) + extra.filter { it.address != me }
+        val lock = Any()
         val byName = LinkedHashMap<String, FoundReceiver>()
-        val byScan = LinkedHashMap<String, FoundReceiver>()
+        val book = ScanBook()
+        _hint.value = SearchHint.NONE
         fun publish() {
             val all = LinkedHashMap<String, FoundReceiver>()
-            byScan.values.forEach { all[it.id] = it }
-            byName.values.forEach { all[it.id] = it }
+            synchronized(lock) {
+                byName.values.forEach { all[it.id] = it }
+                // Свежий опрос главнее старой записи mDNS: после смены адреса mDNS ещё держит прежний.
+                book.values().forEach { all[it.id] = it }
+            }
             trySend(all.values.toList())
         }
-        val scanJob = launch(kotlinx.coroutines.Dispatchers.IO) {
-            val me = address as? Inet4Address
+        val scanJob = launch(Dispatchers.IO) {
             var emptySince = System.currentTimeMillis()
+            var cycle = 0
+            var lastAlive = -1
             while (isActive) {
                 // Без адреса сети опрашивать нечего: ждём, а не гоняем пустой цикл.
-                if (me != null) {
-                    val hits = runCatching { scanSubnet(me, ReceiverServer.DEFAULT_PORT, prefix, known()) }.getOrDefault(emptyList())
-                    synchronized(byName) {
-                        val next = hits.associateBy { it.id }
-                        if (next != byScan) { byScan.clear(); byScan.putAll(next); publish() }
+                if (nets.isNotEmpty()) {
+                    val knownList = runCatching { known() }.getOrDefault(emptyList())
+                    val knownTargets = knownTargets(knownList)
+                    // 1. Запомненные адреса: экран, который оператор ждёт, появляется в списке до обхода подсети.
+                    val kHits = runCatching { probeTargets(knownTargets).found }.getOrDefault(emptyList())
+                    if (synchronized(lock) { book.add(kHits, viaBeacon = false) }) publish()
+                    // 2. UDP-отклик.
+                    val bHits = runCatching { beaconAll(nets, knownList) }.getOrDefault(emptyList())
+                    if (synchronized(lock) { book.add(bHits, viaBeacon = true) }) publish()
+                    // 3. Подсеть: старым экранам без отклика, и раз в несколько циклов для проверки, пока отклик работает.
+                    val sweep = (bHits.isEmpty() || cycle % SWEEP_EVERY == 0) && runCatching { sweepWhen() }.getOrDefault(true)
+                    if (sweep) {
+                        val r = runCatching { sweepNets(nets) }.getOrNull()
+                        if (r != null) {
+                            lastAlive = r.alive
+                            if (synchronized(lock) { book.add(r.found, viaBeacon = false) }) publish()
+                        }
                     }
+                    val keys = knownTargets.map { HostPort(it.first, it.second) }.toSet()
+                    if (synchronized(lock) { book.endCycle(sweep, keys) }) publish()
+                    cycle++
                 }
                 val now = System.currentTimeMillis()
-                val any = synchronized(byName) { byScan.isNotEmpty() || byName.isNotEmpty() }
+                val any = synchronized(lock) { book.values().isNotEmpty() || byName.isNotEmpty() }
                 if (any) emptySince = now
-                delay(if (me == null) SCAN_NO_NET_MS else scanDelayMs(now - emptySince, runCatching { calm() }.getOrDefault(false)))
+                _hint.value = when {
+                    any || now - emptySince < HINT_AFTER_MS -> SearchHint.NONE
+                    else -> {
+                        val knownList = runCatching { known() }.getOrDefault(emptyList())
+                        diagnose(found = false, hasNet = nets.isNotEmpty(), flags = netFlags(), alive = lastAlive,
+                            knownElsewhere = knownList.any { k -> nets.none { n -> sameSubnet(k.host, n) } })
+                    }
+                }
+                delay(if (nets.isEmpty()) SCAN_NO_NET_MS else scanDelayMs(now - emptySince, runCatching { calm() }.getOrDefault(false)))
             }
         }
-        var jmdns: JmDNS? = null
-        val listener = object : ServiceListener {
+        val jmdnsList = ArrayList<JmDNS>()
+        val listeners = HashMap<JmDNS, ServiceListener>()
+        var closed = false
+        fun listenerFor(j: JmDNS) = object : ServiceListener {
             override fun serviceAdded(event: ServiceEvent) {
-                jmdns?.requestServiceInfo(event.type, event.name, 1_000)
+                j.requestServiceInfo(event.type, event.name, 1_000)
             }
 
             override fun serviceRemoved(event: ServiceEvent) {
-                synchronized(byName) {
-                    byName.remove(event.name)
-                    publish()
-                }
+                synchronized(lock) { byName.remove(event.name) }
+                publish()
             }
 
             override fun serviceResolved(event: ServiceEvent) {
@@ -115,30 +190,49 @@ object Discovery {
                     port = info.port,
                     platform = info.getPropertyString("platform").orEmpty(),
                 )
-                synchronized(byName) {
-                    byName[event.name] = receiver
-                    publish()
-                }
+                synchronized(lock) { byName[event.name] = receiver }
+                publish()
             }
         }
-        // JmDNS стартует долго и может упасть — опрос подсети от него не зависит.
-        val mdnsJob = launch(kotlinx.coroutines.Dispatchers.IO) {
-            runCatching {
-                val j = JmDNS.create(address)
-                jmdns = j
-                j.addServiceListener(SERVICE_TYPE, listener)
-            }.onFailure { app.deixis.diag.Log.w("net", "поиск mDNS не запустился", it) }
+        // JmDNS стартует долго и может упасть — опрос подсети от него не зависит. Свой JmDNS на каждый интерфейс.
+        val mdnsAddresses: List<InetAddress?> = if (nets.isEmpty()) listOf(address) else nets.map { it.address }
+        val mdnsJobs = mdnsAddresses.map { a ->
+            launch(Dispatchers.IO) {
+                runCatching {
+                    val j = JmDNS.create(a)
+                    // Закрыт на старте или поток уже закрыли, пока JmDNS поднимался, — закрыть сразу, не оставлять в работе.
+                    val keep = !inactive(j) && synchronized(jmdnsList) { if (closed) false else { jmdnsList += j; true } }
+                    if (!keep) { closeAsync(j); return@runCatching }
+                    val l = listenerFor(j)
+                    synchronized(jmdnsList) { listeners[j] = l }
+                    j.addServiceListener(SERVICE_TYPE, l)
+                }.onFailure { app.deixis.diag.Log.w("net", "поиск mDNS не запустился", it) }
+            }
         }
         awaitClose {
             scanJob.cancel()
-            mdnsJob.cancel()
-            jmdns?.let { j -> runCatching { j.removeServiceListener(SERVICE_TYPE, listener); j.close() } }
+            mdnsJobs.forEach { it.cancel() }
+            _hint.value = SearchHint.NONE
+            val toClose = synchronized(jmdnsList) { closed = true; jmdnsList.toList().map { it to listeners[it] } }
+            toClose.forEach { (j, l) -> runCatching { if (l != null) j.removeServiceListener(SERVICE_TYPE, l) }; closeAsync(j) }
         }
     }
 
     private const val SCAN_CONNECT_MS = 350
     private const val SCAN_HTTP_MS = 1_200
-    private const val SCAN_PARALLEL = 64
+    private const val SCAN_PARALLEL = 48
+
+    /** Основной порт экрана и запасные (47830…47839): Android и компьютер берут их, когда основной занят. */
+    const val FALLBACK_PORT_FIRST = 47830
+    const val FALLBACK_PORT_COUNT = 10
+    val ALL_PORTS: List<Int> = listOf(ReceiverServer.DEFAULT_PORT) + (FALLBACK_PORT_FIRST until FALLBACK_PORT_FIRST + FALLBACK_PORT_COUNT)
+
+    /** Пока отклик ([Beacon]) работает, перебор подсети — раз в столько циклов (для экранов без отклика). */
+    private const val SWEEP_EVERY = 4
+    /** Экран, не ответивший столько циклов подряд, убирается из списка (один пропущенный ответ — не повод). */
+    const val MISS_LIMIT = 3
+    /** Подсказка «почему не нашлось» появляется, когда список пуст уже столько миллисекунд. */
+    private const val HINT_AFTER_MS = 8_000L
 
     /** Экраны не найдены: первые [SCAN_FAST_FOR_MS] опрос частый, дальше реже. */
     private const val SCAN_FAST_MS = 4_000L
@@ -192,28 +286,81 @@ object Discovery {
         return out
     }
 
+    /** Куда стучаться по запомненным адресам: порт из записи и все запасные (экран мог уйти на другой порт). */
+    internal fun knownTargets(known: List<HostPort>): List<Pair<String, Int>> =
+        known.flatMap { k -> (listOf(k.port) + ALL_PORTS).map { k.host to it } }.distinct()
+
+    /** Результат опроса списка адресов: найденные экраны и число адресов, где вообще кто-то ответил (даже отказом). */
+    internal class Sweep(val found: List<FoundReceiver>, val alive: Int)
+
+    private class ProbeResult(val alive: Boolean, val found: FoundReceiver?)
+
+    /**
+     * Свой ограниченный пул для опроса: 48 потоков на все соединения сразу. Общий `Dispatchers.IO` пул занимали бы
+     * 64 блокирующих `connect`, и остальные задачи приложения (диск, сеть передачи) ждали бы их очереди.
+     */
+    private val probePool: kotlinx.coroutines.CoroutineDispatcher by lazy {
+        val seq = java.util.concurrent.atomic.AtomicInteger()
+        java.util.concurrent.ThreadPoolExecutor(
+            SCAN_PARALLEL, SCAN_PARALLEL, 10, java.util.concurrent.TimeUnit.SECONDS, java.util.concurrent.LinkedBlockingQueue(),
+        ) { r -> Thread(r, "deixis-probe-${seq.incrementAndGet()}").apply { isDaemon = true } }
+            .apply { allowCoreThreadTimeOut(true) }
+            .asCoroutineDispatcher()
+    }
+
+    internal suspend fun probeTargets(targets: List<Pair<String, Int>>): Sweep = coroutineScope {
+        val all = targets.map { (ip, p) -> async(probePool) { probe(ip, p) } }.awaitAll()
+        Sweep(all.mapNotNull { it.found }.distinctBy { it.id }, all.count { it.alive })
+    }
+
+    private suspend fun sweepNets(nets: List<LocalNet>): Sweep {
+        val hosts = nets.flatMap { subnetHosts(it.address, it.prefix) }.distinct().take(SWEEP_MAX_HOSTS)
+        return probeTargets(hosts.map { it to ReceiverServer.DEFAULT_PORT })
+    }
+
+    private const val SWEEP_MAX_HOSTS = 2_100
+
+    /** UDP-отклик: широковещание каждой сети и запомненные адреса (в одну из сетей — они общие). */
+    private suspend fun beaconAll(nets: List<LocalNet>, known: List<HostPort>): List<FoundReceiver> = coroutineScope {
+        val knownHosts = known.map { it.host }.distinct().filter { IPV4_LITERAL.matches(it) }.mapNotNull { runCatching { InetAddress.getByName(it) }.getOrNull() }
+        val limited = runCatching { InetAddress.getByName("255.255.255.255") }.getOrNull()
+        nets.mapIndexed { i, n ->
+            async {
+                val targets = listOfNotNull(runCatching { Beacon.broadcastOf(n) }.getOrNull(), limited.takeIf { i == 0 }) + if (i == 0) knownHosts else emptyList()
+                Beacon.probe(targets, from = n.address)
+            }
+        }.awaitAll().flatten().distinctBy { it.id }
+    }
+
+    private val IPV4_LITERAL = Regex("^\\d{1,3}(\\.\\d{1,3}){3}$")
+
     /**
      * Опрос своей подсети по порту по умолчанию: `GET /info` у каждого, кто отвечает. Подсеть — по маске [prefix] (по умолчанию /24,
-     * не шире /22), 64 запроса сразу, короткое ожидание — около секунды на 254 адреса. Сначала [known] — запомненные адреса
-     * экранов (host:port), в том числе на нестандартном порту и вне подсети. Остальные экраны на других портах — через mDNS.
+     * не шире /22), до 48 запросов сразу на своём пуле, короткое ожидание — около секунды на 254 адреса. Сначала [known] — запомненные адреса
+     * экранов (host:port), в том числе на нестандартном порту и вне подсети; у каждого пробуются и запасные порты. Остальные экраны на других
+     * портах — через mDNS и UDP-отклик.
      */
     suspend fun scanSubnet(
         me: Inet4Address,
         port: Int = ReceiverServer.DEFAULT_PORT,
         prefix: Int = 24,
         known: List<HostPort> = emptyList(),
-    ): List<FoundReceiver> = coroutineScope {
-        val gate = kotlinx.coroutines.sync.Semaphore(SCAN_PARALLEL)
-        val targets = (known.map { it.host to it.port } + subnetHosts(me, prefix).map { it to port }).distinct()
-        targets.map { (ip, p) ->
-            async(kotlinx.coroutines.Dispatchers.IO) { gate.withPermit { probe(ip, p) } }
-        }.awaitAll().filterNotNull().distinctBy { it.id }
+    ): List<FoundReceiver> {
+        val targets = (knownTargets(known) + subnetHosts(me, prefix).map { it to port }).distinct()
+        return probeTargets(targets).found
     }
 
-    private fun probe(ip: String, port: Int): FoundReceiver? {
-        val open = runCatching { java.net.Socket().use { it.connect(java.net.InetSocketAddress(ip, port), SCAN_CONNECT_MS); true } }.getOrDefault(false)
-        if (!open) return null
-        return runCatching {
+    private fun probe(ip: String, port: Int): ProbeResult {
+        var alive = false
+        val open = try {
+            java.net.Socket().use { it.connect(java.net.InetSocketAddress(ip, port), SCAN_CONNECT_MS); true }
+        } catch (e: java.net.ConnectException) {
+            // «Отказано»: адрес жив, порт закрыт. Для вывода «изоляция клиентов» важно отличать это от молчания.
+            alive = e.message?.contains("refused", ignoreCase = true) == true
+            false
+        } catch (e: Exception) { false }
+        if (!open) return ProbeResult(alive, null)
+        val found = runCatching {
             val c = java.net.URL("http://$ip:$port/info").openConnection() as java.net.HttpURLConnection
             c.connectTimeout = SCAN_HTTP_MS; c.readTimeout = SCAN_HTTP_MS
             try {
@@ -222,7 +369,171 @@ object Discovery {
                 FoundReceiver(info.id, info.name, ip, port, info.platform)
             } finally { c.disconnect() }
         }.getOrNull()
+        return ProbeResult(true, found)
     }
+
+    /** Запомненные в списке экраны: счёт пропусков подряд и свежие данные (см. [MISS_LIMIT]). Внутри — без потоков, проверяется тестом. */
+    internal class ScanBook(private val limit: Int = MISS_LIMIT) {
+        private val items = LinkedHashMap<String, FoundReceiver>()
+        private val misses = HashMap<String, Int>()
+        private val seen = HashSet<String>()
+        private val byBeacon = HashSet<String>()
+
+        fun values(): List<FoundReceiver> = items.values.toList()
+
+        /** Свежие ответы: true — список изменился. [viaBeacon] — ответ пришёл по UDP, а не по TCP. */
+        fun add(list: List<FoundReceiver>, viaBeacon: Boolean): Boolean {
+            var changed = false
+            for (r in list) {
+                if (items[r.id] != r) { items[r.id] = r; changed = true }
+                misses[r.id] = 0
+                seen += r.id
+                if (viaBeacon) byBeacon += r.id else byBeacon -= r.id
+            }
+            return changed
+        }
+
+        /**
+         * Конец цикла: кто не ответил, но должен был (его канал опрашивался в этом цикле: отклик — каждый раз, подсеть — если шла
+         * [swept], запомненный адрес — [probedKnown]), копит пропуск; после [limit] подряд убирается.
+         */
+        fun endCycle(swept: Boolean, probedKnown: Set<HostPort>): Boolean {
+            var changed = false
+            for (id in items.keys.toList()) {
+                if (id in seen) continue
+                val r = items.getValue(id)
+                val judged = swept || id in byBeacon || HostPort(r.host, r.port) in probedKnown
+                if (!judged) continue
+                val m = (misses[id] ?: 0) + 1
+                if (m >= limit) { items.remove(id); misses.remove(id); byBeacon -= id; changed = true } else misses[id] = m
+            }
+            seen.clear()
+            return changed
+        }
+    }
+
+    // ——— Подсказка «почему не нашлось» ———
+
+    /** Вероятная причина, по которой список экранов пуст. Показывается коротко на экране подключения ([hint]). */
+    enum class SearchHint { NONE, NO_NET, VPN, MOBILE, ISOLATION, OTHER_SUBNET }
+
+    private val _hint = MutableStateFlow(SearchHint.NONE)
+    /** Текущая подсказка; NONE, пока поиск не идёт, что-то найдено или ждать ещё рано. */
+    val hint: StateFlow<SearchHint> = _hint.asStateFlow()
+
+    /** Сеть пропала (поиск ждёт её): пульт сообщает, чтобы подсказка была «нет Wi-Fi», а не пустота. */
+    fun reportNoNet() { _hint.value = SearchHint.NO_NET }
+
+    /** Что включено в системе помимо Wi-Fi: VPN и мобильные данные. */
+    data class NetFlags(val vpn: Boolean = false, val mobile: Boolean = false)
+
+    /**
+     * Вывод по признакам: нет сети; включён VPN (часто режет локальную сеть); запомненный экран был в другой сети; в подсети никто не ответил
+     * даже отказом ([alive] = 0 — похоже на изоляцию клиентов в гостевой сети, а роутер сам всегда хоть как-то отвечает); включены
+     * мобильные данные (Wi-Fi без интернета система нередко бросает ради них). [alive] < 0 — перебор ещё не шёл, вывода по нему нет.
+     */
+    fun diagnose(found: Boolean, hasNet: Boolean, flags: NetFlags, alive: Int, knownElsewhere: Boolean): SearchHint = when {
+        found -> SearchHint.NONE
+        !hasNet -> SearchHint.NO_NET
+        flags.vpn -> SearchHint.VPN
+        knownElsewhere -> SearchHint.OTHER_SUBNET
+        alive == 0 -> SearchHint.ISOLATION
+        flags.mobile -> SearchHint.MOBILE
+        else -> SearchHint.NONE
+    }
+
+    /** Признаки VPN и мобильных данных по именам поднятых интерфейсов с адресом. */
+    fun netFlags(): NetFlags = netFlagsOf(scanCandidates().map { it.interfaceName })
+
+    fun netFlagsOf(names: List<String>): NetFlags {
+        val n = names.map { it.lowercase() }
+        return NetFlags(
+            vpn = n.any { x -> VPN_INTERFACES.any { x.startsWith(it) } },
+            mobile = n.any { x -> MOBILE_INTERFACES.any { x.startsWith(it) } },
+        )
+    }
+
+    private val VPN_INTERFACES = listOf("tun", "ppp", "wg", "utun", "ipsec", "tap")
+    private val MOBILE_INTERFACES = listOf("rmnet", "ccmni", "pdp", "v4-rmnet")
+
+    private fun sameSubnet(host: String, net: LocalNet): Boolean = runCatching {
+        if (!IPV4_LITERAL.matches(host)) return@runCatching true
+        val a = (InetAddress.getByName(host) as? Inet4Address) ?: return@runCatching true
+        sameSubnet(a, net.address, net.prefix)
+    }.getOrDefault(true)
+
+    /** Оба адреса в одной подсети с маской [prefix]. */
+    fun sameSubnet(a: Inet4Address, b: Inet4Address, prefix: Int): Boolean {
+        val p = if (prefix in 1..30) prefix else 24
+        val mask = -1 shl (32 - p)
+        fun v(x: Inet4Address) = x.address.fold(0) { acc, byte -> (acc shl 8) or (byte.toInt() and 0xFF) }
+        return (v(a) and mask) == (v(b) and mask)
+    }
+
+    /**
+     * Остальные годные сети устройства, кроме сети [primary] (до двух): Wi-Fi и своя точка доступа одновременно, Wi-Fi и кабель.
+     * Только нормальные интерфейсы (не VPN, не мобильные данные, не p2p), по одной сети на подсеть.
+     */
+    fun otherNets(primary: LocalNet, candidates: List<AddressCandidate> = scanCandidates()): List<LocalNet> {
+        val out = ArrayList<LocalNet>()
+        val sorted = candidates.filter { usable(it.address) && interfaceRank(it) < 2 && it.address != primary.address }
+            .sortedWith(compareBy<AddressCandidate>({ interfaceRank(it) }, { addressRank(it.address) }))
+        for (c in sorted) {
+            val n = c.toNet()
+            if (sameSubnet(n.address, primary.address, primary.prefix) || out.any { sameSubnet(n.address, it.address, it.prefix) }) continue
+            out += n
+            if (out.size >= MAX_OTHER_NETS) break
+        }
+        return out
+    }
+
+    private const val MAX_OTHER_NETS = 2
+
+    /**
+     * Все IPv4-адреса устройства для QR: [primary] первым, затем адреса остальных годных интерфейсов (не VPN, не мобильные данные), не более
+     * [PairingCode.MAX_ALT] после первого. Пульт, видящий экран по любому из них, подключится.
+     */
+    fun allHosts(primary: InetAddress?, candidates: List<AddressCandidate> = scanCandidates()): List<String> {
+        val rest = candidates.filter { usable(it.address) && interfaceRank(it) < 2 }
+            .sortedWith(compareBy<AddressCandidate>({ interfaceRank(it) }, { addressRank(it.address) })).map { it.address.hostAddress }
+        return (listOfNotNull(primary?.hostAddress) + rest).distinct().take(1 + PairingCode.MAX_ALT)
+    }
+
+    /**
+     * Какой из адресов [hosts] принадлежит экрану [id]: все спрашиваются сразу (`GET /info`), берётся первый, чей ответ подходит —
+     * тот же id (если он известен) и тот же отпечаток ([fingerprint], если известен). Пульт так выбирает адрес из QR с несколькими
+     * адресами: часть из них — другая сеть экрана, недоступная с этого телефона. null — ни один не подошёл.
+     */
+    suspend fun firstReachable(hosts: List<String>, port: Int, id: String = "", fingerprint: String = "", timeoutMs: Long = 3_000): String? {
+        if (hosts.size <= 1) return hosts.firstOrNull()
+        val ch = kotlinx.coroutines.channels.Channel<String?>(hosts.size)
+        return coroutineScope {
+            val jobs = hosts.map { h ->
+                launch(probePool) {
+                    val info = runCatching { infoOf(h, port) }.getOrNull()
+                    val ok = info != null && (id.isEmpty() || info.id == id) &&
+                        (fingerprint.isEmpty() || info.fingerprint.isEmpty() || info.fingerprint == fingerprint)
+                    ch.trySend(if (ok) h else null)
+                }
+            }
+            var winner: String? = null
+            withTimeoutOrNull(timeoutMs) {
+                for (i in hosts.indices) { val h = ch.receive(); if (h != null) { winner = h; break } }
+            }
+            jobs.forEach { it.cancel() }
+            winner
+        }
+    }
+
+    private fun infoOf(ip: String, port: Int): ReceiverInfo? {
+        val c = java.net.URL("http://$ip:$port/info").openConnection() as java.net.HttpURLConnection
+        c.connectTimeout = FIRST_REACHABLE_MS; c.readTimeout = FIRST_REACHABLE_MS
+        return try {
+            if (c.responseCode != 200) null else DeixisJson.decodeFromString(ReceiverInfo.serializer(), c.inputStream.readBytes().decodeToString())
+        } finally { c.disconnect() }
+    }
+
+    private const val FIRST_REACHABLE_MS = 2_000
 
     /**
      * Сеть, откуда платформа берёт адрес точнее, чем перебор интерфейсов (Android: ConnectivityManager, `AndroidNet.install`).
@@ -269,7 +580,7 @@ object Discovery {
         var first = true
         var last: LocalNet? = null
         while (isActive) {
-            val now = withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { localNet() }.getOrNull() }
+            val now = withContext(Dispatchers.IO) { runCatching { localNet()?.let { it.copy(others = otherNets(it)) } }.getOrNull() }
             if (first || now != last) { first = false; last = now; send(now) }
             if (withTimeoutOrNull(pollMs) { wake.receive() } != null) { delay(NET_SETTLE_MS); wake.tryReceive() }
         }
@@ -363,8 +674,8 @@ object Discovery {
 /** Адрес-кандидат: имя интерфейса, IPv4, признак «интерфейс подозрительный» (VPN, точка-точка, виртуальный) и длина маски. */
 data class AddressCandidate(val interfaceName: String, val address: Inet4Address, val demoted: Boolean = false, val prefix: Int = 24)
 
-/** Адрес устройства в локальной сети и длина маски (24 — /24). */
-data class LocalNet(val address: Inet4Address, val prefix: Int = 24)
+/** Адрес устройства в локальной сети и длина маски (24 — /24); [others] — остальные годные сети устройства (своя точка доступа, второй адаптер). */
+data class LocalNet(val address: Inet4Address, val prefix: Int = 24, val others: List<LocalNet> = emptyList())
 
 /** Адрес экрана: хост и порт. */
 data class HostPort(val host: String, val port: Int)

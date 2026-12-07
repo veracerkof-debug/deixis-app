@@ -2,6 +2,7 @@ package app.deixis.phone
 
 import android.app.UiModeManager
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
@@ -36,6 +37,7 @@ import java.io.File
 class ScreenActivity : ComponentActivity() {
 
     private lateinit var player: VlcPlayer
+    private var restoreCrashHandler: (() -> Unit)? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -46,6 +48,12 @@ class ScreenActivity : ComponentActivity() {
         ScreenRole.mark(this, true)
         LuminaireLaunch.markExited(this, false)
         player = VlcPlayer(this) { runtime.core.reportError(it) }
+        // Падение посреди показа: окно экрана поднимается заново, без системного окна об остановке (CrashRestart).
+        val self = this
+        restoreCrashHandler = app.deixis.receiver.CrashRestart.install(this, java.io.File(filesDir, "last-crash.txt"), { e ->
+            "Deixis (экран) · Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT}) · " +
+                "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}\n" + e.stackTraceToString().lines().take(16).joinToString("\n")
+        }) { Intent(self, ScreenActivity::class.java) }
         setContent { ReceiverScreen(runtime, player, overscan = isTelevision(this), onExit = { finishAndRemoveTask() }) }
         // Окно в фоне не должно усыплять приёмник: служба с WakeLock на время режима экрана.
         ScreenService.start(this)
@@ -68,7 +76,7 @@ class ScreenActivity : ComponentActivity() {
     override fun onDestroy() {
         player.release()
         // Выход из режима экрана закрывает приёмник: телефон больше не ждёт подключений.
-        if (isFinishing) { ScreenService.stop(this); ScreenRuntime.stop(); ScreenRole.mark(this, false); LuminaireLaunch.markExited(this, true) }
+        if (isFinishing) { restoreCrashHandler?.invoke(); ScreenService.stop(this); ScreenRuntime.stop(); ScreenRole.mark(this, false); LuminaireLaunch.markExited(this, true) }
         super.onDestroy()
     }
 

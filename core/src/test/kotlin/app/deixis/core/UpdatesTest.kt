@@ -143,8 +143,9 @@ class UpdatesTest {
         val src = FakeSource(json(), mapOf("mem://arm64" to apk))
         val installed = mutableListOf<File>()
         val u = updater(src, dir, installed)
-        // Автоматически — по умолчанию: запуск сам проверяет и скачивает.
-        assertEquals(UpdateMode.AUTO, u.state.value.settings.mode)
+        // По умолчанию — «По кнопке» (сеть только по действию оператора); «Автоматически» оператор включает сам.
+        assertEquals(UpdateMode.MANUAL, u.state.value.settings.mode)
+        u.setSettings(u.state.value.settings.copy(mode = UpdateMode.AUTO))
         u.start()
         waitPhase(u, "ready", "error")
         assertEquals("ready", u.state.value.phase, u.state.value.error)

@@ -89,6 +89,8 @@ libVLC (`org.videolan.android:libvlc-all`): почти любой формат, 
 - `apply(VideoCommand)`: `PLAY`, `PAUSE`, `SEEK`, `VOLUME` (0–200), `LOOP`; `hide()`/`unhide()`; `state()` → `VideoState`.
 - `checkStuck()`: файл без воспроизводимых дорожек через 5 с даёт ошибку на пульт (сам VLC об этом не сообщает).
 - `aspect` — пропорции с учётом поворота (вертикальное видео с телефона), `setStretch`, `attach/detach(VLCVideoLayout)`, `release()`.
+- **Потоки (2026-12-07).** Все команды плееру (`play`/`stop`/`pause`/seek/громкость/`hide`/`unhide`/`release`), чтение размера кадра (`MediaMetadataRetriever`) и перезапуск по кругу идут в одном потоке-исполнителе `deixis-vlc` по очереди: libVLC блокирует вызов, а в главном потоке это зависший показ. Размер кадра приходит в главный поток постом и не перетирает более точный размер из дорожки VLC. `state()` читает `time/length/isPlaying` без очереди. Поиск файла по SHA в `ReceiverScreen` — в `Dispatchers.IO`.
+- **Громкость по умолчанию.** `defaultVolume` (0–100) ставится `ReceiverScreen` из `core.deviceSettings.settings` (настройка «Устройство (Dev)») и применяется к новому видео на событии `Playing`; команда `VOLUME` пульта потом её меняет.
 - `BackdropPlayer` — второй экземпляр для видеофона: без звука, `--input-repeat=65535`.
 
 ### 1.7. Трансляция экрана: `ScreenDecoder`, `ScreenSound`
@@ -125,6 +127,11 @@ libVLC (`org.videolan.android:libvlc-all`): почти любой формат, 
 - Строка диагностики сервера («порт открыт…») на экран подключения выводится только при показе по действию на экране; при пустом `senders()` и по кнопке оператора её нет.
 - Ошибка запуска Deixis TV (`DeixisTvApp.startError`, сбой libVLC) в зал не печатается: чёрный экран, причина в logcat (`DeixisTV`) и файле `filesDir/start-error.txt` (+ `last-crash.txt`/`previous-crash.txt`).
 - «Выйти» (`ExitControl`, `ReceiverScreen.kt`) — в правом нижнем углу экрана подключения, только когда показа нет и это не карточка оператора. Фокусируется пультом ДУ (ОК) и нажимается касанием; первое нажатие спрашивает «Закрыть Deixis и остановить приём?» (фокус на «Отмена», вопрос гаснет через 8 с). Действие передаёт окно: Deixis TV (`MainActivity.exitApp`) — снимает метку автозапуска, останавливает приёмник и завершает процесс (приёмник живёт в `DeixisTvApp`); универсальный Deixis (`ScreenActivity`) — `finishAndRemoveTask`, `onDestroy` останавливает приёмник и `ScreenService`.
+
+### 1.12.1. Фото в зале и падение экрана (2026-12-07)
+
+- `decodeSampled` (ReceiverScreen.kt): прореживание считает `ImageFit.sampleSize` (core) по ограничивающей стороне — панорама и длинный снимок уменьшаются, а не читаются полным размером; поворот по метке EXIF (`ImageFit.turn`, Matrix) применяется, фото с телефона не лежит на боку.
+- `CrashRestart.install` (`android/receiver`): обработчик необработанных ошибок экрана пишет причину в `last-crash.txt`, ставит `AlarmManager.setAndAllowWhileIdle` на перезапуск окна через 1,5 с и завершает процесс без системного окна. Круг: `CrashLoop` (core) — ранние падения (<30 с после старта) разрешены 3 раза за 10 минут, затем штатное падение; история — `crash-restarts.txt`. Ставится в `DeixisTvApp.onCreate` и `ScreenActivity.onCreate` (снимается при выходе из режима экрана). **Оговорка:** запуск окна из фона на Android 10+ проходит только при «Поверх других окон» (на ТВ — `SYSTEM_ALERT_WINDOW`), как автозапуск; чёрного экрана на время перезапуска система не гарантирует. На устройстве не проверено.
 
 ### 1.13. Известное о строках экрана
 

@@ -57,9 +57,9 @@ class DeviceSettingsStore(private val file: File) {
     private val _settings = MutableStateFlow(load())
     val settings: StateFlow<DeviceSettings> get() = _settings
 
-    private fun load(): DeviceSettings = runCatching {
-        file.takeIf { it.isFile }?.let { DeixisJson.decodeFromString(DeviceSettings.serializer(), it.readText()) }?.takeIf { it.valid() }
-    }.getOrNull() ?: DeviceSettings()
+    private fun load(): DeviceSettings = readDurably(file, "настройки устройства") {
+        DeixisJson.decodeFromString(DeviceSettings.serializer(), it).also { s -> if (!s.valid()) throw IllegalArgumentException("настройки неверны") }
+    } ?: DeviceSettings()
 
     /** Режим зала на старте; `null` — обычный (ничего не меняется). */
     fun startMode(): Mode? = when (_settings.value.startMode) {
@@ -72,15 +72,8 @@ class DeviceSettingsStore(private val file: File) {
     fun set(next: DeviceSettings): Boolean {
         if (!next.valid()) return false
         val cleaned = next.copy(name = next.name.trim())
-        val ok = runCatching {
-            if (cleaned == DeviceSettings()) file.delete()
-            else {
-                file.parentFile?.mkdirs()
-                val tmp = File(file.parentFile, file.name + ".part")
-                tmp.writeText(DeixisJson.encodeToString(DeviceSettings.serializer(), cleaned))
-                if (!tmp.renameTo(file)) { file.writeText(tmp.readText()); tmp.delete() }
-            }
-        }.isSuccess
+        val ok = if (cleaned == DeviceSettings()) runCatching { file.delete() }.isSuccess
+        else tryWriteDurably(file, DeixisJson.encodeToString(DeviceSettings.serializer(), cleaned), "настройки устройства")
         if (ok) _settings.value = cleaned
         return ok
     }

@@ -43,6 +43,18 @@ class Pairing(
     @Volatile var lastInvite: String? = null
         private set
 
+    /** Токены, выданные без ожидания «Разрешить» (ключ экосистемы, код администратора, приглашение гостя): последние несколько, под замком. */
+    private val approvalFree = LinkedHashSet<String>()
+
+    private fun markApprovalFree(token: String) {
+        approvalFree.add(token)
+        while (approvalFree.size > MAX_APPROVAL_FREE) approvalFree.remove(approvalFree.first())
+    }
+
+    /** Токен выдан по ключу экосистемы, коду администратора или приглашению: «Разрешить» оператора не ждёт. Читается под замком, как и выдаётся. */
+    @Synchronized
+    fun skipsApproval(token: String): Boolean = token in approvalFree
+
     /** Одноразовые приглашения гостя («приглашённый докладчик»): двенадцать цифр и срок; действующих сразу несколько. */
     private val guestInvites = mutableListOf<AdminCodeState>()
 
@@ -83,13 +95,13 @@ class Pairing(
         val now = clock()
         val local = from == null || from in LOOPBACK_ADDRESSES
         val a = if (local) null else { if (from!! !in attempts) trimAttempts(); attempts.getOrPut(from) { Attempts() } }
-        if (a != null && now < a.lockedUntil) return Result.Denied(DenyReason.TOO_MANY_ATTEMPTS)
+        if (a != null && (now < a.lockedUntil || now < globalLockedUntil)) return Result.Denied(DenyReason.TOO_MANY_ATTEMPTS)
         guestInvites.removeAll { now > it.expiresAt }
         val live = guestInvites.firstOrNull { constantTimeEquals(code, it.code) }
         if (live == null) {
             if (a != null) {
                 a.failures++
-                if (a.failures >= MAX_FAILURES) {
+                if (noteGlobalFailure(now) || a.failures >= MAX_FAILURES) {
                     a.failures = 0
                     a.lockedUntil = now + a.lockMs
                     a.lockMs = (a.lockMs * 2).coerceAtMost(LOCK_MAX_MS)
@@ -104,6 +116,7 @@ class Pairing(
         val token = ByteArray(32).also(random::nextBytes).joinToString("") { "%02x".format(it) }
         tokens.add(PairedSender(token, sender, now, secure, guest = true, dev = false, expiresAt = live.expiresAt))
         lastInvite = token
+        markApprovalFree(token)
         from?.let { attempts.remove(it) }
         Log.i(Log.Tag.PAIR, "Вход гостя по приглашению: «$sender»${from?.let { ", адрес $it" }.orEmpty()}")
         return Result.Ok(token)
@@ -148,13 +161,13 @@ class Pairing(
         val now = clock()
         val local = from == null || from in LOOPBACK_ADDRESSES
         val a = if (local) null else { if (from!! !in attempts) trimAttempts(); attempts.getOrPut(from) { Attempts() } }
-        if (a != null && now < a.lockedUntil) return Result.Denied(DenyReason.TOO_MANY_ATTEMPTS)
+        if (a != null && (now < a.lockedUntil || now < globalLockedUntil)) return Result.Denied(DenyReason.TOO_MANY_ATTEMPTS)
         val live = adminCode?.takeIf { now <= it.expiresAt }
         if (adminCode != null && live == null) adminCode = null
         if (live == null || !constantTimeEquals(code, live.code)) {
             if (a != null) {
                 a.failures++
-                if (a.failures >= MAX_FAILURES) {
+                if (noteGlobalFailure(now) || a.failures >= MAX_FAILURES) {
                     a.failures = 0
                     a.lockedUntil = now + a.lockMs
                     a.lockMs = (a.lockMs * 2).coerceAtMost(LOCK_MAX_MS)
@@ -169,6 +182,7 @@ class Pairing(
         val token = ByteArray(32).also(random::nextBytes).joinToString("") { "%02x".format(it) }
         tokens.add(PairedSender(token, sender, now, secure, guest = false, dev = false))
         lastAdmin = token
+        markApprovalFree(token)
         from?.let { attempts.remove(it) }
         Log.i(Log.Tag.PAIR, "Вход администратором по одноразовому коду: «$sender»${from?.let { ", адрес $it" }.orEmpty()}")
         return Result.Ok(token)
@@ -184,14 +198,13 @@ class Pairing(
         // Ужесточение режима не оставляет ранее выданных токенов: каждому придётся войти по новым правилам.
         if (next.mode == AccessMode.PIN_ALWAYS && policy.mode != AccessMode.PIN_ALWAYS) forgetAll()
         policy = next
-        runCatching { policyFile?.writeText(DeixisJson.encodeToString(AccessPolicy.serializer(), next)) }
+        policyFile?.let { tryWriteDurably(it, DeixisJson.encodeToString(AccessPolicy.serializer(), next), "политика доступа") }
         if (fixed != null) { pin = fixed; onPinChanged(pin) } else rotate()
         return true
     }
 
-    private fun loadPolicy(): AccessPolicy = try {
-        if (policyFile?.isFile == true) DeixisJson.decodeFromString(AccessPolicy.serializer(), policyFile.readText()) else AccessPolicy()
-    } catch (e: Exception) { AccessPolicy() }
+    private fun loadPolicy(): AccessPolicy =
+        policyFile?.let { f -> readDurably(f, "политика доступа") { DeixisJson.decodeFromString(AccessPolicy.serializer(), it) } } ?: AccessPolicy()
 
     /** Попытки одного адреса: сколько ошибок подряд, до какого времени закрыт, следующая пауза. */
     private class Attempts(var failures: Int = 0, var lockedUntil: Long = 0L, var lockMs: Long = LOCK_FIRST_MS)
@@ -217,13 +230,13 @@ class Pairing(
         val a = if (local) null else { if (from!! !in attempts) trimAttempts(); attempts.getOrPut(from) { Attempts() } }
         // Администратор: подпись закрытым ключом автора — вход без PIN и без счётчика попыток, права Dev.
         val admin = edition == DEV_EDITION && DevAuth.verify(sender, pin, now, screenId = screenId, replay = devReplay)
-        if (a != null && !admin && now < a.lockedUntil) { Log.w(Log.Tag.PAIR, "Сопряжение отклонено: пауза после неверных PIN, адрес $from"); return Result.Denied(DenyReason.TOO_MANY_ATTEMPTS) }
+        if (a != null && !admin && (now < a.lockedUntil || now < globalLockedUntil)) { Log.w(Log.Tag.PAIR, "Сопряжение отклонено: пауза после неверных PIN, адрес $from"); return Result.Denied(DenyReason.TOO_MANY_ATTEMPTS) }
         val open = policy.mode == AccessMode.OPEN
         val eco = policy.ecosystemKey?.let { Ecosystem.verify(it, sender, pin, now) } == true
         if (!open && !eco && !admin && !constantTimeEquals(pin, this.pin)) {
             if (a == null) { Log.w(Log.Tag.PAIR, "Сопряжение отклонено: неверный PIN, «$sender»"); return Result.Denied(DenyReason.WRONG_PIN) }
             a.failures++
-            if (a.failures >= MAX_FAILURES) {
+            if (noteGlobalFailure(now) || a.failures >= MAX_FAILURES) {
                 rotate()
                 a.failures = 0
                 a.lockedUntil = now + a.lockMs
@@ -241,10 +254,29 @@ class Pairing(
         val dev = edition == DEV_EDITION && !guest
         tokens.add(PairedSender(token, sender, now, secure, guest = guest, dev = dev))
         Log.i(Log.Tag.PAIR, "Сопряжение выдано: «$sender»${from?.let { ", адрес $it" }.orEmpty()}${if (eco) ", по ключу экосистемы" else ""}${if (admin) ", администратор по подписи автора" else ""}${if (guest) ", гость" else ""}${if (dev) ", права Dev" else ""}${if (edition == DEV_EDITION && !dev) " (гость открытого экрана: права Dev не выданы)" else ""}")
-        if (eco) lastEco = token
+        if (eco) { lastEco = token; markApprovalFree(token) }
         from?.let { attempts.remove(it) }
         if (!eco && !admin) rotate()
         return Result.Ok(token)
+    }
+
+    /** Время неверных попыток со всех адресов за последние [GLOBAL_WINDOW_MS]: перебор с множества адресов не обходит паузу по адресу. */
+    private val globalFailures = ArrayDeque<Long>()
+    private var globalLockedUntil = 0L
+
+    /**
+     * Записывает неверную попытку (не с этого устройства). Набралось [GLOBAL_MAX_FAILURES] за окно — общая пауза
+     * [GLOBAL_LOCK_MS] для всех адресов и PIN меняется; true. Обычный ввод (пара ошибок мимо) пауз не вызывает.
+     */
+    private fun noteGlobalFailure(now: Long): Boolean {
+        globalFailures.addLast(now)
+        while (globalFailures.isNotEmpty() && now - globalFailures.first() > GLOBAL_WINDOW_MS) globalFailures.removeFirst()
+        if (globalFailures.size < GLOBAL_MAX_FAILURES) return false
+        globalFailures.clear()
+        globalLockedUntil = now + GLOBAL_LOCK_MS
+        Log.w(Log.Tag.PAIR, "Неверных PIN со всех адресов: $GLOBAL_MAX_FAILURES за ${GLOBAL_WINDOW_MS / 60_000} мин, общая пауза ${GLOBAL_LOCK_MS / 1000} с, PIN сменён")
+        rotate()
+        return true
     }
 
     private fun trimAttempts() {
@@ -269,8 +301,10 @@ class Pairing(
             return false
         }
         if (s.secure && !secure) return false
-        if (now - s.usedAt > TOUCH_EVERY_MS) tokens.touch(s.token, now)
-        if (secure && !s.secure) tokens.markSecure(s.token)
+        // Метка использования и «ходит по шифрованному» — одной атомарной правкой: токен ни на миг не исчезает из списка.
+        val touch = now - s.usedAt > TOUCH_EVERY_MS
+        val mark = secure && !s.secure
+        if (touch || mark) tokens.update(s.token) { it.copy(usedAt = if (touch) now else it.usedAt, secure = it.secure || mark) }
         return true
     }
 
@@ -311,6 +345,11 @@ class Pairing(
         private const val TOUCH_EVERY_MS = 24L * 60 * 60_000L
         /** Сколько адресов помнится: старые забываются, память не растёт от перебора адресов. */
         private const val MAX_TRACKED = 256
+        private const val MAX_APPROVAL_FREE = 32
+        /** Общий счётчик неверных кодов со всех адресов: столько за окно — общая пауза и новый PIN. */
+        const val GLOBAL_MAX_FAILURES = 20
+        const val GLOBAL_WINDOW_MS = 10L * 60_000L
+        const val GLOBAL_LOCK_MS = 2L * 60_000L
         /** Как Deixis Dev называет себя в запросе сопряжения ([app.deixis.phone.Edition.DEV] — `dev`). */
         const val DEV_EDITION = "dev"
         /** Код входа администратором: десять цифр (PIN — 4–8, не пересекается). */
@@ -355,20 +394,17 @@ interface TokenStore {
     fun add(sender: PairedSender)
     fun remove(token: String)
 
+    /**
+     * Меняет запись токена на месте одной операцией (под замком хранилища): читатели видят либо прежнюю, либо новую запись,
+     * токен ни на миг не пропадает. Нет такого токена — ничего.
+     */
+    fun update(token: String, change: (PairedSender) -> PairedSender)
+
     /** Токен ходит только по шифрованному каналу. */
-    fun markSecure(token: String) {
-        val s = all().firstOrNull { it.token == token } ?: return
-        if (s.secure) return
-        remove(token)
-        add(s.copy(secure = true))
-    }
+    fun markSecure(token: String) = update(token) { if (it.secure) it else it.copy(secure = true) }
 
     /** Запоминает время последнего использования токена. */
-    fun touch(token: String, now: Long) {
-        val s = all().firstOrNull { it.token == token } ?: return
-        remove(token)
-        add(s.copy(usedAt = now))
-    }
+    fun touch(token: String, now: Long) = update(token) { it.copy(usedAt = now) }
 }
 
 class MemoryTokenStore : TokenStore {
@@ -376,9 +412,13 @@ class MemoryTokenStore : TokenStore {
     @Synchronized override fun all() = list.toList()
     @Synchronized override fun add(sender: PairedSender) { list += sender }
     @Synchronized override fun remove(token: String) { list.removeAll { it.token == token } }
+    @Synchronized override fun update(token: String, change: (PairedSender) -> PairedSender) {
+        val i = list.indexOfFirst { it.token == token }
+        if (i >= 0) list[i] = change(list[i])
+    }
 }
 
-/** Токены сопряжённых источников в JSON-файле. Запись через временный файл, чтобы сбой не испортил список. */
+/** Токены сопряжённых источников в JSON-файле. Запись надёжная ([writeDurably]); нечитаемый файл откладывается в `.bad`, а не пропадает молча. */
 class FileTokenStore(private val file: File) : TokenStore {
     private val serializer = ListSerializer(PairedSender.serializer())
     private var cache: MutableList<PairedSender> = load()
@@ -386,21 +426,18 @@ class FileTokenStore(private val file: File) : TokenStore {
     @Synchronized override fun all() = cache.toList()
     @Synchronized override fun add(sender: PairedSender) { cache += sender; save() }
     @Synchronized override fun remove(token: String) { cache.removeAll { it.token == token }; save() }
-
-    private fun load(): MutableList<PairedSender> = try {
-        if (file.isFile) DeixisJson.decodeFromString(serializer, file.readText()).toMutableList() else mutableListOf()
-    } catch (e: Exception) {
-        mutableListOf()
+    @Synchronized override fun update(token: String, change: (PairedSender) -> PairedSender) {
+        val i = cache.indexOfFirst { it.token == token }
+        if (i < 0) return
+        cache[i] = change(cache[i])
+        save()
     }
 
+    private fun load(): MutableList<PairedSender> =
+        readDurably(file, "сопряжённые пульты") { DeixisJson.decodeFromString(serializer, it).toMutableList() } ?: mutableListOf()
+
     private fun save() {
-        file.parentFile?.mkdirs()
-        val tmp = File(file.path + ".tmp")
-        tmp.writeText(DeixisJson.encodeToString(serializer, cache))
-        if (!tmp.renameTo(file)) {
-            file.delete()
-            tmp.renameTo(file)
-        }
+        if (!tryWriteDurably(file, DeixisJson.encodeToString(serializer, cache), "сопряжённые пульты")) return
         // Токены читает только владелец (на компьютере; на Android папка приложения и так закрыта), как ключ TLS.
         runCatching { file.setReadable(false, false); file.setReadable(true, true) }
     }

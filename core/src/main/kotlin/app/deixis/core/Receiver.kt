@@ -69,20 +69,19 @@ class ReceiverCore(
 
     /** Область показа хранится на экране: её видит и меняет любой пульт, и перезапуск её не стирает. */
     private val limitFile = File(files.root.parentFile ?: files.root, "storage-limit.txt")
-    init { runCatching { limitFile.takeIf { it.isFile }?.readText()?.trim()?.toLongOrNull()?.let { files.limitBytes = it } } }
+    init { readDurably(limitFile, "лимит памяти") { it.trim().toLongOrNull() ?: throw IllegalArgumentException("не число") }?.let { files.limitBytes = it } }
 
     /** Лимит памяти под файлы Deixis на этом экране; хранится и после перезапуска. */
     fun setStorageLimit(bytes: Long) {
         files.limitBytes = bytes
-        runCatching { if (bytes == FileStore.DEFAULT_LIMIT) limitFile.delete() else limitFile.writeText(bytes.toString()) }
+        if (bytes == FileStore.DEFAULT_LIMIT) limitFile.delete() else tryWriteDurably(limitFile, bytes.toString(), "лимит памяти")
     }
 
     private val areaFile = File(files.root.parentFile ?: files.root, "area.json")
     init {
-        runCatching {
-            if (areaFile.isFile) DeixisJson.decodeFromString(ProjectionArea.serializer(), areaFile.readText()).takeIf { it.valid() }
-                ?.let { a -> _state.update { it.copy(area = a.copy(grid = false)) } }
-        }
+        readDurably(areaFile, "область показа") { text ->
+            DeixisJson.decodeFromString(ProjectionArea.serializer(), text).also { if (!it.valid()) throw IllegalArgumentException("область неверна") }
+        }?.let { a -> _state.update { it.copy(area = a.copy(grid = false)) } }
     }
 
     /** Настройки устройства (название, режим старта, громкость по умолчанию): правит администратор-разработчик, см. [DeviceSettingsStore]. */
@@ -104,7 +103,7 @@ class ReceiverCore(
      */
     fun enableLight() {
         if (lightEnabled) return
-        val saved = runCatching { lightFile.takeIf { it.isFile }?.let { DeixisJson.decodeFromString(LightInfo.serializer(), it.readText()) } }.getOrNull()
+        val saved = readDurably(lightFile, "светильник") { DeixisJson.decodeFromString(LightInfo.serializer(), it) }
         lightStored = saved?.let { it.copy(state = it.state.normalized()) } ?: LightInfo()
         if (lightStored.luminaire && lightStored.state.on) _state.update { it.copy(light = lightStored.state) }
         else lightStored = lightStored.copy(state = lightStored.state.copy(on = false))
@@ -123,7 +122,7 @@ class ReceiverCore(
         val next = LightInfo(put.luminaire ?: lightStored.luminaire, put.state?.normalized() ?: lightStored.state)
         lightStored = next
         _state.update { it.copy(light = next.state.takeIf { s -> s.on }) }
-        runCatching { lightFile.writeText(DeixisJson.encodeToString(LightInfo.serializer(), next)) }
+        tryWriteDurably(lightFile, DeixisJson.encodeToString(LightInfo.serializer(), next), "светильник")
         return next
     }
 
@@ -299,7 +298,8 @@ class ReceiverCore(
             if (a != null && !a.valid()) ErrorMsg("bad_area", "Область показа задана неверно")
             else {
                 _state.update { it.copy(area = a) }
-                runCatching { if (a == null || a.corners == ProjectionArea.FULL.corners) areaFile.delete() else areaFile.writeText(DeixisJson.encodeToString(ProjectionArea.serializer(), a.copy(grid = false))) }
+                if (a == null || a.corners == ProjectionArea.FULL.corners) areaFile.delete()
+                else tryWriteDurably(areaFile, DeixisJson.encodeToString(ProjectionArea.serializer(), a.copy(grid = false)), "область показа")
                 null
             }
         }
@@ -379,8 +379,8 @@ fun interface PageRenderer {
 
 /** Читает ключ зрителей из файла или создаёт новый и сохраняет его. */
 fun loadViewKey(file: File): String {
-    file.takeIf { it.isFile }?.readText()?.trim()?.takeIf { it.length >= 8 }?.let { return it }
-    return newViewKey().also { file.parentFile?.mkdirs(); file.writeText(it) }
+    readDurably(file, "ключ зрителей") { it.trim().takeIf { k -> k.length >= 8 } }?.let { return it }
+    return newViewKey().also { tryWriteDurably(file, it, "ключ зрителей") }
 }
 
 fun newViewKey(): String {
@@ -464,12 +464,15 @@ class ReceiverServer(
                     if (size == null) return@put call.respondText("Нет $HEADER_SIZE", status = HttpStatusCode.BadRequest)
                     try {
                         val input = call.receiveChannel().toInputStream()
-                        val status = withContext(Dispatchers.IO) { core.files.append(sha, size, offset, input) }
+                        // Гость открытого экрана или приглашённый докладчик: квота на размер, чужие файлы не вытесняются.
+                        val guest = core.pairing.isGuest(call.request.header("Authorization")?.removePrefix("Bearer ")?.trim())
+                        val status = withContext(Dispatchers.IO) { core.files.append(sha, size, offset, input, guest) }
                         call.respondJson(status)
                     } catch (e: StoreException) {
                         val code = when (e.code) {
                             "offset" -> HttpStatusCode.Conflict
                             "busy" -> HttpStatusCode.Conflict
+                            "timeout" -> HttpStatusCode.RequestTimeout
                             "space" -> HttpStatusCode.InsufficientStorage
                             else -> HttpStatusCode.BadRequest
                         }
@@ -688,7 +691,7 @@ class ReceiverServer(
             is PairRequest -> when {
                 first.version != PROTOCOL_VERSION -> deny(DenyReason.INCOMPATIBLE_VERSION)
                 else -> when (val r = core.pairing.pair(first.pin, first.sender, call.clientAddress(), call.secure(), first.edition)) {
-                    is Pairing.Result.Ok -> if (core.pairing.policy.mode == AccessMode.OPEN || r.token == core.pairing.lastEco || r.token == core.pairing.lastAdmin || r.token == core.pairing.lastInvite || approved(first.sender)) { pairedToken = r.token; send(Frame.Text(Paired(r.token).encode())); true }
+                    is Pairing.Result.Ok -> if (core.pairing.policy.mode == AccessMode.OPEN || core.pairing.skipsApproval(r.token) || approved(first.sender)) { pairedToken = r.token; send(Frame.Text(Paired(r.token).encode())); true }
                         else { core.pairing.forget(r.token); deny(DenyReason.NOT_APPROVED) }
                     is Pairing.Result.Denied -> deny(r.reason)
                 }

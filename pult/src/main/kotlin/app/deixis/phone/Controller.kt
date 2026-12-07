@@ -137,6 +137,14 @@ private class Output(@Volatile var target: Target, val client: SenderClient) {
     var lastShown: Pair<Cue, Content>? = null
     /** Файлы, отправленные заранее, идут по одному: зал не ждёт, пока делится канал между ними. */
     val ahead = Mutex()
+    /** Фоновые передачи «заранее» этого экрана: закрытие экрана отменяет их. */
+    val aheadJobs: MutableSet<Job> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    /** Оператор менял показ на этом пульте, и экран это не подтвердил (не было связи, команда пропала): при возврате связи слайд досылается. Иначе берётся то, что на экране. */
+    @Volatile var dirtyShow = false
+    /** То же для слоя поверх показа. Режим («Чёрный», «Логотип») помнит [missed]. */
+    @Volatile var dirtyOverlays = false
+    /** Сверка хэшей файлов с экраном: одна на экран, обрывается вместе со связью. */
+    @Volatile var refresh: Job? = null
 }
 
 /** Что именно не дошло до экрана. */
@@ -161,7 +169,28 @@ class Controller(val platform: Platform) {
 
     init { L.onComputer = platform.features.desktop }
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    /**
+     * Необработанное исключение любой фоновой работы пульта не роняет приложение: запись в журнал и одно сообщение оператору
+     * (не чаще раза в [CRASH_TOAST_MS]). Показ в зале это не трогает: пульт — только пульт.
+     */
+    private val crashGuard = kotlinx.coroutines.CoroutineExceptionHandler { _, e ->
+        if (e is kotlinx.coroutines.CancellationException) return@CoroutineExceptionHandler
+        app.deixis.diag.Log.e(app.deixis.diag.Log.Tag.CONN, "Сбой фоновой работы пульта", e)
+        val now = System.currentTimeMillis()
+        if (now - lastCrashToast > CRASH_TOAST_MS) {
+            lastCrashToast = now
+            messages.tryEmit(L.backgroundFailure)
+        }
+    }
+    @Volatile private var lastCrashToast = 0L
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + crashGuard)
+
+    /**
+     * Связь с экранами (цикл переподключения, проверка связи, разбор состояния экрана) живёт вне главного потока: зависший
+     * интерфейс дольше 5 с не рвёт связь и не гасит зал.
+     */
+    private val linkScope = CoroutineScope(SupervisorJob() + Dispatchers.Default + crashGuard)
     private val prefs = platform.prefs("tokens")
     private val deviceName = platform.deviceName
     val messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
@@ -460,6 +489,8 @@ class Controller(val platform: Platform) {
         when {
             c is Connection.Connected && sync > 0 -> OutState.SYNC
             c is Connection.Connected -> OutState.ONLINE
+            // Экран прислал то, чего этот пульт не разбирает: вводить PIN бессмысленно, нужно обновить пульт.
+            c is Connection.Denied && c.reason == DenyReason.INCOMPATIBLE_VERSION -> OutState.OFFLINE
             c is Connection.Denied -> OutState.PIN
             c is Connection.Lost -> OutState.OFFLINE
             else -> OutState.CONNECTING
@@ -511,7 +542,6 @@ class Controller(val platform: Platform) {
 
     val sharing = MutableStateFlow(false)
     private var screenStream: ScreenStream? = null
-    val tooLarge = MutableStateFlow<LargeFile?>(null)
 
     private var browseJob: Job? = null
     private var dlnaSearch: Job? = null
@@ -691,10 +721,13 @@ class Controller(val platform: Platform) {
      * дальнейшие попытки идут на новый адрес. Пока связь есть, адрес не трогается.
      */
     private fun relocateOutputs(list: List<Target>) {
-        for (o in outs.value) {
-            val f = list.firstOrNull { it.id == o.target.id && it.kind == Target.Kind.NETWORK } ?: continue
-            if (o.target.kind == Target.Kind.LOCAL || (f.host == o.target.host && f.port == o.target.port)) continue
-            if (o.client.relocate(f.host, f.port)) { o.target = o.target.copy(host = f.host, port = f.port); rememberAddress(o.target) }
+        // Поиск работает в потоке ввода-вывода, а список экранов и их адреса меняет главный: переезд — только там.
+        scope.launch {
+            for (o in outs.value) {
+                val f = list.firstOrNull { it.id == o.target.id && it.kind == Target.Kind.NETWORK } ?: continue
+                if (o.target.kind == Target.Kind.LOCAL || (f.host == o.target.host && f.port == o.target.port)) continue
+                if (o.client.relocate(f.host, f.port)) { o.target = o.target.copy(host = f.host, port = f.port); rememberAddress(o.target) }
+            }
         }
     }
 
@@ -722,21 +755,27 @@ class Controller(val platform: Platform) {
         val token = prefs.getString(key(t), null)
         if (token != null) { open(t, token); return }
         // Свои устройства с общим ключом входят без PIN; не вышло (у экрана другой ключ) — обычный запрос PIN.
-        val eco = settings.value.ecosystemKey
+        // Пустой или негодный ключ экосистемы не отправляется: экран считал бы это неверным PIN и тратил бы попытки настоящего.
+        val eco = settings.value.ecosystemKey.takeIf { app.deixis.core.Ecosystem.valid(it) }
         val adminKey = adminKey()
-        if ((eco.isEmpty() && adminKey == null) || t.kind == Target.Kind.LOCAL) { needPin.value = t; return }
+        if ((eco == null && adminKey == null) || t.kind == Target.Kind.LOCAL) { needPin.value = t; return }
         scope.launch {
             val c = client(t)
             try {
                 // Deixis Dev: подпись ключом автора пускает администратором на любое устройство без PIN; не вышло — ключ экосистемы, затем PIN.
+                // Подпись, которую не удалось собрать (старый экран, плохой ключ), на экран не уходит и попыток не тратит;
+                // отказ «слишком много попыток» второй заход не повторяет.
+                var locked = false
                 val tk = adminKey?.let { k ->
                     val si = runCatching { c.info() }.getOrNull()
                     (if (si != null) app.deixis.core.DevAuth.proofFor(k, senderName(), si.id, si.appVersion)
                     else app.deixis.core.DevAuth.proof(k, senderName()))?.let { pr ->
                         val ca = client(t)
-                        try { runCatching { ca.pair(pr) }.getOrNull() } finally { ca.close() }
+                        try {
+                            try { ca.pair(pr) } catch (e: PairingException) { if (e.reason == DenyReason.TOO_MANY_ATTEMPTS) locked = true; null } catch (e: Exception) { null }
+                        } finally { ca.close() }
                     }
-                } ?: c.pair(app.deixis.core.Ecosystem.proof(eco, senderName()))
+                } ?: if (eco != null && !locked) c.pair(app.deixis.core.Ecosystem.proof(eco, senderName())) else throw PairingException(DenyReason.WRONG_PIN)
                 prefs.edit { putString(key(t), tk) }
                 open(t, tk)
                 messages.emit(L.connectedTo(t.name))
@@ -903,8 +942,8 @@ class Controller(val platform: Platform) {
     private fun client(t: Target): SenderClient {
         val k = key(t)
         // Свой экран (127.0.0.1) — без шифрования: связь не выходит из устройства (запомненное прежде не берётся).
-        val c = if (t.kind == Target.Kind.LOCAL) SenderClient(t.host, t.port, senderName(), scope).apply { sameDevice = true }
-        else SenderClient(t.host, t.port, senderName(), scope, prefs.getInt("$k.tp", 0), prefs.getString("$k.fp", null))
+        val c = if (t.kind == Target.Kind.LOCAL) SenderClient(t.host, t.port, senderName(), linkScope).apply { sameDevice = true }
+        else SenderClient(t.host, t.port, senderName(), linkScope, prefs.getInt("$k.tp", 0), prefs.getString("$k.fp", null))
         c.onPinned = { tp, fp -> prefs.edit { putInt("$k.tp", tp); putString("$k.fp", fp) } }
         // Deixis Dev объявляет себя при сопряжении: права администратора-разработчика экран даёт только вместе с ключом экосистемы.
         c.edition = platform.edition.id
@@ -997,7 +1036,7 @@ class Controller(val platform: Platform) {
         // Сначала спросить экран, кто он: тот же экран, найденный в сети, останется одним устройством,
         // с настоящим именем и тем же сопряжением. Экран старой версии или без ответа — по адресу.
         scope.launch {
-            val probe = SenderClient(host, port, senderName(), scope)
+            val probe = SenderClient(host, port, senderName(), linkScope)
             val info = try { probe.info() } catch (e: Exception) { null } finally { probe.close() }
             val t = if (info != null) Target(info.id, info.name, host, port, Target.Kind.MANUAL, info.platform)
             else Target("$host:$port", host, host, port, Target.Kind.MANUAL)
@@ -1027,10 +1066,25 @@ class Controller(val platform: Platform) {
     fun cableToken(): String? = prefs.getString("cable", null)
 
     private fun open(t: Target, token: String) {
-        outs.value.firstOrNull { it.target.id == t.id }?.let(::close)
+        val prev = outs.value.firstOrNull { it.target.id == t.id }
+        prev?.let(::close)
         val c = client(t)
         c.connect(token)
         val o = Output(t, c)
+        if (prev != null) {
+            // Тот же экран заново (повтор связи, смена адреса): что оператор менял, а экран не подтвердил, не теряется.
+            o.missed.value = prev.missed.value
+            o.pendingVideo.putAll(prev.pendingVideo)
+            o.dirtyShow = prev.dirtyShow
+            o.dirtyOverlays = prev.dirtyOverlays
+            o.stale = prev.stale
+        } else {
+            // Первое подключение к экрану: что оператор уже показал на этом пульте — уходит на экран; пустое состояние пульта
+            // экран не затирает (в зале мог показывать другой пульт).
+            if (localMode.value != Mode.NORMAL) o.missed.value = setOf(Missed.MODE)
+            o.dirtyShow = live.value != null
+            o.dirtyOverlays = !overlays.value.isEmpty
+        }
         // Кабель — первым: он рядом и самый надёжный.
         val near = t.kind == Target.Kind.CABLE || t.kind == Target.Kind.MIRACAST || t.kind == Target.Kind.LOCAL
         outs.value = if (near) listOf(o) + outs.value else outs.value + o
@@ -1054,8 +1108,13 @@ class Controller(val platform: Platform) {
                         // только по QR-коду с экрана (в нём настоящий отпечаток), а не по PIN, который ушёл бы чужому.
                         messages.emit(L.untrustedScreen(t.name))
                     }
+                    if (it is Connection.Denied && it.reason == DenyReason.INCOMPATIBLE_VERSION) {
+                        // Экран новее пульта (прислал то, чего пульт не разбирает) или версии протокола разошлись: связь не повторяется.
+                        messages.emit(L.updatePultFor(t.name))
+                    }
                     if (it is Connection.Denied && it.reason == DenyReason.UNKNOWN_TOKEN) {
-                        // Приёмник забыл телефон (сброс, переустановка): спрашиваем PIN заново.
+                        // Приёмник дважды подряд (с паузой) ответил, что не знает телефон — забыл его (сброс, переустановка):
+                        // спрашиваем PIN заново. Один такой ответ сопряжение не стирает.
                         // Гость — приглашение истекло: PIN у него нет, нужна новая ссылка.
                         val wasGuest = prefs.getInt(guestKey(t), 0) == 1
                         prefs.edit { remove(key(t)) }
@@ -1064,13 +1123,16 @@ class Controller(val platform: Platform) {
                     // Подключился или вернулся — сразу получает то, что сейчас в зале. Если на экране уже
                     // ровно это, ничего не шлётся: видео не начинается заново, слайд не мигает.
                     val now = it is Connection.Connected
+                    if (!now) o.refresh?.cancel()
+                    // Что пульт послал, а связь оборвалась раньше подтверждения, — не доставлено: повторится при возврате связи.
+                    if (!now || !was) noteUndelivered(o, c.takeUndelivered())
                     if (now && !was) {
                         rememberAddress(o.target)
                         refreshStored(o)
                         // Первое подключение к экрану за это включение пульта: предложить заранее отправить файлы текущего сетлиста.
                         if (syncAsked.add(o.target.id) && activeSet.value?.items.orEmpty().mapNotNull(::item).any(::canSendAhead)) syncOffer.value = o.target.name
                         restoreOn(o)
-                        sendOverlays(o, overlays.value)
+                        if (o.dirtyOverlays) sendOverlays(o, overlays.value)
                     }
                     was = now
                 }
@@ -1083,13 +1145,35 @@ class Controller(val platform: Platform) {
     }
 
     /**
-     * Экран вернулся: сначала режим («Чёрный», «Логотип»; Show сбросил бы его в обычный), потом, если режим обычный, слайд,
-     * затем не дошедшие видеокоманды. В «Чёрном» слайд не шлётся: экран остаётся чёрным, слайд придёт при возврате режима.
+     * Что пульт отправил, а связь оборвалась раньше подтверждения экрана: считается недоставленным и повторится по возвращении
+     * связи (режим, показ, слой поверх, видеокоманды). Команда в мёртвое соединение иначе выглядела бы доставленной.
+     */
+    private fun noteUndelivered(o: Output, lost: List<app.deixis.core.Msg>) {
+        for (m in lost) when (m) {
+            is app.deixis.core.SetMode -> o.missed.value = o.missed.value + Missed.MODE
+            is app.deixis.core.Show -> { o.dirtyShow = true; o.lastShown = null }
+            is SetOverlays -> o.dirtyOverlays = true
+            is VideoCommand -> if (m.action != VideoAction.SEEK) { o.pendingVideo[videoKey(m)] = m; o.missed.value = o.missed.value + Missed.VIDEO }
+            else -> Unit
+        }
+    }
+
+    private fun videoKey(cmd: VideoCommand) = when (cmd.action) { VideoAction.PLAY, VideoAction.PAUSE -> "playback"; else -> cmd.action.name }
+
+    /**
+     * Экран вернулся. Досылается только то, что оператор менял на этом пульте, пока связи не было (или что экран не подтвердил):
+     * режим («Чёрный», «Логотип»; Show сбросил бы его в обычный), потом, если режим обычный, слайд, затем не дошедшие
+     * видеокоманды. Остальное берётся с экрана ([SenderClient.state] из welcome): на экране мог работать другой пульт,
+     * и старый слайд или режим этого пульта не должен его затирать. В «Чёрном» слайд не шлётся: он придёт при возврате режима.
      */
     private fun restoreOn(o: Output) {
         val c = o.client
-        val want = localMode.value
-        if (want != Mode.NORMAL || Missed.MODE in o.missed.value) sendMode(o, want)
+        val screen = c.state.value
+        val modeDirty = Missed.MODE in o.missed.value
+        if (modeDirty) sendMode(o, localMode.value)
+        else if (screen != null && o === primary.value && localMode.value != screen.mode) localMode.value = screen.mode
+        // Режим на экране сверяется с тем, что на нём сейчас (welcome), а не с памятью пульта.
+        val want = if (modeDirty || screen == null) localMode.value else screen.mode
         // Идёт урок или игра: экран получает их текущую страницу или вопрос, а не слайд, оставшийся в библиотеке.
         val other = surface()
         if (other != Surface.LIVE) {
@@ -1100,13 +1184,19 @@ class Controller(val platform: Platform) {
             return
         }
         val cue = live.value
+        if (cue == null) o.dirtyShow = false
+        if (!o.dirtyShow || cue == null) {
+            if (want == Mode.NORMAL) o.stale = false
+            retryVideo(o)
+            return
+        }
         val last = o.lastShown
-        val same = cue == null || (last != null && last.first == cue && c.state.value?.content == last.second)
+        val same = last != null && last.first == cue && screen?.content == last.second
         if (want != Mode.NORMAL) { o.stale = !same; retryVideo(o); return }
         o.stale = false
-        if (same) retryVideo(o) else scope.launch {
+        if (same) { o.dirtyShow = false; retryVideo(o) } else scope.launch {
             // Видео — с того места, где оно идёт на первом экране, а не с начала.
-            val at = if (cue!!.slide is Slide.Movie) leaderVideoMs(o) else null
+            val at = if (cue.slide is Slide.Movie) leaderVideoMs(o) else null
             deliverTo(o, if (at != null) cue.copy(startMs = at) else cue).join()
             if (at != null) o.lastShown = o.lastShown?.let { cue to it.second }
             retryVideo(o)
@@ -1164,7 +1254,7 @@ class Controller(val platform: Platform) {
 
     /** Видеокоманда одному экрану; не принята — запоминается и повторяется после возврата связи. */
     private fun sendVideo(o: Output, cmd: VideoCommand) {
-        val key = when (cmd.action) { VideoAction.PLAY, VideoAction.PAUSE -> "playback"; else -> cmd.action.name }
+        val key = videoKey(cmd)
         if (cmd.action == VideoAction.SEEK) { o.client.video(cmd); return }
         if (o.client.video(cmd)) {
             o.pendingVideo.remove(key)
@@ -1558,12 +1648,14 @@ class Controller(val platform: Platform) {
     }
 
     private fun deliverTo(o: Output, cue: Cue) = scope.launch {
+        // Показ менял оператор: пока экран не подтвердил (нет связи, команда пропала), при возврате связи слайд досылается.
+        o.dirtyShow = true
         if (o.client.connection.value !is Connection.Connected) return@launch
         try {
             val content = contentFor(o, cue) ?: return@launch
             // Пока файл шёл, в зал могли отправить другое: устаревший слайд не показывается.
             if (live.value == cue || live.value?.same(cue) == true) {
-                if (o.client.show(content, nextFor(o, cue))) o.lastShown = cue to content
+                if (o.client.show(content, nextFor(o, cue))) { o.lastShown = cue to content; o.dirtyShow = false }
             }
         } catch (e: Exception) {
             messages.emit("«${o.target.name}»: ${e.message ?: L.showFailedLower}")
@@ -1747,11 +1839,13 @@ class Controller(val platform: Platform) {
 
     /** Логотип с телефона: файл передаётся один раз; не передался — слой идёт без логотипа, а не ждёт. */
     private fun sendOverlays(o: Output, layer: Overlays) = scope.launch {
+        // Слой менял оператор: не подтверждён экраном — при возврате связи уходит снова; подтверждён — экран свой слой помнит сам.
+        o.dirtyOverlays = true
         if (o.client.connection.value !is Connection.Connected) return@launch
         val logo = layer.logo
         val shown = if (logo != null && !deliverLocal(o, logo.file)) layer.copy(logo = null) else layer
         // Пока файл шёл, слой могли сменить: устаревший не отправляется.
-        if (overlays.value == layer) o.client.send(SetOverlays(shown))
+        if (overlays.value == layer && o.client.send(SetOverlays(shown))) o.dirtyOverlays = false
     }
 
     // ——— Темы ———
@@ -2730,6 +2824,8 @@ private const val MANUAL_KEEP = 8
 private const val DISCOVERY_NEED_MS = 120_000L
 /** Предупреждение «не сохраняется» — не чаще раза в 30 секунд, а не на каждое изменение. */
 private const val SAVE_WARNING_MS = 30_000L
+/** Сообщение о сбое фоновой работы — не чаще раза в это время. */
+private const val CRASH_TOAST_MS = 10_000L
 /** Начало первого слайда демо-песен и текстов старых наборов (до метки demo). */
 // i18n:off — названия демо-набора: по ним узнаются его старые элементы, это данные, а не интерфейс.
 private val DEMO_STARTS = mapOf(

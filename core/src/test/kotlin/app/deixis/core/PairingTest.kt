@@ -124,4 +124,38 @@ class LocalNameTest {
         assertEquals("deixis-tv", localHostName("---"))
         assertEquals("deixis-12", localHostName("Ёж-12"), "в имени сети только латиница и цифры")
     }
+
+    @Test
+    fun manyAddressesShareOneFailureBudget() {
+        var now = 1_000_000L
+        val p = Pairing(MemoryTokenStore(), clock = { now })
+        val wrong = { if (p.pin == "0000") "0001" else "0000" }
+        // Двадцать неверных с двадцати разных адресов (каждый — по одному разу, своя пауза не срабатывает).
+        repeat(Pairing.GLOBAL_MAX_FAILURES) { i -> p.pair(wrong(), "x", "10.0.0.$i") }
+        assertEquals(Pairing.Result.Denied(DenyReason.TOO_MANY_ATTEMPTS), p.pair(p.pin, "телефон", "10.0.1.1"), "общая пауза закрывает и новый адрес")
+        assertIs<Pairing.Result.Ok>(p.pair(p.pin, "компьютер", "127.0.0.1"), "этот компьютер паузы не получает")
+        now += Pairing.GLOBAL_LOCK_MS + 1
+        assertIs<Pairing.Result.Ok>(p.pair(p.pin, "телефон", "10.0.1.1"))
+    }
+
+    @Test
+    fun fewMistakesNeverTriggerGlobalPause() {
+        var now = 1_000_000L
+        val p = Pairing(MemoryTokenStore(), clock = { now })
+        repeat(30) { i ->
+            now += 60_000
+            p.pair(if (p.pin == "0000") "0001" else "0000", "x", "10.0.0.${i % 3}")
+            assertIs<Pairing.Result.Ok>(p.pair(p.pin, "свой", "10.0.9.9"))
+        }
+    }
+
+    @Test
+    fun approvalFreeTokensAreRemembered() {
+        val p = Pairing(MemoryTokenStore())
+        val r = assertIs<Pairing.Result.Ok>(p.pair(p.pin, "x"))
+        assertFalse(p.skipsApproval(r.token))
+        val code = p.issueAdminCode().code
+        val a = assertIs<Pairing.Result.Ok>(p.redeemAdminCode(code, "учитель"))
+        assertTrue(p.skipsApproval(a.token))
+    }
 }

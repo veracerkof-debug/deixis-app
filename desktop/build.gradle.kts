@@ -104,6 +104,8 @@ sourceSets.main { resources.srcDir(demoAssets); resources.srcDir(writeDemoIndex)
 tasks.test {
     useJUnitPlatform()
     jvmArgs(macExports)
+    // Зависший тест падает с именем, а не держит сборку часами (как у :core; окна на настоящем VLC дольше).
+    systemProperty("junit.jupiter.execution.timeout.default", if (System.getProperty("deixis.gui") != null) "300 s" else "120 s")
     systemProperty("deixis.compat", rootProject.file("testdata/compat").path)
     testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
     // Имена файлов с кириллицей (демо, папки Holyrics) под локалью C превращаются в «?????» — только на Linux.

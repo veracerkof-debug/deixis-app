@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.viewinterop.AndroidView
 import app.deixis.core.ImageContent
+import app.deixis.core.ImageFit
 import app.deixis.core.Mode
 import app.deixis.core.PdfContent
 import app.deixis.core.ScriptureContent
@@ -123,6 +124,9 @@ fun ReceiverScreen(
     val reveal = remember { FocusRequester() }
     LaunchedEffect(idleHidden) { if (idleHidden) runCatching { reveal.requestFocus() } }
 
+    LaunchedEffect(Unit) {
+        runtime.core.deviceSettings.settings.collect { player.defaultVolume = it.defaultVolume }
+    }
     LaunchedEffect(video?.file?.sha256) {
         runtime.core.reportError(null)
         if (video == null) {
@@ -130,7 +134,7 @@ fun ReceiverScreen(
             runtime.core.reportVideo(null)
             return@LaunchedEffect
         }
-        val file = runtime.core.files.file(video.file.sha256)
+        val file = withContext(Dispatchers.IO) { runtime.core.files.file(video.file.sha256) }
         if (file == null) runtime.core.reportError("Нет файла «${video.file.name}»")
         else player.play(file, video.file.name, video.loop, video.startMs)
         while (true) {
@@ -649,14 +653,26 @@ private fun PdfSlide(runtime: ReceiverRuntime, c: PdfContent) {
     }
 }
 
-/** Картинка уменьшается при чтении: фото с телефона в 50 Мп не должно занять всю память приставки. */
+/**
+ * Картинка уменьшается при чтении: фото с телефона в 50 Мп не должно занять всю память приставки. Уменьшение — по
+ * ограничивающей стороне (панорама читается с прореживанием), поворот по метке EXIF применяется, чтобы фото не лежало на боку.
+ */
 fun decodeSampled(file: File, maxW: Int, maxH: Int): Bitmap? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(file.path, bounds)
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-    var sample = 1
-    while (bounds.outWidth / (sample * 2) >= maxW && bounds.outHeight / (sample * 2) >= maxH) sample *= 2
-    return BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
+    val turn = ImageFit.turn(ImageFit.exifOrientation(file))
+    val (ow, oh) = ImageFit.orientedSize(bounds.outWidth, bounds.outHeight, turn)
+    val sample = ImageFit.sampleSize(ow, oh, maxW, maxH)
+    val raw = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+    if (turn.identity) return raw
+    val m = android.graphics.Matrix().apply {
+        postRotate(turn.degrees.toFloat())
+        if (turn.mirror) postScale(-1f, 1f)
+    }
+    val turned = runCatching { Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, m, true) }.getOrNull() ?: return raw
+    if (turned !== raw) raw.recycle()
+    return turned
 }
 
 fun renderPdfPage(file: File, page: Int, maxW: Int, maxH: Int): Bitmap = PdfPages.page(file, page, maxW, maxH)

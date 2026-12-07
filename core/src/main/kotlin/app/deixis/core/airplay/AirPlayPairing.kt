@@ -32,13 +32,14 @@ class AirPlayIdentity private constructor(private val seed: ByteArray, val devic
     companion object {
         /** Читает ключ из файла или создаёт новый: 32 байта ключа и 6 байт адреса. */
         fun load(file: File): AirPlayIdentity {
-            val bytes = file.takeIf { it.isFile }?.readBytes()?.takeIf { it.size == 38 }
+            val bytes = file.takeIf { it.isFile }?.let { f -> runCatching { f.readBytes() }.getOrNull() }?.takeIf { it.size == 38 }
                 ?: ByteArray(38).also { b ->
+                    // Нечитаемый или обрезанный ключ откладывается копией `.bad`, а не затирается молча (iPhone запомнили адрес).
+                    if (file.isFile) app.deixis.core.quarantine(file, "ключ AirPlay", null)
                     SecureRandom().nextBytes(b)
                     // Адрес «местный» и не групповой: так он не совпадёт с настоящим адресом сетевой карты.
                     b[32] = ((b[32].toInt() and 0xFC) or 0x02).toByte()
-                    file.parentFile?.mkdirs()
-                    file.writeBytes(b)
+                    app.deixis.core.writeDurably(file, b)
                 }
             return of(bytes)
         }

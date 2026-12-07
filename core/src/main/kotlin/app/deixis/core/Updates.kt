@@ -39,12 +39,15 @@ const val DEV_BUILD_VERSION = "0.1.0"
 
 enum class UpdateChannel { STABLE, TEST }
 
-/** По кнопке — сеть только когда оператор нажал «Проверить»; автоматически — проверка при запуске и раз в сутки. */
+/**
+ * По кнопке (умолчание) — сеть только когда оператор нажал «Проверить»; автоматически — проверка при запуске и раз в сутки,
+ * включается самим оператором (DECISIONS 2026-10-24, правило «сеть только по действию оператора»).
+ */
 @Serializable
 enum class UpdateMode { MANUAL, AUTO }
 
 @Serializable
-data class UpdateSettings(val mode: UpdateMode = UpdateMode.AUTO, val channel: UpdateChannel = UpdateChannel.STABLE)
+data class UpdateSettings(val mode: UpdateMode = UpdateMode.MANUAL, val channel: UpdateChannel = UpdateChannel.STABLE)
 
 /** Что обновляется: от этого зависит, какой файл выпуска нужен. */
 enum class UpdateTarget { PHONE, TV, WINDOWS, MAC, LINUX }
@@ -529,9 +532,8 @@ class Updater(
         dir.listFiles()?.filter { it.name.startsWith("update-") && !it.name.endsWith(".json") }?.forEach { it.delete() }
     }
 
-    private fun loadSettings(): UpdateSettings = runCatching {
-        DeixisJson.decodeFromString(UpdateSettings.serializer(), settingsFile.readText())
-    }.getOrDefault(UpdateSettings())
+    private fun loadSettings(): UpdateSettings =
+        readDurably(settingsFile, "настройки обновлений") { DeixisJson.decodeFromString(UpdateSettings.serializer(), it) } ?: UpdateSettings()
 
     /** Автоматически: проверка сейчас и раз в сутки, пока приложение открыто. По кнопке — ничего. */
     fun start() {
@@ -549,7 +551,7 @@ class Updater(
 
     override fun setSettings(s: UpdateSettings) {
         val old = _state.value.settings
-        runCatching { dir.mkdirs(); settingsFile.writeText(DeixisJson.encodeToString(UpdateSettings.serializer(), s)) }
+        tryWriteDurably(settingsFile, DeixisJson.encodeToString(UpdateSettings.serializer(), s), "настройки обновлений")
         _state.value = _state.value.copy(settings = s)
         if (old.mode != s.mode) start()
     }
@@ -672,7 +674,7 @@ class Updater(
      */
     fun takeWhatsNew(changelog: String = bundledChangelog()): List<ChangelogEntry> {
         val seen = runCatching { seenFile.readText().trim() }.getOrNull()
-        runCatching { dir.mkdirs(); seenFile.writeText(current) }
+        tryWriteDurably(seenFile, current, "последняя запущенная версия")
         if (seen.isNullOrBlank() || compareVersions(seen, current) >= 0) return emptyList()
         return whatsNew(changelog, seen, current)
     }
