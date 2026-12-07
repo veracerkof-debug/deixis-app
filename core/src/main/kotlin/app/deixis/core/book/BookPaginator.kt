@@ -5,7 +5,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 /** Под какой экран делить: формат ([ratio] = ширина / высота), базовый кегль в единицах страницы (высота 1000) и тема. */
-data class BookProfile(val ratio: Float = 16f / 9f, val base: Float = 38f, val dark: Boolean = false) {
+data class BookProfile(val ratio: Float = 16f / 9f, val base: Float = 38f, val dark: Boolean = false, val live: BookLive = BookLive()) {
     val width: Float get() = 1000f * ratio
 }
 
@@ -114,7 +114,7 @@ object BookPaginator {
         data object AnswersOnly : Item
     }
 
-    private class Ctx(val w: Float, val s: Float, val ratio: Float, val contentH: Float, val lang: String)
+    private class Ctx(val w: Float, val s: Float, val ratio: Float, val contentH: Float, val lang: String, val live: BookLive = BookLive())
 
     private fun textAtom(parts: List<Seg>, size: Float, ctx: Ctx, width: Float = ctx.w, x0: Float = 0f, keepNext: Boolean = false, topPad: Float = 0f, botPad: Float = 0f): Atom {
         val lines = wrap(parts, size, width)
@@ -192,9 +192,57 @@ object BookPaginator {
             } ?: emptyList()
             is BInteractive -> if (b.fallback.isNotEmpty()) b.fallback.flatMap { items(it, ctx, book, ch, depth) }
             else items(BCallout("note", BookTexts.interactive(book.language), listOf(BParagraph(BookTexts.interactiveHint(book.language, b.name)))), ctx, book, ch, depth)
+            is BScheme -> schemeItems(b, ctx, book, ch)
+            is BDrill -> drillItems(b, ctx)
             is BImage, is BUnknown -> emptyList()
             BBreak -> listOf(Item.PageBreak)
         }
+    }
+
+    /** Схема-таблица в текущем состоянии на отдельной странице; страница несёт метку `scheme:<id>` (по ней пульт показывает кнопки). */
+    private fun schemeItems(b: BScheme, ctx: Ctx, book: BookFile, ch: BookChapter): List<Item> {
+        if (b.variants.isEmpty()) return b.fallback.flatMap { items(it, ctx, book, ch) }
+        val st = ctx.live.scheme(b.id)
+        val v = SchemeView.variantOf(b, st)
+        val levels = SchemeView.levels(b, st)
+        val open = SchemeView.rowsOpen(b, st, v)
+        val out = ArrayList<Item>()
+        out += Item.PageBreak
+        out += Item.One(Atom(0f, action = "scheme:${b.id}") { _, _ -> emptyList() })
+        val title = listOf(b.title, if (b.variants.size > 1) v.label else "").filter { it.isNotBlank() }.joinToString(" — ")
+        if (title.isNotBlank()) out += Item.One(textAtom(segs(title, bold = true, role = "accent"), ctx.s * 1.3f, ctx, keepNext = true, botPad = ctx.s * 0.2f))
+        if (open > 0) out += tableItems(BTable(head = v.head.map { SchemeView.cell(it, levels) }, rows = v.rows.take(open).map { r -> r.map { it.copy(text = SchemeView.cell(it.text, levels)) } }, keepTogether = true), ctx)
+        if (b.note.isNotBlank()) out += Item.One(textAtom(segs(b.note, role = "muted", italic = true), ctx.s * 0.85f, ctx, topPad = ctx.s * 0.3f))
+        out += Item.PageBreak
+        return out
+    }
+
+    /** Упражнение у доски: пример, пройденные шаги с ответами, текущий вопрос и варианты; выбранный вариант окрашен. */
+    private fun drillItems(b: BDrill, ctx: Ctx): List<Item> {
+        val st = ctx.live.drill(b.id)
+        val it = b.items.getOrNull(st.item) ?: return emptyList()
+        val s = ctx.s
+        val out = ArrayList<Item>()
+        out += Item.PageBreak
+        out += Item.One(Atom(0f, action = "drill:${b.id}") { _, _ -> emptyList() })
+        if (b.title.isNotBlank()) out += Item.One(textAtom(segs(b.title, bold = true, role = "accent"), s * 1.1f, ctx, botPad = s * 0.2f))
+        out += Item.One(textAtom(segs(it.w, bold = true), s * 1.3f, ctx, botPad = s * 0.3f))
+        val step = it.steps.getOrNull(st.step)
+        for (k in 0 until minOf(st.step, it.steps.size)) {
+            val d = it.steps[k]
+            out += Item.One(textAtom(segs(d.q + " — ", role = "muted") + segs(d.answer, bold = true, role = "ok"), s * 0.9f, ctx))
+        }
+        if (step != null) {
+            out += Item.One(textAtom(segs(step.q, bold = true), s * 1.05f, ctx, topPad = s * 0.3f, botPad = s * 0.2f, keepNext = true))
+            val picked = st.picked[st.step]
+            step.options.forEachIndexed { i, o ->
+                val role = when { picked == null -> "ink"; o == step.answer -> "ok"; o == picked -> "warn"; else -> "muted" }
+                val mark = when { picked == null -> ""; o == step.answer -> "✓ "; o == picked -> "✗ "; else -> "" }
+                out += Item.One(textAtom(segs(mark + o, bold = picked != null && (o == step.answer || o == picked), role = role), s, ctx, x0 = s * 0.5f, width = ctx.w - s * 0.5f))
+            }
+        } else if (it.why.isNotBlank()) out += Item.One(textAtom(segs(it.why, role = "muted", italic = true), s * 0.9f, ctx, topPad = s * 0.3f))
+        out += Item.PageBreak
+        return out
     }
 
     private fun examplesItems(b: BExamples, ctx: Ctx): List<Item> {
@@ -232,7 +280,7 @@ object BookPaginator {
         val pad = s * 0.65f
         val barW = s * 0.26f
         val innerW = ctx.w - pad * 2 - barW
-        val inner = Ctx(innerW, s * 0.96f, ctx.ratio, ctx.contentH, ctx.lang)
+        val inner = Ctx(innerW, s * 0.96f, ctx.ratio, ctx.contentH, ctx.lang, ctx.live)
         val innerItems = b.blocks.flatMap { items(it, inner, book, ch, 1) }
         val title = if (b.title.isNotEmpty()) wrap(segs(b.title, bold = true, role = "accent"), s * 0.9f, innerW) else emptyList()
         val titleH = title.size * s * 0.9f * LH + (if (title.isNotEmpty()) s * 0.15f else 0f)
@@ -267,7 +315,7 @@ object BookPaginator {
         if (ctx.ratio < 1.2f || n < 2) return b.cols.flatMap { c -> c.blocks.flatMap { items(it, ctx, book, ch, depth + 1) } }
         val gap = ctx.s * 1.2f
         val colW = (ctx.w - gap * (n - 1)) / n
-        val inner = Ctx(colW, ctx.s * 0.94f, ctx.ratio, ctx.contentH, ctx.lang)
+        val inner = Ctx(colW, ctx.s * 0.94f, ctx.ratio, ctx.contentH, ctx.lang, ctx.live)
         val stacks = b.cols.map { c ->
             val head = if (c.title.isNotEmpty()) listOf<Item>(Item.One(textAtom(segs(c.title, bold = true, role = "accent"), ctx.s, inner))) else emptyList()
             stackOf(head + c.blocks.flatMap { items(it, inner, book, ch, depth + 1) }, ctx.s * 0.25f)
@@ -523,7 +571,7 @@ object BookPaginator {
     private fun contextOf(profile: BookProfile, lang: String): Ctx {
         val mx = max(40f, profile.width * 0.055f)
         // На узкой странице (портрет, телефон) кегль меньше: иначе в строке остаётся десяток знаков.
-        return Ctx(profile.width - mx * 2, profile.base * min(1f, kotlin.math.sqrt(profile.ratio)), profile.ratio, H - 70f - 86f, lang)
+        return Ctx(profile.width - mx * 2, profile.base * min(1f, kotlin.math.sqrt(profile.ratio)), profile.ratio, H - 70f - 86f, lang, profile.live)
     }
 
     private fun titlePage(book: BookFile, ch: BookChapter, lesson: BookLesson, profile: BookProfile, ctx: Ctx): BookPage {

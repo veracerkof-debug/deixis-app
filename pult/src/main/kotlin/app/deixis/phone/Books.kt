@@ -13,6 +13,9 @@ import app.deixis.core.book.BookFile
 import app.deixis.core.book.BookJson
 import kotlinx.serialization.json.decodeFromStream
 import app.deixis.core.book.BookKinds
+import app.deixis.core.book.BookLive
+import app.deixis.core.book.DrillState
+import app.deixis.core.book.SchemeState
 import app.deixis.core.book.BookLesson
 import app.deixis.core.book.BookPage
 import app.deixis.core.book.BookPaginator
@@ -124,8 +127,12 @@ class BookSession(private val show: (Content) -> Unit, private val ratio: () -> 
     private val _state = MutableStateFlow<State?>(null)
     val state: StateFlow<State?> get() = _state
 
+    private val _live = MutableStateFlow(BookLive())
+    /** Состояние схем-таблиц и упражнений у доски открытого урока: кнопки на пульте меняют его, зал видит результат. */
+    val live: StateFlow<BookLive> get() = _live
+
     private suspend fun paginate(book: BookFile, ch: BookChapter, l: BookLesson, kinds: Set<String>, mode: Mode, dark: Boolean, r: Float, base: Float): List<BookPage> = withContext(Dispatchers.Default) {
-        val profile = BookProfile(r, base, dark)
+        val profile = BookProfile(r, base, dark, _live.value)
         if (mode == Mode.EXERCISES) BookPaginator.exercises(book, ch, l.id, profile) else BookPaginator.lesson(book, ch, l, kinds, profile)
     }
 
@@ -134,6 +141,7 @@ class BookSession(private val show: (Content) -> Unit, private val ratio: () -> 
         val l = ch.lessons.firstOrNull { it.id == lessonId } ?: return
         val r = ratio()
         val kinds = setOf(BookKinds.FULL)
+        _live.value = BookLive()
         _state.value = State(book, ch, l, kinds, Mode.THEORY, paginate(book, ch, l, kinds, Mode.THEORY, dark, r, BookProfile().base), 0, false, dark, r)
         publish()
     }
@@ -206,12 +214,32 @@ class BookSession(private val show: (Content) -> Unit, private val ratio: () -> 
         val s = _state.value ?: return
         if (!force && s.frag == key && s.fragPages.size > 1) { _state.value = s.copy(fragIndex = (s.fragIndex + 1) % s.fragPages.size); publish(); return }
         val one = BookLesson(s.lesson.id, s.lesson.title, "", listOf(BookSection(BookKinds.FULL, "", blocks)))
-        val pages = withContext(Dispatchers.Default) { BookPaginator.lesson(s.book, s.chapter, one, setOf(BookKinds.FULL), BookProfile(s.ratio, s.base, s.dark)) }
+        val pages = withContext(Dispatchers.Default) { BookPaginator.lesson(s.book, s.chapter, one, setOf(BookKinds.FULL), BookProfile(s.ratio, s.base, s.dark, _live.value)) }
             .drop(1).ifEmpty { return }   // первая страница — титульная, нужна только сам отрывок
         fragBlocks = blocks
         _state.value = (_state.value ?: return).copy(frag = key, fragPages = pages, fragIndex = 0)
         _pointer.value = null
         publish()
+    }
+
+    /**
+     * Схема-таблица: кнопка на пульте меняет её состояние, зал сразу получает таблицу в новом виде. Если в зале сейчас другой отрывок,
+     * показывается отрывок схемы ([key]).
+     */
+    suspend fun updateScheme(id: String, key: String, change: (SchemeState) -> SchemeState) {
+        _live.value = _live.value.let { it.copy(schemes = it.schemes + (id to change(it.scheme(id)))) }
+        relive(key)
+    }
+
+    /** Упражнение у доски: выбор варианта, следующий шаг, следующий пример. */
+    suspend fun updateDrill(id: String, key: String, change: (DrillState) -> DrillState) {
+        _live.value = _live.value.let { it.copy(drills = it.drills + (id to change(it.drill(id)))) }
+        relive(key)
+    }
+
+    private suspend fun relive(key: String) {
+        val blocks = fragmentIndex[key] ?: fragBlocks
+        if (blocks.isNotEmpty()) showFragment(key, blocks, force = true)
     }
 
     /** Вернуться к листанию страниц (после отрывка). */

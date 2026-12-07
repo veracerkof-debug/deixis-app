@@ -86,3 +86,6 @@
 
 ## Учебник, вшитый в Dev (2026-12-07)
 Файлы `android/phone/src/devAssets/textbook.deixis-book.json.gz` и `textbook.version` (версия = короткий хэш репозитория учебника) подключаются к сборке только при `DEIXIS_EDITION=dev`. Получены так: клон `interactive.russian` → `node tools/book/textbook-export.js . book.json` → `check.js` → `gzip -9`. Обновить вшитую копию — повторить и заменить оба файла. Ставится `TextbookSync.installBundled()` при первом входе, если книги ещё нет; дальше — обычное обновление с сайта.
+
+## Схемы-таблицы и упражнения у доски (2026-12-07)
+Код: `Book.kt` (`BScheme`, `BDrill`), `BookLive.kt` (состояние `SchemeState`/`DrillState` и `SchemeView` — что показывать при состоянии), `BookPaginator.schemeItems/drillItems` (отдельная страница с меткой `scheme:<id>`/`drill:<id>`), `BookValidator` (пределы), `BookSession.live` + `updateScheme/updateDrill` (меняют состояние и сразу показывают отрывок в зале), `SchemeUi.kt` (кнопки на телефоне: варианты, слои, строки; варианты ответов), `BlockView` в `BookReader`. Страницы делятся заново с учётом `BookProfile.live`. Пример — в `sample-nn` (спряжение читать/писать/смотреть, начальная форма). Тест — `BookSchemeTest`. ТЗ выгрузке — `TZ-EXPORT.md` п. 5. На устройствах не проверено.

@@ -194,6 +194,42 @@ data class BImage(val asset: String, val caption: String = "") : BookBlock
 @Serializable @SerialName("interactive")
 data class BInteractive(val name: String, val fallback: List<BookBlock> = emptyList()) : BookBlock
 
+/**
+ * Схема-таблица, которой управляют с телефона учителя: зал видит только таблицу в текущем состоянии, кнопки — на пульте, за слайдом.
+ * [variants] — варианты содержимого (глагол, слово), [layers] — переключатели подсветки частей слова `{m|…}`/`{m2|…}`/`{m3|…}`,
+ * [reveal] — `all` (вся таблица) или `rows` (строки открываются по одной). [fallback] — то же обычными блоками (печать, старые программы).
+ */
+@Serializable @SerialName("scheme")
+data class BScheme(
+    val id: String,
+    val title: String = "",
+    val variants: List<SchemeVariant>,
+    val layers: List<SchemeLayer> = emptyList(),
+    val reveal: String = "all",
+    val note: String = "",
+    val fallback: List<BookBlock> = emptyList(),
+) : BookBlock
+
+@Serializable
+data class SchemeVariant(val id: String, val label: String, val head: List<String> = emptyList(), val rows: List<List<BookCell>>)
+
+/** Слой: [kind] `highlight` подсвечивает части слов уровня [level] (1 — `{m|…}`, 2 — `{m2|…}`, 3 — `{m3|…}`). */
+@Serializable
+data class SchemeLayer(val id: String, val label: String, val kind: String = "highlight", val level: Int = 1, val default: Boolean = false)
+
+/**
+ * Упражнение у доски по шагам: пример, вопрос, варианты; учитель нажимает вариант на телефоне, в зале верный становится зелёным,
+ * неверный — красным, затем открывается следующий шаг.
+ */
+@Serializable @SerialName("drill")
+data class BDrill(val id: String, val title: String = "", val items: List<DrillItem>, val fallback: List<BookBlock> = emptyList()) : BookBlock
+
+@Serializable
+data class DrillItem(val w: String, val why: String = "", val steps: List<DrillStep>)
+
+@Serializable
+data class DrillStep(val q: String, val options: List<String>, val answer: String, val keepOrder: Boolean = false)
+
 /** Подсказка разбивки: с этого места начинается новый слайд. */
 @Serializable @SerialName("break")
 data object BBreak : BookBlock

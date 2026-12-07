@@ -76,6 +76,11 @@ object L {
         ms < 300 -> t("связь слабая · $ms мс", "aloqa zaif · $ms ms", "link weak · $ms ms")
         else -> t("связь плохая · $ms мс", "aloqa yomon · $ms ms", "link poor · $ms ms")
     }
+    val schemeAll: String get() = t("Все", "Hammasi", "All")
+    val schemeRowsOf: (Int, Int) -> String get() = { n, m -> t("Строк: $n из $m", "Qator: $n / $m", "Rows: $n of $m") }
+    val drillNext: String get() = t("Дальше", "Keyingisi", "Next")
+    val drillRestart: String get() = t("Сначала", "Boshidan", "Restart")
+    val drillItemOf: (Int, Int) -> String get() = { n, m -> t("Пример $n из $m", "Misol $n / $m", "Example $n of $m") }
     val scanQr: String get() = t("Сканировать QR-код", "QR-kodni skanerlash", "Scan QR code")
     val cameraNeeded: String get() = t("Для сканирования нужен доступ к камере. Ввести адрес можно и вручную.", "Skanerlash uchun kameraga ruxsat kerak. Manzilni qo‘lda ham kiritish mumkin.", "Scanning needs camera access. The address can be typed instead.")
     val connect: String get() = t("Подключить", "Ulash", "Connect")

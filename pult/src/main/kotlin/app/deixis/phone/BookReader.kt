@@ -200,6 +200,8 @@ private fun BlockView(c: Controller, s: BookSession.State, b: BookBlock, key: St
         }
         is BQuizRef -> s.chapter.quizzes.firstOrNull { it.id == b.ref }?.let { q -> Txt(q.title + " · " + L.bookTrainerHere, T.fBody, p.tintText, FontWeight.Bold) }
         is BImage -> Txt(b.caption.ifBlank { L.bookImage }, T.fLabel, p.l2)
+        is app.deixis.core.book.BScheme -> SchemeControls(c, b, key)
+        is app.deixis.core.book.BDrill -> DrillControls(c, b, key)
         is BInteractive -> b.fallback.forEach { BlockView(c, s, it, key, marks, marking, role, depth + 1) }
         else -> {}
     }

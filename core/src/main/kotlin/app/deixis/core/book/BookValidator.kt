@@ -38,6 +38,13 @@ object BookValidator {
     const val MAX_PARAGRAPH = 12_000
     const val MAX_LINE = 3_000
     const val MAX_BLOCKS_IN_SECTION = 2_000
+    const val MAX_SCHEME_VARIANTS = 12
+    const val MAX_SCHEME_ROWS = 10
+    const val MAX_SCHEME_COLS = 6
+    const val MAX_SCHEME_LAYERS = 4
+    const val MAX_DRILL_ITEMS = 12
+    const val MAX_DRILL_STEPS = 5
+    const val MAX_DRILL_OPTIONS = 5
     val CALLOUT_KINDS = setOf("key", "norm", "tip", "rule", "warning", "exception", "note")
     private val ID = Regex("[A-Za-z0-9_.-]{1,64}")
     private val FILE_KEYS = setOf("format", "version", "id", "title", "subtitle", "language", "credits", "license", "parts", "chapters", "glossary", "assets")
@@ -143,6 +150,48 @@ object BookValidator {
                     is BQuizRef -> if (chapter.quizzes.none { it.id == b.ref }) err("missing_quiz", "$p.ref", "Набора вопросов «${b.ref}» нет в этой главе")
                     is BImage -> if (b.asset !in book.assets) err("missing_asset", "$p.asset", "Картинки «${b.asset}» нет в assets")
                     is BInteractive -> { if (b.name.isBlank()) err("empty_text", "$p.name", "У интерактивной схемы нет имени"); blocks(b.fallback, "$p.fallback", chapter, depth) }
+                    is BScheme -> {
+                        if (b.id.isBlank() || b.id.length > 64) err("bad_id", "$p.id", "id схемы пуст или длиннее 64 знаков")
+                        if (b.variants.isEmpty()) err("empty_table", "$p.variants", "У схемы нет вариантов")
+                        if (b.variants.size > MAX_SCHEME_VARIANTS) err("scheme_too_big", "$p.variants", "Вариантов больше $MAX_SCHEME_VARIANTS")
+                        if (b.variants.map { it.id }.toSet().size != b.variants.size) err("duplicate_id", "$p.variants", "Повторяется id варианта")
+                        if (b.layers.size > MAX_SCHEME_LAYERS) err("scheme_too_big", "$p.layers", "Слоёв больше $MAX_SCHEME_LAYERS")
+                        if (b.layers.any { it.level !in 1..3 }) err("bad_level", "$p.layers", "Уровень слоя — от 1 до 3")
+                        if (b.reveal != "all" && b.reveal != "rows" && b.reveal != "cells") err("bad_mode", "$p.reveal", "reveal: all, rows или cells")
+                        if (b.fallback.isEmpty()) warn("no_fallback", "$p.fallback", "У схемы нет fallback: старая программа и печать покажут пустое место")
+                        if (b.note.isNotEmpty()) markup(b.note, "$p.note")
+                        b.variants.forEachIndexed { vi, v ->
+                            val vp = "$p.variants[$vi]"
+                            if (v.rows.isEmpty()) err("empty_table", "$vp.rows", "В варианте нет строк")
+                            if (v.rows.size > MAX_SCHEME_ROWS) err("scheme_too_big", "$vp.rows", "Строк больше $MAX_SCHEME_ROWS")
+                            val cols = if (v.head.isNotEmpty()) v.head.size else v.rows.maxOfOrNull { r -> r.sumOf { it.colspan } } ?: 0
+                            if (cols > MAX_SCHEME_COLS) err("scheme_too_big", "$vp", "Столбцов больше $MAX_SCHEME_COLS")
+                            v.head.forEachIndexed { k, t -> markup(t, "$vp.head[$k]") }
+                            v.rows.forEachIndexed { r, row ->
+                                if (row.sumOf { it.colspan } > cols) err("bad_table", "$vp.rows[$r]", "В строке ячеек больше, чем столбцов")
+                                row.forEachIndexed { k, c -> markup(c.text, "$vp.rows[$r][$k]") }
+                            }
+                        }
+                        blocks(b.fallback, "$p.fallback", chapter, depth)
+                    }
+                    is BDrill -> {
+                        if (b.id.isBlank() || b.id.length > 64) err("bad_id", "$p.id", "id упражнения пуст или длиннее 64 знаков")
+                        if (b.items.isEmpty()) err("empty_list", "$p.items", "Нет примеров")
+                        if (b.items.size > MAX_DRILL_ITEMS) err("scheme_too_big", "$p.items", "Примеров больше $MAX_DRILL_ITEMS")
+                        b.items.forEachIndexed { k, it ->
+                            val ip = "$p.items[$k]"
+                            markup(it.w, "$ip.w"); if (it.why.isNotEmpty()) markup(it.why, "$ip.why")
+                            if (it.steps.isEmpty()) err("empty_list", "$ip.steps", "Нет шагов")
+                            if (it.steps.size > MAX_DRILL_STEPS) err("scheme_too_big", "$ip.steps", "Шагов больше $MAX_DRILL_STEPS")
+                            it.steps.forEachIndexed { j, st ->
+                                val sp = "$ip.steps[$j]"
+                                markup(st.q, "$sp.q")
+                                if (st.options.size !in 2..MAX_DRILL_OPTIONS) err("bad_option_count", "$sp.options", "Вариантов от 2 до $MAX_DRILL_OPTIONS")
+                                if (st.answer !in st.options) err("no_answer", "$sp.answer", "Верного ответа нет среди вариантов")
+                            }
+                        }
+                        blocks(b.fallback, "$p.fallback", chapter, depth)
+                    }
                     BBreak -> {}
                     is BUnknown -> warn("unknown_block", p, "Блок неизвестного типа (файл новее программы): на слайдах он пропускается")
                 }

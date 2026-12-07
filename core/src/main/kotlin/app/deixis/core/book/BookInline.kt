@@ -86,7 +86,7 @@ object BookInline {
                         val name = s.substring(i + 1, end)
                         i = end + 1
                         when (name) {
-                            "ex", "m" -> {
+                            "ex", "m", "m1", "m2", "m3" -> {
                                 val inner = sequence(st.copy(kind = if (name == "ex") RunKind.EXAMPLE else RunKind.MARK), true)
                                 i++   // «}»
                                 out += inner
@@ -101,7 +101,7 @@ object BookInline {
                                 i++
                                 out += inner
                             }
-                            else -> throw BadMarkup("Неизвестный знак {$name|…}: есть ex, m, term, go")
+                            else -> throw BadMarkup("Неизвестный знак {$name|…}: есть ex, m, m2, m3, term, go")
                         }
                     }
                     else -> {
