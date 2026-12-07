@@ -10,6 +10,7 @@ package app.deixis.core.airplay
  * Подробности — в NOTICE.
  */
 
+import app.deixis.core.AudioChunk
 import app.deixis.core.MirrorSink
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
@@ -25,6 +26,7 @@ import java.net.Socket
 import java.net.SocketException
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
 import javax.jmdns.JmDNS
 import javax.jmdns.ServiceInfo
@@ -33,6 +35,10 @@ import javax.jmdns.ServiceInfo
  * Сервер AirPlay. Пока не вызван [start], он ничего не слушает и не объявляет себя в сети.
  * Одновременно показывает один iPhone; второй получает отказ, пока первый не отключится.
  * [password] — пароль, который iPhone спросит перед показом; null — без пароля.
+ * [approve] — вопрос оператору «Пустить?» (блокирует свой поток): пока не ответил «да», в зал не уходит ни кадр, ни звук;
+ * «нет» или ошибка — соединение закрывается. null — без вопроса. Тот же iPhone после обрыва в пределах
+ * [REMEMBER_MS] пускается без повторного вопроса.
+ * [aac] — декодер AAC платформы; без него звук AAC не играется (ALAC — всегда).
  */
 class AirPlayServer(
     private val name: String,
@@ -42,6 +48,8 @@ class AirPlayServer(
     private val width: Int = 1920,
     private val height: Int = 1080,
     private val fps: Int = 30,
+    private val approve: ((AirPlayGuest) -> Boolean)? = null,
+    private val aac: AirPlayAacFactory? = null,
 ) : Closeable {
     private var server: ServerSocket? = null
     private var mdns: JmDNS? = null
@@ -52,6 +60,9 @@ class AirPlayServer(
 
     @Volatile
     private var closed = false
+
+    /** Адреса, которым оператор уже разрешил: до какого времени пускать без вопроса. */
+    private val allowedUntil = ConcurrentHashMap<String, Long>()
 
     val port: Int get() = server?.localPort ?: 0
 
@@ -127,6 +138,14 @@ class AirPlayServer(
         private val resources = ArrayList<Closeable>()
         private var timing: DatagramSocket? = null
         private var mirror: ServerSocket? = null
+        private var eiv: ByteArray? = null
+        private var audioSocket: DatagramSocket? = null
+        @Volatile private var audio: AirPlayAudio? = null
+        @Volatile private var gain = 1f
+        private var approvalStarted = false
+        private var approvalThread: Thread? = null
+        /** Пока оператор не ответил, картинка и звук держатся здесь. */
+        private val gate = MirrorGate(sink)
         /** Адрес iPhone этого соединения. */
         val peer: java.net.InetAddress? get() = socket.inetAddress
 
@@ -155,14 +174,16 @@ class AirPlayServer(
 
         override fun close() {
             runCatching { socket.close() }
+            runCatching { approvalThread?.interrupt() }
             stopMirror()
+            runCatching { audio?.close() }
             synchronized(resources) { resources.forEach { runCatching { it.close() } }; resources.clear() }
         }
 
         private fun stopMirror() {
             runCatching { mirror?.close() }
             mirror = null
-            if (showing.compareAndSet(this, null)) sink.stopped()
+            if (showing.compareAndSet(this, null)) gate.stopped()
         }
 
         private fun handle(req: Request, res: Response) {
@@ -182,13 +203,52 @@ class AirPlayServer(
                     res.headers["Audio-Latency"] = "11025"
                     res.headers["Audio-Jack-Status"] = "connected; type=analog"
                 }
-                req.method == "SET_PARAMETER" || req.method == "FLUSH" -> Unit
+                req.method == "SET_PARAMETER" -> setParameter(req)
+                req.method == "FLUSH" -> Unit
                 req.method == "TEARDOWN" -> teardown(req, res)
                 else -> res.fail(501, "Not Implemented")
             }
         }
 
         private fun Response.fail(c: Int, r: String) { code = c; reason = r }
+
+        /** Громкость с iPhone («volume: -12.5»): ослабление звука здесь. Остальные параметры (обложка, позиция) не нужны. */
+        private fun setParameter(req: Request) {
+            if (req.header("Content-Type")?.startsWith("text/parameters") != true) return
+            val v = String(req.body, Charsets.ISO_8859_1).lineSequence().firstNotNullOfOrNull { l ->
+                l.trim().takeIf { it.startsWith("volume:") }?.substringAfter(':')?.trim()?.toFloatOrNull()
+            } ?: return
+            gain = AirPlayAudio.gainFromDb(v)
+            audio?.gain = gain
+        }
+
+        /**
+         * Спрашивает оператора, пустить ли этот iPhone. SETUP отвечается сразу (иначе iPhone не дождётся и сам оборвёт),
+         * а картинка и звук ждут в [gate]. Отказ закрывает соединение: iPhone показывает, что показ остановлен.
+         */
+        private fun beginApproval(root: Map<*, *>) {
+            if (approvalStarted) return
+            approvalStarted = true
+            val address = socket.inetAddress?.hostAddress.orEmpty()
+            val ask = approve
+            val until = allowedUntil[address]
+            if (ask == null || (until != null && until > System.currentTimeMillis())) { gate.allow(); return }
+            val name = ((root["name"] as? String)?.takeIf { it.isNotBlank() } ?: (root["model"] as? String)?.takeIf { it.isNotBlank() } ?: "iPhone").take(80)
+            approvalThread = thread("airplay-approve") {
+                val ok = try { ask(AirPlayGuest(name, address)) } catch (_: InterruptedException) { false } catch (e: Exception) {
+                    app.deixis.diag.Log.w("airplay", "вопрос оператору не удался — отказ", e); false
+                }
+                if (closed || socket.isClosed) return@thread
+                if (ok) {
+                    allowedUntil[address] = System.currentTimeMillis() + REMEMBER_MS
+                    app.deixis.diag.Log.i("airplay", "оператор пустил «$name» ($address)")
+                    gate.allow()
+                } else {
+                    app.deixis.diag.Log.i("airplay", "оператор не пустил «$name» ($address): соединение закрыто")
+                    close()
+                }
+            }
+        }
 
         private fun info(req: Request, res: Response) {
             val qualifier = ((Bplist.parse(req.body) as? Map<*, *>)?.get("qualifier") as? List<*>)?.firstOrNull() as? String
@@ -229,6 +289,8 @@ class AirPlayServer(
                 val m3 = fpMessage3 ?: return res.fail(400, "Bad Request")
                 val fpKey = runCatching { FairPlay.decryptKey(m3, ekey) }.getOrNull() ?: return res.fail(400, "Bad Request")
                 sessionKey = airPlaySessionKey(fpKey, pairing.ecdhSecret)
+                this.eiv = eiv.copyOf()
+                beginApproval(root)
                 val remoteTiming = (root["timingPort"] as? Long)?.toInt() ?: 0
                 out["timingPort"] = startTiming(remoteTiming)
                 out["eventPort"] = 0
@@ -255,8 +317,9 @@ class AirPlayServer(
                             list.add(mapOf("dataPort" to startMirror(MirrorCipher(key, id)), "type" to 110))
                         }
                         96 -> {
-                            // Звук трансляции пока не играется: порты есть, чтобы iPhone начал показ.
-                            val data = udpSink(); val control = udpSink()
+                            val key = sessionKey ?: return res.fail(400, "Bad Request")
+                            val data = startAudio(key, (m["ct"] as? Long)?.toInt() ?: AirPlayAudio.CT_ALAC, (m["spf"] as? Long)?.toInt() ?: 352)
+                            val control = udpSink() // управляющий порт: повторы и синхронизация не используются
                             list.add(mapOf("dataPort" to data, "controlPort" to control, "type" to 96))
                         }
                         else -> res.close = true
@@ -271,6 +334,7 @@ class AirPlayServer(
             val streams = (Bplist.parse(req.body) as? Map<*, *>)?.get("streams") as? List<*>
             val types = streams?.mapNotNull { ((it as? Map<*, *>)?.get("type") as? Long)?.toInt() }
             if (types == null || 110 in types) stopMirror()
+            if (types == null || 96 in types) stopAudio()
             if (types == null) res.close = true
         }
 
@@ -317,6 +381,41 @@ class AirPlayServer(
             return s.localPort
         }
 
+        private fun stopAudio() {
+            runCatching { audioSocket?.close() }
+            audioSocket = null
+            runCatching { audio?.close() }
+            audio = null
+        }
+
+        /**
+         * Принимает RTP со звуком. Формат не поддерживается этой сборкой (AAC без декодера) — порт всё равно открыт,
+         * пакеты отбрасываются: iPhone не должен из-за звука отказаться от картинки.
+         */
+        private fun startAudio(key: ByteArray, ct: Int, spf: Int): Int {
+            stopAudio()
+            val iv = eiv ?: ByteArray(16)
+            val a = AirPlayAudio(ct, spf, key, iv, aac) { chunk -> if (showing.get() === this) gate.audio(chunk) }
+            a.gain = gain
+            audio = a
+            if (!a.supported) app.deixis.diag.Log.w("airplay", "звук ct=$ct эта сборка играть не умеет: картинка без звука")
+            else app.deixis.diag.Log.i("airplay", "звук ct=$ct spf=$spf принимается")
+            val s = DatagramSocket(0)
+            audioSocket = s
+            synchronized(resources) { resources.add(s) }
+            thread("airplay-audio") {
+                val buf = ByteArray(2048)
+                val p = DatagramPacket(buf, buf.size)
+                while (!s.isClosed) {
+                    try { s.receive(p) } catch (_: Exception) { if (s.isClosed) return@thread else continue }
+                    // Одного плохого пакета достаточно, чтобы пропасть звуку на мгновение, но не чтобы упал приём.
+                    try { a.packet(buf, p.length) } catch (e: Exception) { app.deixis.diag.Log.w("airplay", "звук: пакет отброшен", e) }
+                    p.setLength(buf.size)
+                }
+            }
+            return s.localPort
+        }
+
         private fun startMirror(cipher: MirrorCipher): Int {
             runCatching { mirror?.close() }
             val s = ServerSocket(0)
@@ -333,8 +432,8 @@ class AirPlayServer(
                     MirrorReader(cipher).run(c.getInputStream()) { e ->
                         if (showing.get() !== this) return@run
                         when (e) {
-                            is MirrorEvent.Config -> sink.config(e.annexB, e.width, e.height)
-                            is MirrorEvent.Frame -> sink.frame(e.annexB, e.key, e.ptsUs)
+                            is MirrorEvent.Config -> gate.config(e.annexB, e.width, e.height)
+                            is MirrorEvent.Frame -> gate.frame(e.annexB, e.key, e.ptsUs)
                             MirrorEvent.Pause -> Unit // последний кадр остаётся на экране
                         }
                     }
@@ -393,6 +492,8 @@ class AirPlayServer(
         private const val MAX_BODY = 1 shl 20
         /** Без единого байта минуту — iPhone пропал. */
         private const val IDLE_MS = 60_000
+        /** Сколько после «Пустить» тот же адрес возвращается без нового вопроса (обрыв Wi-Fi, повторный показ). */
+        const val REMEMBER_MS = 15 * 60_000L
 
         private fun thread(name: String, body: () -> Unit) = Thread(body, name).apply { isDaemon = true; start() }
 
@@ -421,4 +522,65 @@ class AirPlayServer(
             return MessageDigest.isEqual(md5("$h1:$mid:$h2").toByteArray(), response.lowercase().toByteArray())
         }
     }
+}
+
+/** Кто просится показать экран: имя устройства с iPhone и его адрес в сети. */
+data class AirPlayGuest(val name: String, val address: String)
+
+/**
+ * Держит картинку и звук нового соединения, пока оператор не ответил «Пустить». До этого в зал ничего не уходит;
+ * от последнего ключевого кадра копится не больше [CAP] байт, чтобы после «да» картинка встала сразу, а не ждала
+ * следующего ключевого кадра (iPhone шлёт их редко). После [allow] всё идёт напрямую в [sink].
+ */
+internal class MirrorGate(private val sink: MirrorSink) : MirrorSink {
+    private class Held(val annexB: ByteArray, val key: Boolean, val ptsUs: Long)
+
+    /** Оператор пустил (или спрашивать не нужно). Остаётся на всё соединение: iPhone может начать показ заново. */
+    private var allowed = false
+    /** Приёмнику уже отдана картинка этого показа: при остановке ему нужно об этом сказать. */
+    private var started = false
+    private var config: Triple<ByteArray, Int, Int>? = null
+    private val held = ArrayList<Held>()
+    private var heldBytes = 0
+
+    @Synchronized
+    fun allow() {
+        if (allowed) return
+        allowed = true
+        val c = config ?: return
+        started = true
+        sink.config(c.first, c.second, c.third)
+        held.forEach { sink.frame(it.annexB, it.key, it.ptsUs) }
+        held.clear(); heldBytes = 0
+    }
+
+    @Synchronized
+    override fun config(annexB: ByteArray, width: Int, height: Int) {
+        config = Triple(annexB, width, height)
+        held.clear(); heldBytes = 0
+        if (allowed) { started = true; sink.config(annexB, width, height) }
+    }
+
+    @Synchronized
+    override fun frame(annexB: ByteArray, key: Boolean, ptsUs: Long) {
+        if (allowed) return sink.frame(annexB, key, ptsUs)
+        if (key) { held.clear(); heldBytes = 0 }
+        else if (held.isEmpty()) return // без ключевого кадра в начале ряда кадры не показать
+        if (heldBytes + annexB.size > CAP) { held.clear(); heldBytes = 0; return }
+        held.add(Held(annexB, key, ptsUs)); heldBytes += annexB.size
+    }
+
+    @Synchronized
+    override fun audio(chunk: AudioChunk) {
+        if (allowed && started) sink.audio(chunk)
+    }
+
+    @Synchronized
+    override fun stopped() {
+        val was = started
+        started = false; config = null; held.clear(); heldBytes = 0
+        if (was) sink.stopped()
+    }
+
+    private companion object { const val CAP = 8 shl 20 }
 }
