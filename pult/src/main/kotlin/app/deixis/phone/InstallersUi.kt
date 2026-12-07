@@ -100,9 +100,11 @@ fun InstallersSheet(c: Controller) {
 /** Постоянный порт раздачи: адрес `ip:47830/d` можно набрать вручную на ТВ без камеры; занят — любой свободный. */
 private const val SHARE_PORT = 47830
 
+// i18n:off
 private fun targetTitle(t: UpdateTarget) = when (t) {
     UpdateTarget.PHONE -> "телефон"; UpdateTarget.TV -> "ТВ"; UpdateTarget.WINDOWS -> "Windows"; UpdateTarget.MAC -> "Mac"; UpdateTarget.LINUX -> "Linux"
 }
+// i18n:on
 
 // i18n:off
 /**

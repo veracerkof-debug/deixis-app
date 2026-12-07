@@ -63,6 +63,7 @@ class DesktopUpdatesTest {
 
     @Test
     fun macScriptTakesTheAppNameFromTheImage() {
+        assumeTrue(File("/bin/sh").exists(), "нужна оболочка sh")
         val (app, _) = runMacScript("Deixis Dev.app", "Deixis Dev.app")
         assertEquals("новая", File(app, "Contents/version").readText())
         assertFalse(File(app.path + ".old").exists())
@@ -70,6 +71,7 @@ class DesktopUpdatesTest {
 
     @Test
     fun macScriptKeepsTheOldAppWhenImageHasNone() {
+        assumeTrue(File("/bin/sh").exists(), "нужна оболочка sh")
         val (app, _) = runMacScript(null, "Deixis Dev.app")
         assertEquals("старая", File(app, "Contents/version").readText())
     }
