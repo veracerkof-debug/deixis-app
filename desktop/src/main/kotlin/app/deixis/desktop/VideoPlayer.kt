@@ -302,7 +302,8 @@ internal class MemoryFrameView : javax.swing.JComponent() {
             override fun display(mediaPlayer: MediaPlayer, nativeBuffers: Array<out ByteBuffer>, bufferFormat: BufferFormat, displayWidth: Int, displayHeight: Int) {
                 val img = image ?: return
                 val data = (img.raster.dataBuffer as DataBufferInt).data
-                val ib = nativeBuffers[0].asIntBuffer()
+                // RV32 у VLC — байты B,G,R,X подряд: читать надо как little-endian, иначе каналы цвета перепутаны (у ByteBuffer порядок по умолчанию big-endian).
+                val ib = nativeBuffers[0].order(java.nio.ByteOrder.LITTLE_ENDIAN).asIntBuffer()
                 ib.get(data, 0, minOf(data.size, ib.remaining()))
                 frames++
                 repaint()
