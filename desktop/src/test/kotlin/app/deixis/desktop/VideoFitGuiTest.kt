@@ -65,6 +65,7 @@ class VideoFitGuiTest {
                     Thread.sleep(300)
                     img = robot.createScreenCapture(Rectangle(frame.locationOnScreen.x, frame.locationOnScreen.y, 800, 450))
                 }
+                if (name == "fit-black") dumpShot(name, img)
                 pngDir?.let { it.mkdirs(); ImageIO.write(img, "png", File(it, "$name.png")) }
                 println("$name: столбцов кадра ${redColumns(img).size}, ${runCatching { player.state() }.getOrNull()}, ${player.diagnostics()}")
                 return img

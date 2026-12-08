@@ -85,7 +85,7 @@ class OverlayGuiTest {
             Thread.sleep(800)
             val c = w.window.contentPane
             return robot.createScreenCapture(Rectangle(c.locationOnScreen.x, c.locationOnScreen.y, c.width, c.height))
-                .also { img -> pngDir?.let { d -> d.mkdirs(); ImageIO.write(img, "png", File(d, "$name.png")) } }
+                .also { img -> if (name == "video") dumpShot(name, img); pngDir?.let { d -> d.mkdirs(); ImageIO.write(img, "png", File(d, "$name.png")) } }
         }
         fun at(img: BufferedImage, fx: Float, fy: Float) = Color(img.getRGB((img.width * fx).toInt(), (img.height * fy).toInt()))
         // Полоса строки у верхнего края, выше букв: текст бежит и может оказаться в любой точке по ширине.
