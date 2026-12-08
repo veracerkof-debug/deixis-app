@@ -54,7 +54,7 @@ class VideoFitGuiTest {
             while (player.displaySize() == null && System.currentTimeMillis() < end) Thread.sleep(100)
             assertTrue(player.displaySize() != null, "VLC узнал размер кадра: ${player.diagnostics()}")
             val robot = Robot()
-            fun redColumns(img: java.awt.image.BufferedImage) = (0 until img.width).filter { x -> red(img.getRGB(x, img.height / 2)) }
+            fun redColumns(img: java.awt.image.BufferedImage) = (0 until img.width).filter { x -> red(img.getRGB(x, img.height * 4 / 5)) }
             // Снимок, когда кадр уже на экране: на загруженной машине VLC выводит первый кадр не сразу.
             fun shot(name: String, fit: VideoFit, backdrop: VideoBackdrop, color: Long = 0xFF000000, ready: (java.awt.image.BufferedImage) -> Boolean = { redColumns(it).isNotEmpty() }): java.awt.image.BufferedImage {
                 SwingUtilities.invokeAndWait { pane.fit = fit; pane.backdrop = backdrop; pane.backdropColor = color }

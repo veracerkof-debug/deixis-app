@@ -130,8 +130,8 @@ class OverlayGuiTest {
             // Ждём кадр видео на экране (VLC на машине CI начинает не сразу).
             var v = shot("video")
             val until = System.currentTimeMillis() + 10_000
-            while (System.currentTimeMillis() < until && at(v, 0.5f, 0.4f).let { !(it.red > 150 && it.green > 150 && it.blue < 100) }) v = shot("video")
-            val mid = at(v, 0.5f, 0.4f)
+            while (System.currentTimeMillis() < until && at(v, 0.75f, 0.6f).let { !(it.red > 150 && it.green > 150 && it.blue < 100) }) v = shot("video")
+            val mid = at(v, 0.75f, 0.6f)
             assertTrue(mid.red > 150 && mid.green > 150 && mid.blue < 100, "видео на экране: $mid\n${dumpShot("video", v)}")
             assertTrue(red(strip(v)), "бегущая строка над видео: ${strip(v)}")
             assertTrue(blue(at(v, 0.9f, 0.1f)), "логотип над видео: ${at(v, 0.9f, 0.1f)}")

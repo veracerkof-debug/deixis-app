@@ -82,6 +82,12 @@ jobs:
       - name: VLC и ffmpeg на macOS (кадры через память, слой поверх)
         if: runner.os == 'macOS'
         run: brew install --cask vlc > /dev/null && brew install ffmpeg > /dev/null
+      - name: Системное окно «Локальная сеть» на macOS (закрывает его, если появится)
+        if: runner.os == 'macOS'
+        run: |
+          # Окно «Разрешить поиск устройств в локальной сети?» перекрывает снимки проверок видео. Пробуем нажать «Allow» (не получится — проверки это покажут).
+          ( for i in $(seq 1 400); do osascript -e 'tell application "System Events" to tell process "UserNotificationCenter" to click button "Allow" of window 1' >/dev/null 2>&1 && echo "macOS: окно локальной сети закрыто"; sleep 2; done ) > /tmp/allow.log 2>&1 &
+          disown
       - name: Проверка окон
         run: |
           tests=(--tests '*DesktopWindowTest*' --tests '*KeyActionTest*' --tests '*DesktopUpdatesTest*' --tests '*VideoFitGuiTest*' --tests '*BackdropGuiTest*' --tests '*OverlayGuiTest*' --tests '*ScreenCaptureTest*' --tests '*MacVirtualScreenTest*' --tests '*PultWindowTest*')
