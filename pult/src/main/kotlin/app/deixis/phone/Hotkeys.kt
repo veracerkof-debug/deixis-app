@@ -23,7 +23,7 @@ object Hotkeys {
         KeyAction.NEXT to listOf("Right", "Space", "PageDown"),
         KeyAction.PREV to listOf("Left", "PageUp"),
         KeyAction.LIVE to listOf("Enter"),
-        KeyAction.BLACK to listOf("B"),
+        KeyAction.BLACK to listOf("B", "Escape"),
         KeyAction.LOGO to listOf("L"),
         KeyAction.CLEAR to listOf("C"),
         KeyAction.TUNE to listOf("T"),
@@ -58,7 +58,7 @@ object Hotkeys {
         put(Key.DirectionRight, "Right"); put(Key.DirectionLeft, "Left"); put(Key.DirectionUp, "Up"); put(Key.DirectionDown, "Down")
         put(Key.Spacebar, "Space"); put(Key.Enter, "Enter"); put(Key.PageDown, "PageDown"); put(Key.PageUp, "PageUp")
         put(Key.MoveHome, "Home"); put(Key.MoveEnd, "End"); put(Key.Delete, "Delete"); put(Key.Backspace, "Backspace")
-        put(Key.Tab, "Tab"); put(Key.MediaNext, "MediaNext"); put(Key.MediaPrevious, "MediaPrevious")
+        put(Key.Tab, "Tab"); put(Key.Escape, "Escape"); put(Key.MediaNext, "MediaNext"); put(Key.MediaPrevious, "MediaPrevious")
         for ((i, k) in listOf(Key.F1, Key.F2, Key.F3, Key.F4, Key.F5, Key.F6, Key.F7, Key.F8, Key.F9, Key.F10, Key.F11, Key.F12).withIndex()) put(k, "F${i + 1}")
         for ((i, k) in listOf(Key.A, Key.B, Key.C, Key.D, Key.E, Key.F, Key.G, Key.H, Key.I, Key.J, Key.K, Key.L, Key.M, Key.N, Key.O, Key.P, Key.Q, Key.R, Key.S, Key.T, Key.U, Key.V, Key.W, Key.X, Key.Y, Key.Z).withIndex()) put(k, ('A' + i).toString())
         for ((i, k) in listOf(Key.Zero, Key.One, Key.Two, Key.Three, Key.Four, Key.Five, Key.Six, Key.Seven, Key.Eight, Key.Nine).withIndex()) put(k, i.toString())

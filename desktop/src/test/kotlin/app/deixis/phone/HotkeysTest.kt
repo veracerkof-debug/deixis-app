@@ -11,6 +11,8 @@ class HotkeysTest {
         assertEquals(KeyAction.NEXT, Hotkeys.actionOf("Right", emptyMap()))
         assertEquals(KeyAction.NEXT, Hotkeys.actionOf("Space", emptyMap()))
         assertEquals(KeyAction.BLACK, Hotkeys.actionOf("B", emptyMap()))
+        assertEquals(KeyAction.BLACK, Hotkeys.actionOf("Escape", emptyMap()), "Esc — чёрный экран")
+        assertEquals(KeyAction.LIVE, Hotkeys.actionOf("Enter", emptyMap()))
         assertEquals(KeyAction.ASSISTANT, Hotkeys.actionOf("Ctrl+J", emptyMap()))
         assertNull(Hotkeys.actionOf("Q", emptyMap()))
         for (a in KeyAction.entries) assertTrue(Hotkeys.combosOf(a, emptyMap()).isNotEmpty(), a.name)
@@ -20,7 +22,7 @@ class HotkeysTest {
     fun reassigningTakesTheKeyAwayFromTheOldActionAndResetBringsItBack() {
         val keys = Hotkeys.assign(emptyMap(), KeyAction.LOGO, listOf("B"))
         assertEquals(KeyAction.LOGO, Hotkeys.actionOf("B", keys))
-        assertTrue(Hotkeys.combosOf(KeyAction.BLACK, keys).isEmpty(), "у «Чёрного» клавиши больше нет")
+        assertEquals(listOf("Escape"), Hotkeys.combosOf(KeyAction.BLACK, keys), "у «Чёрного» осталась только Esc")
         val back = Hotkeys.assign(keys, KeyAction.LOGO, null)
         assertEquals(KeyAction.BLACK, Hotkeys.actionOf("B", back + (KeyAction.BLACK.id to "B")))
         assertEquals(listOf("L"), Hotkeys.combosOf(KeyAction.LOGO, back))
