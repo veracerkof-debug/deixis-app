@@ -323,6 +323,8 @@ interface TextbookBridge {
     fun show(route: String, blocks: List<String>)
     /** «Тест» страницы: открыть настройку (число вопросов, таймер) и QR на экран; [quizJson] — вопросы файлом викторины Deixis, собранные страницей. */
     fun test(route: String, quizJson: String)
+    /** Маркер: слова, выделенные на странице, — цветной полосой на экране зала (повторно — снять). */
+    fun mark(text: String)
 }
 
 val LocalHost = androidx.compose.runtime.staticCompositionLocalOf<PultHost> { error("PultHost") }

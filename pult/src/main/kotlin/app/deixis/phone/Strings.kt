@@ -897,6 +897,7 @@ object L {
     // ——— Книги ———
     val textbookSplashTitle: String get() = t("Интерактивный русский", "Interaktiv rus tili", "Interactive Russian")
     val textbookSplashSub: String get() = t("Учебник и справочник русского языка", "Rus tili darsligi va ma’lumotnomasi", "A Russian language textbook and reference")
+    val textbookMarkNone: String get() = t("Сначала отправьте отрывок на экран («На экран»)", "Avval parchani ekranga yuboring (“Ekranga”)", "Send the passage to the screen first (“To screen”)")
     val textbookNoTest: String get() = t("У этого урока нет теста", "Bu darsda test yo‘q", "This lesson has no test")
     val textbookTestTitle: String get() = t("Тест в зал", "Testni zalga", "Test to the hall")
     val textbookQuestions: String get() = t("Вопросов", "Savollar", "Questions")

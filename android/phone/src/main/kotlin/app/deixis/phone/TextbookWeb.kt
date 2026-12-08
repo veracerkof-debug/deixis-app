@@ -72,5 +72,6 @@ class TextbookJs(private val bridge: TextbookBridge, private val ui: Handler) {
         val lines = runCatching { JSONArray(json).let { a -> List(a.length()) { a.getString(it) } } }.getOrNull() ?: return
         ui.post { bridge.show(route, lines) }
     }
+    @JavascriptInterface fun mark(text: String) { ui.post { bridge.mark(text) } }
     @JavascriptInterface fun test(route: String, quizJson: String) { ui.post { bridge.test(route, quizJson) } }
 }

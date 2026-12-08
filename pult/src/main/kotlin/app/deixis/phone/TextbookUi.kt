@@ -88,7 +88,21 @@ class TextbookWebBridge(private val c: Controller, private val ui: Ui, private v
             val parsed = textbookBlocks(blocks).ifEmpty { return@launch }
             val dark = c.settings.value.bookDark
             if (c.book.state.value?.let { it.book.id == book.id && it.lesson.id == les } != true) c.book.open(book, ch, les, dark, 0)
-            c.book.showFragment("web:" + blocks.hashCode(), parsed, force = true)
+            val key = "web:" + blocks.hashCode()
+            shownKey = key
+            c.book.showFragment(key, parsed, force = true)
+        }
+    }
+
+    /** Отрывок, который сейчас в зале: на него ложится маркер. */
+    private var shownKey: String? = null
+
+    override fun mark(text: String) {
+        scope.launch {
+            val key = shownKey?.takeIf { c.book.state.value?.frag == it }
+            if (key == null) { ui.toast(L.textbookMarkNone); return@launch }
+            val t = text.replace(Regex("\\s+"), " ").trim()
+            if (c.book.marks.value[key].orEmpty().any { it.text == t }) c.book.removeMark(key, t) else c.book.addMark(key, t, "hlY")
         }
     }
 

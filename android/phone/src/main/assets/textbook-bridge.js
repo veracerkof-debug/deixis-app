@@ -21,6 +21,30 @@
   go.id = 'dx-go';
   go.textContent = '▶ На экран';
   document.body.appendChild(go);
+  // Маркер: выделенные в тексте слова — цветной полосой на экран зала (то же слово ещё раз — снять).
+  var mk = document.createElement('button');
+  mk.id = 'dx-mk';
+  mk.textContent = 'Маркер';
+  mk.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:132px;z-index:99999;display:none;background:#e8c547;color:#3a2a14;border:0;border-radius:20px;font:700 14px/1 system-ui,sans-serif;padding:11px 16px;box-shadow:0 3px 10px rgba(0,0,0,.3)';
+  document.body.appendChild(mk);
+  function picked() {
+    var s = window.getSelection();
+    if (!s || s.isCollapsed || !s.rangeCount) return '';
+    var n = s.anchorNode && (s.anchorNode.nodeType === 1 ? s.anchorNode : s.anchorNode.parentElement);
+    if (!n || !n.closest('.bkles.on, .clex, #trainer')) return '';
+    var t = s.toString().replace(/\s+/g, ' ').trim();
+    return t.length > 1 ? t : '';
+  }
+  document.addEventListener('selectionchange', function () { mk.style.display = picked() ? 'block' : 'none'; });
+  ['mousedown', 'touchstart'].forEach(function (ev) { mk.addEventListener(ev, function (e) { e.preventDefault(); }, { passive: false }); });
+  mk.addEventListener('click', function (e) {
+    e.stopPropagation();
+    var t = picked();
+    if (!t) return;
+    B.mark(t);
+    window.getSelection().removeAllRanges();
+    mk.style.display = 'none';
+  });
   var sel = [];
   function hashRoute() { return location.hash.replace(/^#/, ''); }
   function clear() { sel.forEach(function (e) { e.classList.remove('dx-sel'); }); sel = []; go.style.display = 'none'; }
@@ -73,7 +97,7 @@
     return out;
   }
   document.addEventListener('click', function (e) {
-    if (e.target.closest('#dx-go,a,button,input,select,textarea,.labslot,summary')) return;
+    if (e.target.closest('#dx-go,#dx-mk,a,button,input,select,textarea,.labslot,summary')) return;
     var b = e.target.closest('.bkles.on > p, .bkles.on > ul, .bkles.on > ol, .bkles.on > .bins, .bkles.on > .tblw, .bkles.on > h4');
     var ex = !b && e.target.closest('.clex');
     var card = !b && !ex && e.target.closest('#trainer .card');
