@@ -55,6 +55,23 @@ object ApkUpdates {
         return Updater(currentVersion(ctx), target, File(ctx.filesDir, "updates"), scope, abis(), edition = app.deixis.core.editionSuffix(editionId)) { file, release ->
             beforeInstall(release)
             install(ctx, file)
+        }.also { keepAliveWhileDownloading(ctx, it, scope) }
+    }
+
+    /** Пока идёт загрузка, процесс держит видимая служба (с ходом в шторке): выход из приложения загрузку не рвёт. */
+    private fun keepAliveWhileDownloading(ctx: Context, u: Updater, scope: CoroutineScope) {
+        scope.launch {
+            var running = false
+            var shown = -1
+            u.state.collect { s ->
+                val downloading = s.phase == "downloading"
+                if (downloading && !running) { UpdateDownloadService.start(ctx); running = true; shown = -1 }
+                else if (!downloading && running) { UpdateDownloadService.stop(ctx); running = false }
+                if (downloading) {
+                    val pct = (s.progress * 100).toInt()
+                    if (pct != shown) { shown = pct; UpdateDownloadService.progress(ctx, s.progress) }
+                }
+            }
         }
     }
 

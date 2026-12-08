@@ -382,13 +382,17 @@ class GitHubReleases(private val repo: String = REPO) : ReleaseSource {
         open(url).let { c -> try { c.inputStream.use { it.readBytes().decodeToString() } } finally { c.disconnect() } }
     }
 
+    /** Докачка: если [dest] уже частично скачан, просит у сервера остаток (Range); ответ без поддержки — качает заново. */
     override suspend fun download(url: String, dest: File, onProgress: (Long) -> Unit) = withContext(Dispatchers.IO) {
-        val c = open(url)
+        val have = if (dest.isFile) dest.length() else 0L
+        // Сервер не принял остаток (416 и т. п.) — файл качается заново.
+        val c = try { open(url, from = have) } catch (e: java.io.IOException) { if (have > 0) { dest.delete(); open(url) } else throw e }
         try {
-            dest.outputStream().use { out ->
+            val resumed = have > 0 && c.responseCode == 206
+            (if (resumed) java.io.FileOutputStream(dest, true) else dest.outputStream()).use { out ->
                 c.inputStream.use { inp ->
                     val buf = ByteArray(64 * 1024)
-                    var total = 0L
+                    var total = if (resumed) have else 0L
                     while (true) {
                         val n = inp.read(buf)
                         if (n < 0) break
@@ -403,13 +407,14 @@ class GitHubReleases(private val repo: String = REPO) : ReleaseSource {
         }
     }
 
-    private fun open(url: String): HttpURLConnection {
+    private fun open(url: String, from: Long = 0): HttpURLConnection {
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = TIMEOUT_MS
         c.readTimeout = TIMEOUT_MS
         c.instanceFollowRedirects = true
         c.setRequestProperty("Accept", if (url.contains("api.github.com")) "application/vnd.github+json" else "*/*")
         c.setRequestProperty("User-Agent", "Deixis")
+        if (from > 0) c.setRequestProperty("Range", "bytes=$from-")
         if (c.responseCode !in 200..299) {
             val code = c.responseCode
             c.disconnect()
@@ -647,8 +652,18 @@ class Updater(
                 ?: throw java.io.IOException("В выпуске нет контрольной суммы файла: установка отменена")
             _state.value = _state.value.copy(phase = "downloading", progress = 0f, error = null)
             val part = File(dest.path + ".part")
-            source.download(asset.url, part) { n ->
-                if (asset.size > 0) _state.value = _state.value.copy(progress = (n.toFloat() / asset.size).coerceIn(0f, 1f))
+            // Обрыв связи не стирает скачанное: до пяти попыток с паузой, каждая докачивает с места обрыва.
+            var attempt = 0
+            while (true) {
+                try {
+                    source.download(asset.url, part) { n ->
+                        if (asset.size > 0) _state.value = _state.value.copy(progress = (n.toFloat() / asset.size).coerceIn(0f, 1f))
+                    }
+                    break
+                } catch (e: java.io.IOException) {
+                    if (++attempt >= DOWNLOAD_ATTEMPTS || e.message?.contains("ограничил") == true) throw e
+                    kotlinx.coroutines.delay(DOWNLOAD_RETRY_MS * attempt)
+                }
             }
             if (asset.size > 0 && part.length() != asset.size) { part.delete(); throw java.io.IOException("Файл скачался не полностью") }
             if (sha256File(part) != expected) { part.delete(); throw java.io.IOException("Файл повреждён при загрузке (контрольная сумма не совпала)") }
@@ -682,6 +697,8 @@ class Updater(
     companion object {
         const val SUMS = "SHA256SUMS.txt"
         private const val AUTO_PERIOD_MS = 24L * 60 * 60 * 1000
+        private const val DOWNLOAD_ATTEMPTS = 5
+        private const val DOWNLOAD_RETRY_MS = 3_000L
     }
 }
 

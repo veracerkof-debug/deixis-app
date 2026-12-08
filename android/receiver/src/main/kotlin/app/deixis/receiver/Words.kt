@@ -19,6 +19,8 @@ object Words {
     val exitAsk get() = t("Закрыть Deixis и остановить приём?", "Deixis yopilib, qabul to‘xtatilsinmi?", "Close Deixis and stop receiving?")
     val close get() = t("Закрыть", "Yopish", "Close")
     val screenOn get() = t("Deixis: экран работает", "Deixis: ekran ishlayapti", "Deixis: screen is on")
+    val updateChannel get() = t("Обновление", "Yangilanish", "Update")
+    val updateDownloading get() = t("Deixis: загрузка обновления", "Deixis: yangilanish yuklanmoqda", "Deixis: downloading update")
     val screenChannel get() = t("Экран", "Ekran", "Screen")
     val cancel get() = t("Отмена", "Bekor qilish", "Cancel")
     val overlayMissing get() = t(

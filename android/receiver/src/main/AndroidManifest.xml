@@ -10,10 +10,19 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 
+    <!-- Загрузка обновления в фоне (UpdateDownloadService): видимая служба и ход загрузки в шторке. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
     <!-- Автозапуск экрана после включения питания (BootReceiver). -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application>
+        <service
+            android:name="app.deixis.receiver.UpdateDownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
         <receiver android:name="app.deixis.receiver.InstallResultReceiver" android:exported="false" />
         <receiver android:name="app.deixis.receiver.PackageReplacedReceiver" android:exported="false">
             <intent-filter>
