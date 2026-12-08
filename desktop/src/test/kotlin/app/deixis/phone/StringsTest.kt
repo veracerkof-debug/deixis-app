@@ -95,7 +95,7 @@ class StringsTest {
          * в Play и у операторов их нет). Список держится коротким: пользовательский экран сюда не добавляется.
          */
         val ALLOWED_OFF = setOf(
-            "DevDevicesUi.kt", "DevFilesUi.kt", "DevToolsUi.kt", "InstallersUi.kt", "UpdatePushUi.kt", "LicenseUi.kt",
+            "DevDevicesUi.kt", "DevFilesUi.kt", "DevToolsUi.kt", "InstallersUi.kt", "InstallersFill.kt", "UpdatePushUi.kt", "LicenseUi.kt",
         )
 
         /** Обрамление промптов ИИ: это текст для модели, а не интерфейс. */
