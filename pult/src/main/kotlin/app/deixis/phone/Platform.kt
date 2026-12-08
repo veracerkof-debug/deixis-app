@@ -321,8 +321,8 @@ interface PultHost {
 interface TextbookBridge {
     /** Показать отрывок на экране зала: [route] — адрес страницы (`ch-zvuki/theory/zv1`), [blocks] — строки вида `h|заголовок`, `p|текст`, `li|пункт`. */
     fun show(route: String, blocks: List<String>)
-    /** «Тест в зал»: открыть настройку теста урока [route]. */
-    fun test(route: String)
+    /** «Тест» страницы: открыть настройку (число вопросов, таймер) и QR на экран; [quizJson] — вопросы файлом викторины Deixis, собранные страницей. */
+    fun test(route: String, quizJson: String)
 }
 
 val LocalHost = androidx.compose.runtime.staticCompositionLocalOf<PultHost> { error("PultHost") }

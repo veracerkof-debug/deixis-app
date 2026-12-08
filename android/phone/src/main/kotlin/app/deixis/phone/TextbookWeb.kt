@@ -60,7 +60,7 @@ fun TextbookWebView(app: Application, bridge: TextbookBridge, modifier: Modifier
                     view.evaluateJavascript(js, null)
                 }
             }
-            loadUrl("$ORIGIN/index.html")
+            loadUrl("$ORIGIN/index.html?selftest")   // ?selftest открывает странице доступ к банку тестов; другого действия у него нет
         }
     })
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { holder[0]?.let { it.removeJavascriptInterface("DeixisBridge"); it.destroy() } } }
@@ -72,5 +72,5 @@ class TextbookJs(private val bridge: TextbookBridge, private val ui: Handler) {
         val lines = runCatching { JSONArray(json).let { a -> List(a.length()) { a.getString(it) } } }.getOrNull() ?: return
         ui.post { bridge.show(route, lines) }
     }
-    @JavascriptInterface fun test(route: String) { ui.post { bridge.test(route) } }
+    @JavascriptInterface fun test(route: String, quizJson: String) { ui.post { bridge.test(route, quizJson) } }
 }

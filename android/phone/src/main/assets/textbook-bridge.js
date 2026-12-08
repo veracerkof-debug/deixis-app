@@ -1,5 +1,5 @@
 // Мост между сайтом учебника и пультом Deixis (вставляется в страницу после загрузки). Сайт не меняется:
-// нажатие на абзац, список или врезку выделяет его и показывает кнопку «На экран»; у блока «Практика по уроку» — «Тест в зал».
+// нажатие на раздел урока, упражнение или карточку тренажёра выделяет его и показывает «На экран»; кнопка «Тест» страницы открывает настройку теста и QR.
 (function () {
   if (window.__dxBridge) return;
   window.__dxBridge = true;
@@ -13,16 +13,16 @@
   st.textContent =
     '.trail{max-height:max(calc(var(--dxh,100vh) - 166px),420px)!important}' +
     '.dx-sel{outline:2px solid #a8733f;outline-offset:3px;border-radius:8px;background:rgba(168,115,63,.09)}' +
-    '#dx-go,.dx-test{background:#a8733f;color:#fff;border:0;border-radius:20px;font:700 14px/1 system-ui,sans-serif;padding:11px 16px;box-shadow:0 3px 10px rgba(0,0,0,.3)}' +
+    '#dx-go{background:#a8733f;color:#fff;border:0;border-radius:20px;font:700 14px/1 system-ui,sans-serif;padding:11px 16px;box-shadow:0 3px 10px rgba(0,0,0,.3)}' +
     '#dx-go{position:fixed;left:50%;transform:translateX(-50%);bottom:84px;z-index:99999;display:none}' +
-    '.dx-test{display:inline-block;margin:8px 0;box-shadow:none}';
+    '.dx-solve{display:block;margin:4px 0 8px;padding:6px 2px}';
   document.head.appendChild(st);
   var go = document.createElement('button');
   go.id = 'dx-go';
   go.textContent = '▶ На экран';
   document.body.appendChild(go);
   var sel = [];
-  function route() { return location.hash.replace(/^#/, ''); }
+  function hashRoute() { return location.hash.replace(/^#/, ''); }
   function clear() { sel.forEach(function (e) { e.classList.remove('dx-sel'); }); sel = []; go.style.display = 'none'; }
   function text(e) { return (e.textContent || '').replace(/\s+/g, ' ').trim(); }
   var STOP = 'H4,.bklex,.lespg,.bklh,SECTION';
@@ -34,7 +34,34 @@
     for (var n = head.nextElementSibling; n && !n.matches(STOP); n = n.nextElementSibling) list.push(n);
     return list;
   }
+  // Упражнение «в тетрадь»: номер, задание, образец и текст упражнения (ответы учителя не берутся).
+  function exLines(e) {
+    var out = [];
+    var n = e.querySelector('.cln');
+    if (n) out.push('h|' + text(n));
+    Array.prototype.forEach.call(e.children, function (c) {
+      if (c.classList.contains('clh') || c.tagName === 'BUTTON' || c.tagName === 'FORM') return;
+      if (c.tagName === 'DETAILS') {
+        if (c.classList.contains('tkey')) return;
+        var s = c.querySelector('summary'), body = c.querySelector('.body');
+        if (s && body) out.push('p|' + text(s) + ': ' + text(body));
+        return;
+      }
+      if (c.tagName === 'UL' || c.tagName === 'OL') Array.prototype.forEach.call(c.children, function (li) { out.push('li|' + text(li)); });
+      else if (text(c)) out.push('p|' + text(c));
+    });
+    return out;
+  }
+  function cardLines(e) {
+    var out = [], t = e.querySelector('.ty'), w = e.querySelector('.word');
+    if (t) out.push('h|' + text(t));
+    if (w) out.push('p|' + text(w).replace(/…/g, '…'));
+    Array.prototype.forEach.call(e.querySelectorAll('.opt'), function (o) { out.push('li|' + text(o)); });
+    return out;
+  }
   function lines(list) {
+    if (list[0].classList.contains('clex')) return exLines(list[0]);
+    if (list[0].classList.contains('card')) return cardLines(list[0]);
     var out = [];
     list.forEach(function (e) {
       if (e.tagName === 'H4') out.push('h|' + text(e));
@@ -46,10 +73,12 @@
     return out;
   }
   document.addEventListener('click', function (e) {
-    if (e.target.closest('#dx-go,.dx-test,a,button,input,select,textarea,.labslot')) return;
+    if (e.target.closest('#dx-go,a,button,input,select,textarea,.labslot,summary')) return;
     var b = e.target.closest('.bkles.on > p, .bkles.on > ul, .bkles.on > ol, .bkles.on > .bins, .bkles.on > .tblw, .bkles.on > h4');
-    if (!b) { clear(); return; }
-    var list = section(b);
+    var ex = !b && e.target.closest('.clex');
+    var card = !b && !ex && e.target.closest('#trainer .card');
+    if (!b && !ex && !card) { clear(); return; }
+    var list = ex || card ? [ex || card] : section(b);
     var same = sel.length && sel[0] === list[0];
     clear();
     if (same) return;
@@ -59,17 +88,85 @@
   }, true);
   go.addEventListener('click', function () {
     if (!sel.length) return;
-    B.show(route(), JSON.stringify(lines(sel)));
+    B.show(hashRoute(), JSON.stringify(lines(sel)));
   });
   window.addEventListener('hashchange', clear);
-  function tests() {
-    var x = document.querySelector('.bkles.on .bklex');
-    if (!x || x.querySelector('.dx-test')) return;
-    var t = document.createElement('button');
-    t.className = 'dx-test';
-    t.textContent = '▶ Тест в зал';
-    t.addEventListener('click', function (ev) { ev.stopPropagation(); B.test(route()); });
-    x.appendChild(t);
+  // ---- тесты: параметры и QR вместо прохождения на телефоне ----
+  function plain(h) { var d = document.createElement('div'); d.innerHTML = String(h == null ? '' : h); return (d.textContent || '').replace(/\s+/g, ' ').trim(); }
+  function gap(t) { return plain(t).replace(/_/g, '…'); }
+  var qn = 0;
+  function qid() { return 'q' + (++qn); }
+  function opts(list, ok) {
+    return list.map(function (o, i) { return { id: 'o' + i, text: plain(o), correct: ok(o) }; });
   }
-  setInterval(tests, 700);
+  function pick1(a) { return a[Math.floor(Math.random() * a.length)]; }
+  function shuf(a) { a = a.slice(); for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)), t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
+  // То же, что tBuild страницы (сама функция снаружи недоступна): вопрос из «слота» банка тестов.
+  function tBuild(s) {
+    var it = s.items ? pick1(s.items) : { a: s.a, why: s.why };
+    if (Array.isArray(it)) it = { w: it[0], a: it[1], why: it[2] };
+    var q = pick1(s.q), inl = q.indexOf('{w}') >= 0;
+    var Bq = { k: s.k, text: q.replace('{w}', it.w || '').replace('{x}', it.x || ''), w: inl ? null : (it.w || null), a: it.a, why: it.why || s.why || '' };
+    if (s.k === 'one') { var all = it.o || s.o, n = s.n || all.length; Bq.opts = shuf([Bq.a].concat(shuf(all.filter(function (x) { return x !== Bq.a; })).slice(0, n - 1))); }
+    if (s.k === 'many') Bq.opts = shuf(it.o || s.o);
+    if (s.k === 'sort') { Bq.cats = s.cats; Bq.items = shuf(s.items).slice(0, s.n || 6); }
+    return Bq;
+  }
+  // Вопрос страницы (результат tBuild) → вопрос Deixis; null — если не получилось.
+  function convert(B) {
+    var text = gap(B.text) + (B.w ? '\n' + gap(B.w) : '');
+    var why = plain(B.why);
+    var base = { id: qid(), text: text, explanation: why };
+    if (B.k === 'one') return [Object.assign(base, { type: 'single', options: opts(B.opts, function (o) { return o === B.a; }) })];
+    if (B.k === 'many') return [Object.assign(base, { type: 'multiple', options: opts(B.opts, function (o) { return B.a.indexOf(o) >= 0; }) })];
+    if (B.k === 'type') return [Object.assign(base, { type: 'input', accepted: (Array.isArray(B.a) ? B.a : [B.a]).map(plain) })];
+    if (B.k === 'sort') {
+      return B.items.slice(0, 3).map(function (it) {
+        return { id: qid(), type: 'single', text: gap(B.text) + '\n' + gap(it[0]), explanation: why, options: opts(B.cats, function (c) { return c === it[1]; }) };
+      });
+    }
+    return [];
+  }
+  // Все вопросы теста урока (или итогового) из банка самой страницы: у каждого слота несколько вариантов.
+  function quiz(chId, key) {
+    var c = window.__T && window.__T.CHAPTERS && window.__T.CHAPTERS[chId];
+    if (!c || !c.tests) return null;
+    var slots = key === 'final' ? c.tests : c.tests.filter(function (s) { return s.l === +key; });
+    var out = [], seen = {};
+    slots.forEach(function (s) {
+      var tries = s.items ? Math.min(s.items.length, 3) : 1;
+      for (var i = 0; i < tries; i++) {
+        var qs = [];
+        try { qs = convert(tBuild(s)); } catch (e) { qs = []; }
+        qs.forEach(function (q) { if (!seen[q.text]) { seen[q.text] = 1; out.push(q); } });
+      }
+    });
+    if (!out.length) return null;
+    var title = (key === 'final' ? 'Итоговый тест' : 'Тест по уроку ' + key) + ' · ' + c.t;
+    return { format: 'deixis-quiz', version: 1, title: title, language: 'ru', questions: out };
+  }
+  var bypass = false;
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-tsgo]');
+    if (!b || bypass || b.hasAttribute('data-tscont')) return;
+    var q = null;
+    try { var m = location.hash.match(/^#ch-([a-z0-9_]+)/); q = m ? quiz(m[1], b.dataset.tsgo) : null; } catch (err) { q = null; }
+    if (!q) return;   // вопросов не собрать — пусть тест идёт на телефоне, как на сайте
+    e.preventDefault(); e.stopImmediatePropagation();
+    B.test(location.hash.replace(/^#/, ''), JSON.stringify(q));
+  }, true);
+  // Рядом с «Тест» — «Решить здесь» (пройти на этом телефоне, как на сайте).
+  function solveButtons() {
+    Array.prototype.forEach.call(document.querySelectorAll('[data-tsgo]:not([data-tscont])'), function (b) {
+      var nx = b.nextElementSibling;
+      if (nx && nx.classList.contains('dx-solve')) return;
+      if (!b.classList.contains('pbtn')) return;
+      var s = document.createElement('button');
+      s.className = 'dx-solve linkbtn';
+      s.textContent = 'Решить здесь';
+      s.addEventListener('click', function (ev) { ev.stopPropagation(); bypass = true; try { b.click(); } finally { bypass = false; } });
+      b.insertAdjacentElement('afterend', s);
+    });
+  }
+  setInterval(solveButtons, 700);
 })();

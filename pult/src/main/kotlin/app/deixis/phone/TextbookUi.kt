@@ -92,12 +92,11 @@ class TextbookWebBridge(private val c: Controller, private val ui: Ui, private v
         }
     }
 
-    override fun test(route: String) {
+    override fun test(route: String, quizJson: String) {
         scope.launch {
-            val ss = session(route) ?: return@launch
-            val book = ss.book
-            val quiz = book.chapters.first { it.id == ss.chapterId }.quizzes.firstOrNull { ss.exact && it.lesson == ss.lessonId } ?: run { ui.toast(L.textbookNoTest); return@launch }
-            ui.sheet(L.textbookTestTitle) { TestSetup(c, ui, BookSession.quizFile(book, quiz)) }
+            val file = withContext(Dispatchers.Default) { runCatching { DeixisJson.decodeFromString(QuizFile.serializer(), quizJson) }.getOrNull() }
+            if (file == null || file.questions.isEmpty()) { ui.toast(L.textbookNoTest); return@launch }
+            ui.sheet(L.textbookTestTitle) { TestSetup(c, ui, file) }
         }
     }
 }
@@ -156,6 +155,11 @@ fun TextbookWebScreen(c: Controller, ui: Ui) {
     val scope = rememberCoroutineScope()
     val bridge = remember { TextbookWebBridge(c, ui, scope) }
     val noLink by c.linkLost.collectAsState()
+    // При входе зал не должен показывать прежний слайд книги: заставка учебника, дальше — только выбранное.
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        c.book.close()
+        c.showSlides(L.textbookSplashTitle, listOf(L.textbookSplashTitle + "\n\n" + L.textbookSplashSub), null)
+    }
     androidx.compose.runtime.CompositionLocalProvider(P provides paper) {
         Column(Modifier.fillMaxSize().background(paper.bg).safeDrawingPadding()) {
             Row(Modifier.fillMaxWidth().background(paper.ink).padding(horizontal = T.gutter, vertical = T.gapS), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(T.gap)) {

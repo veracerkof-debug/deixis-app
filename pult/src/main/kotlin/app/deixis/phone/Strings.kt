@@ -895,6 +895,8 @@ object L {
     val edAcceptedNote: String get() = t("Регистр, пробелы по краям и «ё» не важны.", "Katta-kichik harf va chetdagi bo‘shliqlar ahamiyatsiz.", "Case and surrounding spaces do not matter.")
     val edMaxWords: String get() = t("Сколько слов от одного игрока", "Bir o‘yinchidan nechta so‘z", "Words per player")
     // ——— Книги ———
+    val textbookSplashTitle: String get() = t("Интерактивный русский", "Interaktiv rus tili", "Interactive Russian")
+    val textbookSplashSub: String get() = t("Учебник и справочник русского языка", "Rus tili darsligi va ma’lumotnomasi", "A Russian language textbook and reference")
     val textbookNoTest: String get() = t("У этого урока нет теста", "Bu darsda test yo‘q", "This lesson has no test")
     val textbookTestTitle: String get() = t("Тест в зал", "Testni zalga", "Test to the hall")
     val textbookQuestions: String get() = t("Вопросов", "Savollar", "Questions")
