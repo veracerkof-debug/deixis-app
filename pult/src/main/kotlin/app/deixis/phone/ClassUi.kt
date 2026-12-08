@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -111,12 +112,43 @@ private class TeacherModel(private val c: Controller) {
     }
 }
 
+/** Результаты класса слайдами для зала: лучшие сверху, по шесть строк на слайд; первый слайд — заголовок и среднее. */
+internal fun resultSlides(b: ClassBoard): List<String> {
+    val rows = b.rows.filter { it.officialPercent != null }.sortedByDescending { it.officialPercent }
+    val head = b.title + b.averagePercent?.let { "\n" + CL.average + ": " + it + " %" }.orEmpty()
+    if (rows.isEmpty()) return listOf(head)
+    return rows.chunked(6).mapIndexed { page, part ->
+        val lines = part.mapIndexed { i, r -> "${page * 6 + i + 1}. ${r.name} — ${r.officialPercent} %" }
+        (if (page == 0) head + "\n\n" else "") + lines.joinToString("\n")
+    }
+}
+
+/** Точка доступа учителя: Android не отдаёт имя и пароль обычной точки, поэтому они вводятся один раз; QR подключает ученика к сети. */
 @Composable
-fun ClassTeacherScreen(c: Controller) {
+private fun WifiQr(c: Controller) {
+    val prefs = remember { c.platform.prefs("class-wifi") }
+    var ssid by remember { mutableStateOf(prefs.getString("ssid", "") ?: "") }
+    var pass by remember { mutableStateOf(prefs.getString("pass", "") ?: "") }
+    GHead(CL.wifi)
+    c.platform.hotspot?.let { hs -> Group { Cell(L.hotspot, L.hotspotSub, kind = "devs", onClick = { hs.openSettings() }) } }
+    Field(ssid, CL.wifiName) { ssid = it; prefs.edit { putString("ssid", it) } }
+    Field(pass, CL.wifiPass) { pass = it; prefs.edit { putString("pass", it) } }
+    if (ssid.isNotBlank()) {
+        fun esc(x: String) = x.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace(":", "\\:").replace("\"", "\\\"")
+        val payload = if (pass.isBlank()) "WIFI:T:nopass;S:${esc(ssid)};;" else "WIFI:T:WPA;S:${esc(ssid)};P:${esc(pass)};;"
+        androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(top = T.gapS), horizontalArrangement = Arrangement.Center) { Qr(payload) }
+        Note(CL.wifiNote)
+    }
+}
+
+@Composable
+fun ClassTeacherScreen(c: Controller, assignLessonId: String? = null) {
     val m = remember { TeacherModel(c) }
     val scope = rememberCoroutineScope()
     DisposableEffect(Unit) { onDispose { m.close() } }
     LaunchedEffect(m.session) { while (m.session != null) { m.refresh(); delay(POLL_MS) } }
+    // Тест из учебника: класс открывается сразу, задание уже выдано.
+    LaunchedEffect(assignLessonId) { if (assignLessonId != null) { m.open(); if (m.give(assignLessonId)) m.refresh() } }
     val s = m.session
     Column(classCol.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = T.gutter)) {
         if (s == null) {
@@ -132,6 +164,9 @@ fun ClassTeacherScreen(c: Controller) {
             Cell(CL.code, s.code, kind = null, chevron = null)
         }
         Note(CL.webNote)
+        // QR входа в класс и QR точки доступа: ученики наводят камеру, а не вводят адрес.
+        androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(top = T.gapS), horizontalArrangement = Arrangement.Center) { Qr("http://${m.address}/class") }
+        WifiQr(c)
         GHead(CL.anticheat)
         Group {
             SwitchRow(CL.shuffleQ, m.shuffleQuestions) { m.shuffleQuestions = it }
@@ -173,6 +208,7 @@ fun ClassTeacherScreen(c: Controller) {
                 }
             }
             if (b.rows.any { it.flagged }) Note(CL.flagged)
+            Btn(CL.showResults, Modifier.padding(top = T.gapS), icon = "show", kind = BtnKind.TINT, enabled = b.rows.any { it.officialPercent != null }) { c.showSlides(b.title, resultSlides(b), null) }
             Btn(CL.endTask, kind = BtnKind.RED) { s.endTask(); m.refresh() }
         }
         GHead(CL.students)

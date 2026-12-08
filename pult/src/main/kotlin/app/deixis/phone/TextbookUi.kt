@@ -131,6 +131,15 @@ private fun TestSetup(c: Controller, ui: Ui, file: QuizFile) {
             }
         }
     }
+    Btn(L.textbookClass, Modifier.padding(top = T.gapS), icon = "phone") {
+        val picked = file.copy(
+            settings = file.settings.copy(defaultTimeLimitSec = timers[timerIx].takeIf { it > 0 }),
+            questions = file.questions.shuffled().take(counts[countIx]),
+        )
+        val id = c.lessons.create(picked)
+        ui.closeAll(); ui.sheet(L.classTitle, big = true) { ClassTeacherScreen(c, id) }
+    }
+    Note(L.textbookClassNote)
     if (!c.canHostQuiz()) Note(L.quizNoScreen)
     error?.let { Note(it) }
 }

@@ -902,6 +902,8 @@ object L {
     val textbookTimer: String get() = t("Таймер на вопрос", "Savolga taymer", "Timer per question")
     val textbookNoTimer: String get() = t("Без", "Yo‘q", "Off")
     fun secondsShort(n: Int): String = t("$n с", "$n s", "$n s")
+    val textbookClass: String get() = t("Класс: ученики со своих телефонов", "Sinf: o‘quvchilar o‘z telefonlaridan", "Class: students on their phones")
+    val textbookClassNote: String get() = t("Результаты придут на этот телефон; их можно вывести на экран.", "Natijalar shu telefonga keladi; ularni ekranga chiqarish mumkin.", "Results arrive on this phone; they can be shown on the screen.")
     val textbookQr: String get() = t("QR на экран зала", "QR zal ekraniga", "QR on the hall screen")
     val textbookHallOk: String get() = t("Зал: показ идёт отсюда", "Zal: ko‘rsatish shu yerdan", "Hall: shown from here")
     val lessonsAdd: String get() = t("Добавить", "Qo‘shish", "Add")
@@ -2043,6 +2045,11 @@ internal object LSync {
 
 /** Строки «Класса»: русский, узбекский латиницей, английский; без «ты» и «вы». */
 internal object CL {
+    val showResults get() = t("Вывести результаты на экран", "Natijalarni ekranga chiqarish", "Show results on the screen")
+    val wifi get() = t("Wi-Fi для учеников", "O‘quvchilar uchun Wi-Fi", "Wi-Fi for students")
+    val wifiName get() = t("Название сети", "Tarmoq nomi", "Network name")
+    val wifiPass get() = t("Пароль сети (пусто — без пароля)", "Tarmoq paroli (bo‘sh — parolsiz)", "Network password (empty — open)")
+    val wifiNote get() = t("Ученики наводят камеру: телефон подключится к сети. Потом — QR класса выше.", "O‘quvchilar kamerani yo‘naltiradi: telefon tarmoqqa ulanadi. Keyin — yuqoridagi sinf QR.", "Students point the camera: the phone joins the network. Then the class QR above.")
     private fun t(ru: String, uz: String, en: String): String = when (I18n.lang) { Lang.RU -> ru; Lang.UZ -> uz; Lang.EN -> en }
 
     val teacher get() = t("Класс", "Sinf", "Class")
