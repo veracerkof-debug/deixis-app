@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
@@ -168,6 +167,12 @@ object T {
     val progressLine = 3.dp
     /** Колесо мыши: пикселей прокрутки на один щелчок в горизонтальных рядах (полка тем). */
     const val wheelStep = 60f
+    /** Полоса прокрутки на компьютере: толщина, самый короткий бегунок, в покое и под мышью (доли непрозрачности), задержка гашения. */
+    val scrollThick = 8.dp
+    val scrollMin = 32.dp
+    const val scrollRest = 0.25f
+    const val scrollHot = 0.6f
+    const val scrollFade = 400
     val tabLine = 2.dp
     val gapS = 6.dp
     val gapXs = 2.dp
@@ -541,7 +546,7 @@ fun Seg(options: List<String>, selected: Int, modifier: Modifier = Modifier, scr
     val p = P.current
     Row(
         modifier.clip(RoundedCornerShape(T.rSeg)).background(p.fill).padding(T.gapXs)
-            .then(if (scroll) Modifier.horizontalScroll(rememberScrollState()) else Modifier),
+            .then(if (scroll) Modifier.hScroll() else Modifier),
         horizontalArrangement = Arrangement.spacedBy(T.gapXs),
     ) {
         options.forEachIndexed { i, t ->

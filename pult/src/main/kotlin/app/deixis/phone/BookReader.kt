@@ -6,7 +6,6 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -236,7 +235,7 @@ private fun BlockView(c: Controller, s: BookSession.State, b: BookBlock, key: St
             if (b.title.isNotBlank()) Txt(BookText.plain(b.title), T.fLabel, p.l2, FontWeight.SemiBold)
             b.items.forEach { MarkableText(it, key, marks, marking, role, c, T.fSheet, FontWeight.SemiBold, tint = true) }
         }
-        is BTable -> Column(Modifier.horizontalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(T.gapXs)) {
+        is BTable -> Column(Modifier.hScroll(), verticalArrangement = Arrangement.spacedBy(T.gapXs)) {
             if (b.caption.isNotBlank()) Txt(BookText.plain(b.caption), T.fLabel, p.l2)
             if (b.head.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(T.gapS)) { b.head.forEach { Txt(BookText.plain(it), T.fSub, p.tintText, FontWeight.Bold, modifier = Modifier.width(T.readerCell)) } }
             b.rows.forEach { r -> Row(horizontalArrangement = Arrangement.spacedBy(T.gapS)) { r.forEach { Txt(BookText.plain(it.text), T.fSub, modifier = Modifier.width(T.readerCell * it.colspan)) } } }

@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -164,7 +163,7 @@ private fun TopBar(c: Controller, ui: Ui) {
                 .press(label = L.profileNamed(book.current.name), onClick = { ui.sheet(L.profiles) { ProfilesSheet(c, ui) } })
                 .padding(horizontal = T.gap, vertical = T.gapXs),
         )
-        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(T.gapXs, Alignment.End)) {
+        Row(Modifier.weight(1f).hScroll(), horizontalArrangement = Arrangement.spacedBy(T.gapXs, Alignment.End)) {
             val live by c.live.collectAsState()
             val mode by c.mode.collectAsState()
             val onAir = live != null && mode == Mode.NORMAL
@@ -707,7 +706,16 @@ private fun VideoSeek(position: Long, duration: Long, onSeek: (Long) -> Unit) {
 }
 
 /** Подписи, подсказка и отступы вокруг окна «Сейчас» или «Предпросмотр». */
-private val MONITOR_CHROME = 72.dp
+internal val MONITOR_CHROME = 72.dp
+
+/**
+ * Самое узкое место под превью, чтобы [count] окон друг под другом поместились в колонку [col] шириной и [avail] высотой
+ * вместе с подписями: окно ниже квадрата не бывает, поэтому слайд внутри остаётся в своих пропорциях, а лишнее — поля по бокам.
+ */
+internal fun monitorSlotMin(col: androidx.compose.ui.unit.Dp, avail: androidx.compose.ui.unit.Dp, count: Int = 2): Float {
+    val each = (avail - MONITOR_CHROME * count) / count
+    return if (each > 0.dp) maxOf(1f, col / each) else 1f
+}
 
 /** Показ виден в зале: не «Чёрный» и не «Ушёл с экранов» — по этому отмечается слайд «в зале». */
 fun Mode.inHall(): Boolean = this != Mode.BLACK && this != Mode.AWAY

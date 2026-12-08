@@ -64,6 +64,33 @@ fun rememberFolderPicker(onPick: (String) -> Unit): FolderPicker {
     }
 }
 
+// ——— Полосы прокрутки мыши: тонкие, заметнее под курсором ———
+
+@Composable
+private fun scrollbarStyle(): androidx.compose.foundation.ScrollbarStyle {
+    val p = P.current
+    return androidx.compose.foundation.ScrollbarStyle(
+        minimalHeight = T.scrollMin, thickness = T.scrollThick, shape = androidx.compose.foundation.shape.RoundedCornerShape(T.rPill),
+        hoverDurationMillis = T.scrollFade, unhoverColor = p.l3.copy(alpha = T.scrollRest), hoverColor = p.l3.copy(alpha = T.scrollHot),
+    )
+}
+
+@Composable
+fun ScrollbarX(state: androidx.compose.foundation.ScrollState, modifier: Modifier = Modifier) =
+    androidx.compose.foundation.HorizontalScrollbar(androidx.compose.foundation.rememberScrollbarAdapter(state), modifier, style = scrollbarStyle())
+
+@Composable
+fun ScrollbarY(state: androidx.compose.foundation.ScrollState, modifier: Modifier = Modifier) =
+    androidx.compose.foundation.VerticalScrollbar(androidx.compose.foundation.rememberScrollbarAdapter(state), modifier, style = scrollbarStyle())
+
+@Composable
+fun ScrollbarY(state: androidx.compose.foundation.lazy.LazyListState, modifier: Modifier = Modifier) =
+    androidx.compose.foundation.VerticalScrollbar(androidx.compose.foundation.rememberScrollbarAdapter(state), modifier, style = scrollbarStyle())
+
+@Composable
+fun ScrollbarY(state: androidx.compose.foundation.lazy.grid.LazyGridState, modifier: Modifier = Modifier) =
+    androidx.compose.foundation.VerticalScrollbar(androidx.compose.foundation.rememberScrollbarAdapter(state), modifier, style = scrollbarStyle())
+
 /** Esc закрывает шторку и полноэкранный вид, как «Назад» на телефоне. */
 object DesktopBack {
     private val handlers = ArrayList<Pair<() -> Boolean, () -> Unit>>()

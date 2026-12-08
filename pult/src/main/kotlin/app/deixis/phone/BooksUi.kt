@@ -167,7 +167,8 @@ fun LessonPlayer(c: Controller, ui: Ui) {
     }
     // Миниатюры: быстрый переход.
     GHead(L.bookPages)
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(T.gapS)) {
+    val pagesRow = androidx.compose.foundation.lazy.rememberLazyListState()
+    LazyRow(Modifier.mouseScrollX(pagesRow), pagesRow, horizontalArrangement = Arrangement.spacedBy(T.gapS)) {
         itemsIndexed(s.pages) { i, p ->
             if (!s.answers && p.answersOnly) return@itemsIndexed
             val sel = i == s.index

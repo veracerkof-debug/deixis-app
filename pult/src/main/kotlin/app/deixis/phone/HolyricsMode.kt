@@ -336,7 +336,8 @@ fun HolyricsThemeStrip(h: HolyricsSource) {
             T.fSub, if (picked != null) p.tintText else p.l3, modifier = Modifier.weight(1f), lines = 1,
         )
     }
-    LazyRow(contentPadding = PaddingValues(horizontal = T.gutter), horizontalArrangement = Arrangement.spacedBy(T.gapS)) {
+    val ribbon = androidx.compose.foundation.lazy.rememberLazyListState()
+    LazyRow(Modifier.mouseScrollX(ribbon), ribbon, contentPadding = PaddingValues(horizontal = T.gutter), horizontalArrangement = Arrangement.spacedBy(T.gapS)) {
         items(ordered, key = { it.id }) { bg -> ThemeTile(bg, thumbs[bg.id], bg.id == mix) { h.pickMix(bg) } }
     }
 }

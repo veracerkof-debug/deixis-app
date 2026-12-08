@@ -1,7 +1,6 @@
 package app.deixis.phone
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -66,7 +65,7 @@ fun BiblePicker(c: Controller, ui: Ui, edit: LibItem? = null) {
     var more by remember { mutableStateOf(false) }
 
     // Переводы: касание добавляет второй или убирает; первый — основной.
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = T.gap), horizontalArrangement = Arrangement.spacedBy(T.gapS)) {
+    Row(Modifier.fillMaxWidth().hScroll().padding(bottom = T.gap), horizontalArrangement = Arrangement.spacedBy(T.gapS)) {
         modules.forEach { m ->
             val i = selected.indexOf(m.fileName)
             Pill(

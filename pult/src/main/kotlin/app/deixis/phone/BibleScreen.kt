@@ -1,7 +1,6 @@
 package app.deixis.phone
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -92,7 +91,7 @@ fun BibleScreen(c: Controller, ui: Ui) {
 
         // Переводы: быстро на этом экране. Первый — основной; «⇄» меняет их местами.
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = T.gutter, vertical = 4.dp),
+            Modifier.fillMaxWidth().hScroll().padding(horizontal = T.gutter, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(T.gapS), verticalAlignment = Alignment.CenterVertically,
         ) {
             modules.forEach { m ->
@@ -109,7 +108,7 @@ fun BibleScreen(c: Controller, ui: Ui) {
 
         // История: открытые места — одним касанием.
         if (history.isNotEmpty() && !(searchOpen && query.isNotBlank())) Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = T.gutter, vertical = 4.dp),
+            Modifier.fillMaxWidth().hScroll().padding(horizontal = T.gutter, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(T.gapS), verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon("back10", p.l2, T.iconS)

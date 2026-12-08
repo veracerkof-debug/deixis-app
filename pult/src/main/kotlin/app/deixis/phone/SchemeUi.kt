@@ -1,6 +1,5 @@
 package app.deixis.phone
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -37,10 +36,10 @@ fun SchemeControls(c: Controller, b: BScheme, key: String) {
     fun change(f: (SchemeState) -> SchemeState) { scope.launch { c.book.updateScheme(b.id, key, f) } }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(T.gapS)) {
         if (b.title.isNotBlank()) Txt(BookText.plain(b.title), T.fSheet, p.ink, FontWeight.Bold)
-        if (b.variants.size > 1) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(T.gapS)) {
+        if (b.variants.size > 1) Row(Modifier.hScroll(), horizontalArrangement = Arrangement.spacedBy(T.gapS)) {
             b.variants.forEach { x -> Pill(BookText.plain(x.label), tint = x.id == v.id) { change { it.copy(variant = x.id, rows = if (b.reveal == "all") null else SchemeView.rowsOpen(b, it, x).coerceAtMost(x.rows.size)) } } }
         }
-        if (b.layers.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(T.gapS)) {
+        if (b.layers.isNotEmpty()) Row(Modifier.hScroll(), horizontalArrangement = Arrangement.spacedBy(T.gapS)) {
             b.layers.forEach { l -> Pill(BookText.plain(l.label), tint = l.id in on) { change { cur -> val now = SchemeView.layersOn(b, cur); cur.copy(layers = if (l.id in now) now - l.id else now + l.id) } } }
         }
         if (b.reveal != "all") Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(T.gapS)) {

@@ -16,6 +16,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -43,6 +44,19 @@ fun rememberFolderPicker(onPick: (String) -> Unit): FolderPicker {
 /** Кнопка «Назад» Android закрывает шторку и полноэкранный вид. */
 @Composable
 fun BackHandlerOn(enabled: Boolean, onBack: () -> Unit) = BackHandler(enabled, onBack)
+
+/** Полосы прокрутки мыши — только на компьютере; на телефоне листают пальцем, полос нет. */
+@Composable
+fun ScrollbarX(state: androidx.compose.foundation.ScrollState, modifier: Modifier = Modifier) {}
+
+@Composable
+fun ScrollbarY(state: androidx.compose.foundation.ScrollState, modifier: Modifier = Modifier) {}
+
+@Composable
+fun ScrollbarY(state: androidx.compose.foundation.lazy.LazyListState, modifier: Modifier = Modifier) {}
+
+@Composable
+fun ScrollbarY(state: androidx.compose.foundation.lazy.grid.LazyGridState, modifier: Modifier = Modifier) {}
 
 /** Знак ΔΕΙΞΙΣ — тем же шрифтом, что на экране. */
 val Didot: FontFamily get() = app.deixis.receiver.Didot

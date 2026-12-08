@@ -1,9 +1,12 @@
 package app.deixis.phone
 
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.background
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -34,6 +37,7 @@ import app.deixis.core.HAlign
 import app.deixis.core.TextStyle
 import app.deixis.core.VAlign
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 /** Встроенные темы: спокойные, читаемые с последнего ряда. Свои создаются на их основе. */
 val BUILT_IN_THEMES: List<Theme> get() = listOf(
@@ -52,30 +56,58 @@ private val inks: List<Pair<Long, String>> get() = listOf(0xFFFFFFFF to L.cWhite
 private val SAMPLE: String get() = L.sample
 
 /**
- * Колесо мыши листает ряд вбок: на компьютере у горизонтального ряда иначе нет ничего, чем его прокрутить
- * (колесо даёт движение по вертикали). Shift + колесо и боковое колесо работают так же.
+ * Горизонтальный ряд на компьютере: колесо мыши (и Shift + колесо, боковое колесо) и перетаскивание левой кнопкой
+ * листают его вбок; на телефоне касание листает само, мышь не нужна. Колесо уходит ряду, только пока он может
+ * двигаться в эту сторону, иначе его получает страница под ним. Перетаскивание не мешает тому, что уже взяло
+ * жест (ползунок, перенос темы): учитывается лишь событие, которое никто не забрал.
  */
-fun Modifier.wheelScroll(state: ScrollState, scope: kotlinx.coroutines.CoroutineScope): Modifier = pointerInput(state) {
+fun Modifier.mouseScrollX(state: ScrollableState): Modifier = pointerInput(state) {
     awaitPointerEventScope {
+        var start: Offset? = null
+        var dragging = false
         while (true) {
             val e = awaitPointerEvent()
-            if (e.type != PointerEventType.Scroll) continue
-            val d = e.changes.firstOrNull()?.scrollDelta ?: continue
-            val dx = if (d.x != 0f) d.x else d.y
-            scope.launch { state.scrollBy(dx * T.wheelStep) }
-            e.changes.forEach { it.consume() }
+            val ch = e.changes.firstOrNull() ?: continue
+            when (e.type) {
+                PointerEventType.Scroll -> {
+                    val d = ch.scrollDelta
+                    val dx = wheelDelta(d.x, d.y)
+                    if (wheelFits(dx, state.canScrollBackward, state.canScrollForward)) { state.dispatchRawDelta(dx); e.changes.forEach { it.consume() } }
+                }
+                PointerEventType.Press -> if (ch.type == PointerType.Mouse && e.buttons.isPrimaryPressed && !ch.isConsumed) { start = ch.position; dragging = false } else start = null
+                PointerEventType.Move -> {
+                    val from = start
+                    if (from != null && ch.type == PointerType.Mouse && e.buttons.isPrimaryPressed && !ch.isConsumed) {
+                        if (!dragging && abs(ch.position.x - from.x) >= viewConfiguration.touchSlop) dragging = true
+                        if (dragging) { state.dispatchRawDelta(-(ch.position.x - ch.previousPosition.x)); ch.consume() }
+                    }
+                }
+                PointerEventType.Release -> { start = null; dragging = false }
+            }
         }
     }
 }
+
+/** Сдвиг ряда за один щелчок колеса: боковое колесо — как есть, обычное (вертикальное) — вбок. */
+internal fun wheelDelta(dx: Float, dy: Float): Float = (if (dx != 0f) dx else dy) * T.wheelStep
+
+/** Ряду есть куда двигаться в сторону колеса: назад — влево, вперёд — вправо. */
+internal fun wheelFits(delta: Float, canBack: Boolean, canForward: Boolean): Boolean =
+    (delta > 0f && canForward) || (delta < 0f && canBack)
+
+/** Ряд с прокруткой пальцем, колесом и мышью: `Modifier.hScroll()` вместо `horizontalScroll(rememberScrollState())`. */
+@Composable
+fun Modifier.hScroll(state: ScrollState = rememberScrollState()): Modifier = this.mouseScrollX(state).horizontalScroll(state)
 
 /** Ряд тем в «Оформлении»: касание — тема в предпросмотр, удержание — изменить. */
 @Composable
 fun ThemesRow(c: Controller, ui: Ui, current: TextStyle, onPick: (Theme) -> Unit) {
     val themes by c.themes.collectAsState()
     val scroll = rememberScrollState()
-    val scope = rememberCoroutineScope()
+    // Полоса прокрутки на компьютере лежит в нижнем отступе ряда и заметна при наведении; на телефоне её нет.
+    Box(Modifier.fillMaxWidth()) {
     Row(
-        Modifier.fillMaxWidth().wheelScroll(scroll, scope).horizontalScroll(scroll).padding(bottom = T.gutter),
+        Modifier.fillMaxWidth().hScroll(scroll).padding(bottom = T.gutter),
         horizontalArrangement = Arrangement.spacedBy(T.gap),
     ) {
         themes.forEach { t ->
@@ -91,6 +123,8 @@ fun ThemesRow(c: Controller, ui: Ui, current: TextStyle, onPick: (Theme) -> Unit
             }
             Txt(L.newThemeShort, T.fLabel, P.current.l2, modifier = Modifier.padding(top = 6.dp))
         }
+    }
+    ScrollbarX(scroll, Modifier.align(Alignment.BottomCenter).fillMaxWidth())
     }
 }
 

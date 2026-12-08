@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -135,7 +134,7 @@ private fun ConnectForm(h: HolyricsSource, error: String?) {
             L.holyricsNotFound,
             style = TextStyle(fontSize = 13.sp, color = p.l2),
         )
-        else Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        else Row(Modifier.hScroll(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             list.forEach { f -> SmallChip(listOfNotNull(f.name, f.host).joinToString(" · "), selected = host == f.host) { host = f.host } }
         }
     }
@@ -160,7 +159,8 @@ private fun Library(h: HolyricsSource, link: HolyricsLink, onDismiss: () -> Unit
     var showQr by remember { mutableStateOf(false) }
     val themeId by h.themeId.collectAsState()
 
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    val tabsRow = androidx.compose.foundation.lazy.rememberLazyListState()
+    LazyRow(Modifier.mouseScrollX(tabsRow), tabsRow, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         items(Tab.entries.toList()) { t -> SmallChip(t.title, t == tab) { tab = t } }
     }
     Spacer(Modifier.height(8.dp))
@@ -328,7 +328,8 @@ fun HolyricsLiveCard(h: HolyricsSource) {
             "Holyrics · ${c.name} · " + L.slideNofM(c.slideNumber, c.totalSlides),
             Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = TextStyle(fontSize = 13.sp, color = p.l2), maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        val slidesRow = androidx.compose.foundation.lazy.rememberLazyListState()
+        LazyRow(Modifier.mouseScrollX(slidesRow), slidesRow, contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             itemsIndexed(c.slides.orEmpty()) { i, s ->
                 val thumb = live?.previews?.get(s.number)
                 Box(

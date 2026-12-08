@@ -3,6 +3,7 @@ package app.deixis.phone
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,11 +17,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -66,16 +70,27 @@ fun DesktopShow(c: Controller, h: HolyricsSource, ui: Ui) {
             DeskShelf(c, ui)
         }
         Box(Modifier.width(T.hair).fillMaxHeight().background(p.sep))
-        Column(Modifier.width(DESK_RIGHT).fillMaxHeight().verticalScroll(rememberScrollState())) {
-            Monitors(c, ui, stacked = true)
+        // Окна «Сейчас» и «Предпросмотр» делят место над полосой кнопок: полоса всегда видна внизу, окна ужимаются по высоте
+        // в своих пропорциях, а «Тема на ходу» и «Помощник» уходят под них и листаются, только если места не хватило.
+        Column(Modifier.width(DESK_RIGHT).fillMaxHeight()) {
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                val scroll = rememberScrollState()
+                val slotMin = monitorSlotMin(maxWidth - T.gutter * 2, maxHeight - MONITOR_STACK_PAD)
+                Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
+                    CompositionLocalProvider(LocalSlotMin provides slotMin) { Monitors(c, ui, stacked = true) }
+                    DeskTools(c, ui)
+                }
+                ScrollbarY(scroll, Modifier.align(Alignment.CenterEnd).fillMaxHeight())
+            }
             ControlBar(c, ui)
-            DeskTools(c, ui)
         }
     }
 }
 
 private val DESK_SIDE = 280.dp
 private val DESK_RIGHT = 400.dp
+/** Поля колонки окон: отступ сверху, между окнами и снизу (см. `Monitors`, stacked). */
+private val MONITOR_STACK_PAD = 28.dp
 private const val TILE_MIN = 120
 private const val TILE_MAX = 420
 private const val TILE_STEP = 20
@@ -114,7 +129,9 @@ private fun DeskSidebar(c: Controller, ui: Ui, modifier: Modifier) {
             Txt(set?.title ?: L.setlist, T.fBody, weight = FontWeight.SemiBold, modifier = Modifier.weight(1f), lines = 1)
             Icon("down", p.l2, T.iconS)
         }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+        val listState = rememberLazyListState()
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+        LazyColumn(Modifier.fillMaxSize(), listState) {
             itemsIndexed(items) { _, it ->
                 val isLive = live?.source?.itemId == it.id && mode.inHall()
                 val isPre = preview?.source?.itemId == it.id
@@ -132,6 +149,8 @@ private fun DeskSidebar(c: Controller, ui: Ui, modifier: Modifier) {
                     Txt("${c.slidesOf(it).size}", T.fLabel, p.l2)
                 }
             }
+        }
+        ScrollbarY(listState, Modifier.align(Alignment.CenterEnd).fillMaxHeight())
         }
         Row(Modifier.fillMaxWidth().padding(T.gapS), horizontalArrangement = Arrangement.spacedBy(T.gapS)) {
             Pill(L.show, "plus", label = L.show) { ui.sheet(L.show) { ShowMenu(c, ui) } }
@@ -165,8 +184,11 @@ private fun DeskSlides(c: Controller, ui: Ui, modifier: Modifier) {
             Spacer(Modifier.weight(1f))
             Pill(L.edit, "edit", label = L.edit) { ui.sheet(item.title) { ItemMenu(c, ui, item, inSet = true) } }
         }
+        val gridState = rememberLazyGridState()
+        Box(Modifier.weight(1f).fillMaxWidth()) {
         LazyVerticalGrid(
-            GridCells.Adaptive(st.deskTile.coerceIn(TILE_MIN, TILE_MAX).dp), Modifier.weight(1f).fillMaxWidth().ctrlWheel { d -> c.setSettings { it.copy(deskTile = (it.deskTile + d * TILE_STEP).coerceIn(TILE_MIN, TILE_MAX)) } },
+            GridCells.Adaptive(st.deskTile.coerceIn(TILE_MIN, TILE_MAX).dp), Modifier.fillMaxSize().ctrlWheel { d -> c.setSettings { it.copy(deskTile = (it.deskTile + d * TILE_STEP).coerceIn(TILE_MIN, TILE_MAX)) } },
+            state = gridState,
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = T.gutter, vertical = T.gapS),
             horizontalArrangement = Arrangement.spacedBy(T.gap), verticalArrangement = Arrangement.spacedBy(T.gap),
         ) {
@@ -192,6 +214,8 @@ private fun DeskSlides(c: Controller, ui: Ui, modifier: Modifier) {
                     if (label != null) Txt(label, T.fLabel, if (isLive) p.live else if (isPre) p.tintText else p.l2, FontWeight.SemiBold, Modifier.padding(top = T.gapXs), lines = 1)
                 }
             }
+        }
+        ScrollbarY(gridState, Modifier.align(Alignment.CenterEnd).fillMaxHeight())
         }
     }
 }
