@@ -116,15 +116,19 @@ private fun BookReaderBody(c: Controller, ui: Ui) {
         fragments.firstOrNull { it.tab == t }?.let { f -> scope.launch { c.book.showFragment(f.key, f.blocks) } }
     }
     c.book.fragmentIndex = remember(fragments) { fragments.associate { it.key to it.blocks } }
-    Column(Modifier.fillMaxSize().background(p.bg)) {
-        Row(Modifier.fillMaxWidth().padding(start = T.gutter, end = T.gapS, top = T.gap, bottom = T.gapS), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                BookText.plain(s.chapter.kicker).takeIf { it.isNotBlank() }?.let { Txt(it.uppercase(), T.fTag, p.tintText, FontWeight.SemiBold, lines = 1) }
-                Txt(BookText.plain(s.lesson.title), T.fSheet, weight = FontWeight.Bold, lines = 1)
-                Txt(BookText.plain(s.chapter.title), T.fLabel, p.l2, lines = 1)
+    Box(Modifier.fillMaxSize().background(p.bg)) {
+    Column(Modifier.fillMaxSize()) {
+        // Шапка, как в учебнике: «‹ Оглавление» слева, «закончить» справа; под ней «УРОК N  Название».
+        Row(Modifier.fillMaxWidth().padding(horizontal = T.gutter, vertical = T.gapS), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).height(T.pill).press(label = L.bookToc) { ui.reader = false; ui.sheet(BookText.plain(s.book.title)) { BookSheet(c, ui, s.book.id) } }, verticalAlignment = Alignment.CenterVertically) {
+                Txt("‹ " + L.bookToc, T.fSheet, p.tintText, FontWeight.SemiBold, lines = 1)
             }
-            IconBtn("list", L.bookToc) { ui.reader = false; ui.sheet(BookText.plain(s.book.title)) { BookSheet(c, ui, s.book.id) } }
-            IconBtn("close", L.bookEnd) { c.book.close(); ui.reader = false }
+            Pill(L.bookEnd, "close") { c.book.close(); ui.reader = false }
+        }
+        val lessonNo = s.chapter.lessons.indexOfFirst { it.id == s.lesson.id } + 1
+        Row(Modifier.fillMaxWidth().padding(horizontal = T.gutter), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(T.gapS)) {
+            if (lessonNo > 0) Txt(L.bookLessonKicker + " " + lessonNo, T.fTag, p.tintText, FontWeight.Bold, lines = 1)
+            Txt(BookText.plain(s.lesson.title), T.fSheet, weight = FontWeight.Bold, lines = 2, modifier = Modifier.weight(1f))
         }
         // Связь с экраном потеряна: об этом говорим прямо в читалке, зал остаётся на последней странице.
         val noLink by c.linkLost.collectAsState()
@@ -133,14 +137,6 @@ private fun BookReaderBody(c: Controller, ui: Ui) {
                 .semantics { liveRegion = LiveRegionMode.Assertive })
         // Экран зала в уменьшении: то же, что видит зал; указка — касанием и движением по нему.
         ReaderPreview(c, s, tool == Tool.POINT)
-        // Суть урока одной фразой — плашка над вкладками; вкладки — касанием или смахиванием по тексту урока.
-        BookText.plain(s.lesson.summary).takeIf { it.isNotBlank() }?.let { sum ->
-            Txt(sum, T.fLabel, p.l2, modifier = Modifier.fillMaxWidth().padding(horizontal = T.gutter, vertical = T.gapS).clip(RoundedCornerShape(T.rCard)).background(p.fill).padding(horizontal = T.gap, vertical = T.gapS))
-        }
-        if (tabs.size > 1) Seg(
-            tabs.map { t -> tabLabel(t) + " " + fragments.count { it.tab == t } }, tabs.indexOf(tab),
-            Modifier.fillMaxWidth().padding(horizontal = T.gutter, vertical = T.gapS).semantics { contentDescription = L.bookTabsLabel }, scroll = true,
-        ) { pickTab(tabs[it]) }
         Row(Modifier.fillMaxWidth().padding(horizontal = T.gutter, vertical = T.gapS), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(T.gapS)) {
             Seg(listOf(L.bookToolShow, L.bookToolMark, L.bookToolPoint), tool.ordinal, Modifier.weight(1f)) { tool = Tool.entries[it]; if (tool != Tool.POINT) c.book.setPointer(null) }
             // Страницы, части урока, упражнения с ответами, тёмная страница и тренажёр для класса — в одном окне.
@@ -171,6 +167,63 @@ private fun BookReaderBody(c: Controller, ui: Ui) {
                         if (kind != BookKinds.FULL) Txt(app.deixis.core.book.BookTexts.kind(s.book.language, kind), T.fTag, p.tintText, FontWeight.SemiBold)
                         blocks.forEach { block -> BlockView(c, s, block, key, m, tool == Tool.MARK, role, 0) }
                     }
+                }
+            }
+        }
+    }
+    // Кнопка-компас, как в учебнике: «Куда перейти?» — уроки главы, вкладки урока, другие главы.
+    Box(Modifier.align(Alignment.BottomEnd).padding(T.gutter).size(T.readerFab).clip(RoundedCornerShape(T.rPill)).background(p.tint)
+        .press(label = L.bookGoto) { ui.push(L.bookGoto) { BookGoto(c, ui, s, tabs, tab) { pickTab(it) } } }, contentAlignment = Alignment.Center) {
+        Icon("compass", p.onTint)
+    }
+    }
+}
+
+
+/** «Куда перейти?»: уроки этой главы, вкладки урока (2×2) и другие главы. Бумажная палитра, как у учебника. */
+@Composable
+private fun BookGoto(c: Controller, ui: Ui, s: BookSession.State, tabs: List<BookTab>, tab: BookTab, pick: (BookTab) -> Unit) {
+    val scope = rememberCoroutineScope()
+    val dark = c.settings.collectAsState().value.bookDark
+    val paper = remember(dark) { paletteOf(if (dark) "dark" else "paper") }
+    fun go(chapterId: String, lessonId: String) {
+        ui.closeAll()
+        scope.launch { c.book.open(s.book, chapterId, lessonId, dark, 0) }
+    }
+    androidx.compose.runtime.CompositionLocalProvider(P provides paper) {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(T.rCard)).background(paper.bg).padding(vertical = T.gap)) {
+            Txt(BookText.plain(s.chapter.kicker).uppercase(), T.fTag, paper.tintText, FontWeight.SemiBold, Modifier.padding(horizontal = T.gutter))
+            GHead(BookText.plain(s.chapter.title))
+            Group(Modifier.padding(horizontal = T.gutter)) {
+                s.chapter.lessons.forEachIndexed { i, l ->
+                    if (i > 0) Sep(T.gutter)
+                    Cell((i + 1).toString() + ". " + BookText.plain(l.title), null, kind = if (l.id == s.lesson.id) "pres" else null, chevron = null, onClick = { go(s.chapter.id, l.id) })
+                }
+            }
+            GHead(L.bookWhatOpen)
+            val all = listOf(
+                Triple(BookTab.THEORY, L.bookTabTheory, L.bookSubTheory), Triple(BookTab.TRAINER, L.bookTabTrainer, L.bookSubTrainer),
+                Triple(BookTab.EXERCISES, L.bookTabExercises, L.bookSubExercises), Triple(BookTab.TESTS, L.bookTabTests, L.bookSubTests),
+            )
+            all.chunked(2).forEach { row ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = T.gutter).padding(bottom = T.gapS), horizontalArrangement = Arrangement.spacedBy(T.gapS)) {
+                    row.forEach { (t, name, sub) ->
+                        val on = t in tabs
+                        Column(
+                            Modifier.weight(1f).clip(RoundedCornerShape(T.rCard)).background(if (t == tab) paper.tint.copy(alpha = T.devFill) else paper.fill)
+                                .then(if (on) Modifier.press(label = name) { pick(t); ui.closeAll() } else Modifier).padding(T.gap),
+                        ) {
+                            Txt(name, T.fBody, if (on) paper.ink else paper.l2, FontWeight.Bold, lines = 1)
+                            Txt(sub, T.fLabel, paper.l2, lines = 1)
+                        }
+                    }
+                }
+            }
+            GHead(L.bookOtherChapter)
+            Group(Modifier.padding(horizontal = T.gutter)) {
+                s.book.chapters.filter { it.id != s.chapter.id && it.lessons.isNotEmpty() }.forEachIndexed { i, ch ->
+                    if (i > 0) Sep(T.gutter)
+                    Cell(BookText.plain(ch.title), null, kind = null, chevron = null, onClick = { go(ch.id, ch.lessons.first().id) })
                 }
             }
         }

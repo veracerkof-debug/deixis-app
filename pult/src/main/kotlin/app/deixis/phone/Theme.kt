@@ -141,6 +141,7 @@ object T {
     /** Чтение урока: ширина превью зала (доля), полоска «этот отрывок идёт на экран», маркер, ширина колонки таблицы и значка списка. */
     const val readerPreview = 0.72f
     val readerBar = 4.dp
+    val readerFab = 56.dp
     /** Смахивание по вкладкам урока: насколько протянуть палец вбок. */
     val tabSwipe = 40.dp
     val markDot = 28.dp
@@ -315,6 +316,7 @@ private val paths: Map<String, List<Part>> = mapOf(
     "quiz" to listOf(Part(circle(12f, 12f, 9f)), Part("M9.4 9.6a2.6 2.6 0 115.2 0c0 1.7-2.6 2.1-2.6 4"), Part("M12 17.4h.01", width = 2.6f)),
     "show" to listOf(Part("M3 5h18v11H3z"), Part("M8 20h8M12 16v4")),
     "lib" to listOf(Part("M4 4h4v16H4zM10 4h4v16h-4z"), Part("M16.5 4.5l3.5 1-4 15-3.5-1z")),
+    "compass" to listOf(Part(circle(12f, 12f, 9f)), Part("M15.5 8.5l-2 5-5 2 2-5z")),
     "list" to listOf(Part("M8 6h12M8 12h12M8 18h12"), Part(circle(4f, 6f, 1f)), Part(circle(4f, 12f, 1f)), Part(circle(4f, 18f, 1f))),
     "devs" to listOf(Part(rect(2f, 4f, 14f, 10f, 1.5f)), Part(rect(17f, 8f, 5f, 12f, 1f)), Part("M6 18h6")),
     "gear" to listOf(
