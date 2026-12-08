@@ -132,6 +132,17 @@ fun LightScreen(c: Controller) {
     Column(Modifier.fillMaxSize()) {
         Header(L.tabLight) {}
         Column(wide.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = T.gutter)) {
+            // Устройства в сети, которые на запрос света не ответили (старая версия, ТВ): видны, а не пропадают молча.
+            val silent = if (model.asked) online.filter { it.id !in model.lamps } else emptyList()
+            if (silent.isNotEmpty()) {
+                GHead(L.lightUnsupportedHead)
+                Group {
+                    silent.forEachIndexed { i, t ->
+                        if (i > 0) Sep()
+                        Cell(t.name, L.lightUnsupported, kind = t.icon)
+                    }
+                }
+            }
             if (lit.isEmpty()) {
                 Note(if (model.asked) L.lightNone else L.lightSearching, Modifier.padding(top = T.gap))
                 return@Column

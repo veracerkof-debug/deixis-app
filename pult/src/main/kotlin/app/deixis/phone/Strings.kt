@@ -1850,7 +1850,9 @@ object L {
     // ——— Свет (только Deixis Dev) ———
 
     val tabLight: String get() = t("Свет", "Yorug‘lik", "Light")
-    val lightNone: String get() = t("Нет устройств со светом: он работает на экранах Deixis Dev, подключённых к пульту.", "Yorug‘lik qurilmalari yo‘q: u pultga ulangan Deixis Dev ekranlarida ishlaydi.", "No devices with light: it works on Deixis Dev screens connected to the remote.")
+    val lightNone: String get() = t("Нет устройств со светом: светильником может стать экран Deixis (компьютер, телефон) версии 0.10.61 и новее, подключённый к пульту; управляет светом только Deixis Dev.", "Yorug‘lik qurilmalari yo‘q: chiroq bo‘lish uchun pultga ulangan Deixis ekrani (kompyuter, telefon) 0.10.61 yoki yangiroq bo‘lishi kerak; yorug‘likni faqat Deixis Dev boshqaradi.", "No devices with light: a Deixis screen (computer, phone) of version 0.10.61 or newer connected to the remote can be a lamp; only Deixis Dev controls the light.")
+    val lightUnsupportedHead: String get() = t("Без света", "Yorug‘liksiz", "No light")
+    val lightUnsupported: String get() = t("Не отвечает на свет: нужна версия 0.10.61 или новее (ТВ свет не поддерживает)", "Yorug‘likka javob bermayapti: 0.10.61 yoki yangiroq versiya kerak (TV yorug‘likni qo‘llamaydi)", "Does not answer to light: needs version 0.10.61 or newer (TV does not support light)")
     val lightSearching: String get() = t("Поиск устройств…", "Qurilmalar qidirilmoqda…", "Looking for devices…")
     val lightAll: String get() = t("Все сразу", "Hammasi birdan", "All at once")
     val lightAllSub: String get() = t("Управление всеми устройствами", "Barcha qurilmalarni boshqarish", "Controls every device")
