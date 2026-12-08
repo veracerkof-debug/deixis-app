@@ -37,6 +37,7 @@ import kotlinx.coroutines.withContext
 fun BooksSection(c: Controller, ui: Ui) {
     val list by c.books.list.collectAsState()
     val scope = rememberCoroutineScope()
+    val host = LocalHost.current
     // Продолжить: книга, урок и страница; пока книга есть на телефоне. Книга читается только
     val settingsNow = c.settings.collectAsState().value
     val resume = remember(list) { c.lastLesson()?.takeIf { p -> list.any { it.id == p.bookId } } }
@@ -52,7 +53,7 @@ fun BooksSection(c: Controller, ui: Ui) {
         }
         list.forEachIndexed { i, m ->
             if (i > 0 || resume != null) Sep(T.gutter)
-            Cell(m.title, m.subtitle.takeIf { it.isNotBlank() }, kind = "lib", onClick = { ui.sheet(m.title, big = true) { BookSheet(c, ui, m.id) } })
+            Cell(m.title, m.subtitle.takeIf { it.isNotBlank() }, kind = "lib", onClick = { if (m.id == TEXTBOOK_ID && host.textbookWeb != null) ui.web = true else ui.sheet(m.title, big = true) { BookSheet(c, ui, m.id) } })
         }
     }
 }

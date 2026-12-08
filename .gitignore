@@ -12,3 +12,4 @@ __pycache__/
 # Открытая копия книги с ответами — только локально, в репозиторий не кладётся (docs/dev/BOOK.md)
 android/phone/book-plain/
 android/phone/src/devAssets/textbook.deixis-book.json.gz.new
+android/phone/src/devAssets/textbook-web/

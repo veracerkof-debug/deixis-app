@@ -20,6 +20,9 @@ class PhoneHost(private val app: PhoneApp) : PultHost {
         set(v) { app.autoInstallTried = v }
 
 
+    override val textbookWeb: (@Composable (TextbookBridge, androidx.compose.ui.Modifier) -> Unit)? =
+        if (textbookWebBundled(app)) ({ bridge, modifier -> TextbookWebView(app, bridge, modifier) }) else null
+
     override fun openCastSettings() {
         val flags = Intent.FLAG_ACTIVITY_NEW_TASK
         runCatching { app.startActivity(Intent(Settings.ACTION_CAST_SETTINGS).addFlags(flags)) }.onFailure {

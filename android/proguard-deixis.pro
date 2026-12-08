@@ -35,3 +35,7 @@
 -dontwarn reactor.blockhound.**
 -dontwarn java.lang.ProcessHandle
 -dontwarn java.lang.ProcessHandle$Info
+
+# Мост учебника (WebView): методы для страницы вызываются по имени.
+-keepclassmembers class app.deixis.phone.TextbookJs { @android.webkit.JavascriptInterface <methods>; }
+-keepattributes JavascriptInterface

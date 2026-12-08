@@ -81,6 +81,16 @@ jobs:
             exit 1
           fi
           echo "Ключ и пароль подходят друг к другу"
+      - name: Сайт учебника (Dev)
+        if: env.DEIXIS_EDITION == 'dev'
+        shell: bash
+        # Учебник «Интерактивный русский» открывается внутри Dev как сайт, без интернета: берём его сборку для ученика (без ответов к упражнениям).
+        run: |
+          git clone --depth 1 https://github.com/veracerkof-debug/interactive.russian "$RUNNER_TEMP/textbook"
+          (cd "$RUNNER_TEMP/textbook" && python3 tools/build.py)
+          mkdir -p android/phone/src/devAssets/textbook-web
+          cp -r "$RUNNER_TEMP/textbook/www/." android/phone/src/devAssets/textbook-web/
+          du -sh android/phone/src/devAssets/textbook-web
       - name: Сборка
         env:
           DEIXIS_KEYSTORE_PASSWORD: ${{ secrets.DEIXIS_KEYSTORE_PASSWORD }}

@@ -1,5 +1,7 @@
 package app.deixis.phone
 
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import app.deixis.core.SqlSource
 import java.io.File
@@ -283,10 +285,24 @@ interface PultHost {
 
     /** «Сообщить о проблеме», «Есть идея» в настройках. */
 
+    /**
+     * Учебник «Интерактивный русский» как сайт внутри пульта (окно браузера с вшитой копией сайта; null — копии нет
+     * или платформа без окна браузера). Мост [TextbookBridge] принимает от страницы «показать на экран» и «тест».
+     */
+    val textbookWeb: (@Composable (TextbookBridge, Modifier) -> Unit)? get() = null
+
     /** Системные настройки трансляции (Миракаст). */
     fun openCastSettings()
     /** Стать экраном самому (телефон показывает зал). */
     fun becomeScreen()
+}
+
+/** Что страница учебника просит у пульта. Вызовы идут из потока браузера: реализация сама переходит на нужный поток. */
+interface TextbookBridge {
+    /** Показать отрывок на экране зала: [route] — адрес страницы (`ch-zvuki/theory/zv1`), [blocks] — строки вида `h|заголовок`, `p|текст`, `li|пункт`. */
+    fun show(route: String, blocks: List<String>)
+    /** «Тест в зал»: открыть настройку теста урока [route]. */
+    fun test(route: String)
 }
 
 val LocalHost = androidx.compose.runtime.staticCompositionLocalOf<PultHost> { error("PultHost") }

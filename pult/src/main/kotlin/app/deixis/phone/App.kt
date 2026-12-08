@@ -132,6 +132,8 @@ class Ui {
     var full by mutableStateOf<FullSpec?>(null)
     /** Чтение урока книги на весь экран ([BookReaderScreen]). */
     var reader by mutableStateOf(false)
+    /** Учебник как сайт внутри пульта ([TextbookWebScreen]). */
+    var web by mutableStateOf(false)
     internal val toasts = mutableStateListOf<ToastMsg>()
     private var toastId = 0L
 
@@ -236,14 +238,15 @@ private fun Root(c: Controller, h: HolyricsSource, ui: Ui) {
         }
         FullHost(c, ui)
         if (ui.reader) BookReaderScreen(c, ui)
+        if (ui.web) TextbookWebScreen(c, ui)
         SheetHost(ui)
         Toasts(ui)
         ThemeGhost(ui.themeDrag)
         licenseGate?.let { LicenseBar(it); LicenseWall(it, c.platform.edition.appName) }
     }
     if (ui.holyrics) HolyricsDialog(h) { ui.holyrics = false }
-    BackHandlerOn(enabled = ui.sheet != null || ui.full != null || ui.reader) {
-        if (ui.sheet != null) ui.close() else if (ui.full != null) ui.full = null else ui.reader = false
+    BackHandlerOn(enabled = ui.sheet != null || ui.full != null || ui.reader || ui.web) {
+        if (ui.sheet != null) ui.close() else if (ui.full != null) ui.full = null else if (ui.web) ui.web = false else ui.reader = false
     }
 }
 
