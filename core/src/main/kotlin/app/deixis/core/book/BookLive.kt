@@ -18,7 +18,7 @@ object SchemeView {
     fun layersOn(b: BScheme, st: SchemeState): Set<String> = st.layers ?: b.layers.filter { it.default }.map { it.id }.toSet()
     fun rowsOpen(b: BScheme, st: SchemeState, v: SchemeVariant): Int = (st.rows ?: if (b.reveal == "rows" || b.reveal == "cells") 1 else v.rows.size).coerceIn(0, v.rows.size)
 
-    private val MARK = Regex("\\{m([123]?)\\|((?:[^{}\\\\]|\\\\.)*)}")
+    private val MARK = Regex("\\{m([123]?)\\|((?:[^{}\\\\]|\\\\.)*)\\}")
 
     /** Строка ячейки: части отключённых уровней теряют выделение (остаётся их текст). */
     fun cell(text: String, levelsOn: Set<Int>): String =
