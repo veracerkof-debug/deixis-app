@@ -37,6 +37,10 @@
         android:theme="@style/Theme.Deixis"
         android:usesCleartextTraffic="true">
         <activity
+            android:name=".HotspotPermissionActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
             android:exported="true"

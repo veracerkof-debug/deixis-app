@@ -159,6 +159,26 @@ data class Features(
  */
 interface HotspotControl {
     fun openSettings()
+    /** Сеть приложения без интернета: Android сам называет её и задаёт пароль, включается и выключается из Deixis. null — не поддерживается. */
+    val auto: LocalHotspot? get() = null
+    /** Своя сеть с именем и паролем оператора (Wi-Fi Direct, имя начинается с `DIRECT-`). null — не поддерживается. */
+    val custom: LocalHotspot? get() = null
+}
+
+/** Состояние своей сети приложения. */
+sealed interface LocalState {
+    data object Off : LocalState
+    data object Starting : LocalState
+    data class On(val ssid: String, val pass: String) : LocalState
+    /** [reason]: `permission` — нет разрешения, `unsupported`, `busy` или код системы. */
+    data class Failed(val reason: String) : LocalState
+}
+
+/** Сеть, которую приложение включает само. Имя и пароль у [custom] задаёт оператор; у [auto] они приходят от системы. */
+interface LocalHotspot {
+    val state: kotlinx.coroutines.flow.StateFlow<LocalState>
+    fun start(name: String = "", pass: String = "")
+    fun stop()
 }
 
 /** Сканер QR-кода камерой: [Scanner] рисует кадр камеры и отдаёт первую прочитанную строку. Камера включается только пока он на экране. */

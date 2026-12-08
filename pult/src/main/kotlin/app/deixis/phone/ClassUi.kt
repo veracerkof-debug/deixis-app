@@ -123,24 +123,6 @@ internal fun resultSlides(b: ClassBoard): List<String> {
     }
 }
 
-/** Точка доступа учителя: Android не отдаёт имя и пароль обычной точки, поэтому они вводятся один раз; QR подключает ученика к сети. */
-@Composable
-private fun WifiQr(c: Controller) {
-    val prefs = remember { c.platform.prefs("class-wifi") }
-    var ssid by remember { mutableStateOf(prefs.getString("ssid", "") ?: "") }
-    var pass by remember { mutableStateOf(prefs.getString("pass", "") ?: "") }
-    GHead(CL.wifi)
-    c.platform.hotspot?.let { hs -> Group { Cell(L.hotspot, L.hotspotSub, kind = "devs", onClick = { hs.openSettings() }) } }
-    Field(ssid, CL.wifiName) { ssid = it; prefs.edit { putString("ssid", it) } }
-    Field(pass, CL.wifiPass) { pass = it; prefs.edit { putString("pass", it) } }
-    if (ssid.isNotBlank()) {
-        fun esc(x: String) = x.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace(":", "\\:").replace("\"", "\\\"")
-        val payload = if (pass.isBlank()) "WIFI:T:nopass;S:${esc(ssid)};;" else "WIFI:T:WPA;S:${esc(ssid)};P:${esc(pass)};;"
-        androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(top = T.gapS), horizontalArrangement = Arrangement.Center) { Qr(payload) }
-        Note(CL.wifiNote)
-    }
-}
-
 @Composable
 fun ClassTeacherScreen(c: Controller, assignLessonId: String? = null) {
     val m = remember { TeacherModel(c) }
@@ -166,7 +148,7 @@ fun ClassTeacherScreen(c: Controller, assignLessonId: String? = null) {
         Note(CL.webNote)
         // QR входа в класс и QR точки доступа: ученики наводят камеру, а не вводят адрес.
         androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(top = T.gapS), horizontalArrangement = Arrangement.Center) { Qr("http://${m.address}/class") }
-        WifiQr(c)
+        HotspotPanel(c.platform.hotspot)
         GHead(CL.anticheat)
         Group {
             SwitchRow(CL.shuffleQ, m.shuffleQuestions) { m.shuffleQuestions = it }
