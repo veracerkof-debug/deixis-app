@@ -85,7 +85,7 @@ class OverlayGuiTest {
             Thread.sleep(800)
             val c = w.window.contentPane
             return robot.createScreenCapture(Rectangle(c.locationOnScreen.x, c.locationOnScreen.y, c.width, c.height))
-                .also { img -> if (name == "video") dumpShot(name, img); pngDir?.let { d -> d.mkdirs(); ImageIO.write(img, "png", File(d, "$name.png")) } }
+                .also { img -> pngDir?.let { d -> d.mkdirs(); ImageIO.write(img, "png", File(d, "$name.png")) } }
         }
         fun at(img: BufferedImage, fx: Float, fy: Float) = Color(img.getRGB((img.width * fx).toInt(), (img.height * fy).toInt()))
         // Полоса строки у верхнего края, выше букв: текст бежит и может оказаться в любой точке по ширине.
@@ -132,7 +132,7 @@ class OverlayGuiTest {
             val until = System.currentTimeMillis() + 10_000
             while (System.currentTimeMillis() < until && at(v, 0.5f, 0.4f).let { !(it.red > 150 && it.green > 150 && it.blue < 100) }) v = shot("video")
             val mid = at(v, 0.5f, 0.4f)
-            assertTrue(mid.red > 150 && mid.green > 150 && mid.blue < 100, "видео на экране: $mid")
+            assertTrue(mid.red > 150 && mid.green > 150 && mid.blue < 100, "видео на экране: $mid\n${dumpShot("video", v)}")
             assertTrue(red(strip(v)), "бегущая строка над видео: ${strip(v)}")
             assertTrue(blue(at(v, 0.9f, 0.1f)), "логотип над видео: ${at(v, 0.9f, 0.1f)}")
         } finally {
