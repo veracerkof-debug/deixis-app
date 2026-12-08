@@ -228,7 +228,15 @@ jobs:
       - name: Установщик
         run: |
           PKG_NAME=Deixis
-          case "$DEIXIS_EDITION" in education) PKG_NAME="Deixis Education";; teacher) PKG_NAME="Deixis Teacher";; student) PKG_NAME="Deixis Student";; dev) PKG_NAME="Deixis Dev";; esac
+          # У каждой версии свой UpgradeCode Windows: общий делал Dev «обновлением» обычного Deixis (отказ «установлена более новая версия»).
+          # Код обычного Deixis не менять: по нему обновляются уже стоящие установки.
+          WIN_UUID=6f3c1a52-8d0b-4c1e-9a77-2b5e4d1c9f10
+          case "$DEIXIS_EDITION" in
+            education) PKG_NAME="Deixis Education"; WIN_UUID=f348dc70-d1df-4b07-9453-8a4cb089d699;;
+            teacher) PKG_NAME="Deixis Teacher"; WIN_UUID=6fcd18f7-06cb-47a5-9513-38b567c85c63;;
+            student) PKG_NAME="Deixis Student"; WIN_UUID=6fbea884-1d92-408c-8c66-4b80e69ea356;;
+            dev) PKG_NAME="Deixis Dev"; WIN_UUID=27258b48-2ea3-4add-beb4-47218e0f4517;;
+          esac
           args=(
             --type "${{ matrix.type }}"
             --name "$PKG_NAME"
@@ -247,7 +255,7 @@ jobs:
           [ -n "$DISPLAY_CONTENT" ] && { args+=(--java-options '-Ddeixis.display=$APPDIR\..\deixis-display'); content+=(content/deixis-display); }
           [ ${#content[@]} -gt 0 ] && args+=(--app-content "$(IFS=,; echo "${content[*]}")")
           case "${{ runner.os }}" in
-            Windows) args+=(--icon desktop/packaging/deixis.ico --win-menu --win-shortcut --win-dir-chooser --win-upgrade-uuid 6f3c1a52-8d0b-4c1e-9a77-2b5e4d1c9f10) ;;
+            Windows) args+=(--icon desktop/packaging/deixis.ico --win-menu --win-shortcut --win-dir-chooser --win-upgrade-uuid "$WIN_UUID") ;;
             # Полный экран macOS (MacScreen) и имя в меню программы.
             macOS) args+=(--icon desktop/packaging/deixis.icns --java-options "--add-exports=java.desktop/com.apple.eawt=ALL-UNNAMED" --mac-package-name Deixis) ;;
             Linux) args+=(--icon desktop/packaging/deixis.png --linux-shortcut --linux-package-name deixis --linux-package-deps "libvlc5, vlc-plugin-base, vlc-plugin-video-output, libreoffice-impress-nogui | libreoffice-impress, libreoffice-writer-nogui | libreoffice-writer, libreoffice-calc-nogui | libreoffice-calc, fonts-crosextra-carlito, fonts-crosextra-caladea, fonts-liberation2 | fonts-liberation") ;;
