@@ -32,53 +32,48 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Блок «Книги» на вкладке «Уроки»: свои книги, книга из файла, встроенный пример. */
+/** Книги на вкладке «Уроки»: продолжить с места, где остановились, и свои книги — одной группой, без заголовков и подписей. */
 @Composable
 fun BooksSection(c: Controller, ui: Ui) {
     val list by c.books.list.collectAsState()
-    val acts = LocalActs.current
-    val platform = LocalHost.current.platform
     val scope = rememberCoroutineScope()
-    var problems by remember { mutableStateOf<List<app.deixis.core.quiz.QuizIssue>>(emptyList()) }
-    GHead(L.booksTitle)
-    TextbookSyncBar(rememberTextbookSync(c, ui))
-    // Продолжить с места, где остановились: книга, урок и страница; пока книга есть на телефоне. Книга читается только по нажатию.
+    // Продолжить: книга, урок и страница; пока книга есть на телефоне. Книга читается только
     val settingsNow = c.settings.collectAsState().value
     val resume = remember(list) { c.lastLesson()?.takeIf { p -> list.any { it.id == p.bookId } } }
-    if (resume != null) Group(Modifier.padding(top = T.gapS)) {
-        Cell(L.bookResume, resume.title.takeIf { it.isNotBlank() }, "pres", onClick = {
-            scope.launch {
-                val b = withContext(Dispatchers.IO) { c.books.read(resume.bookId) } ?: return@launch
-                c.book.open(b, resume.chapterId, resume.lessonId, settingsNow.bookDark, resume.page); ui.closeAll(); ui.reader = true
-            }
-        })
-    }
-    if (list.isNotEmpty()) Group(Modifier.padding(top = T.gapS)) {
+    if (resume == null && list.isEmpty()) return
+    Group(Modifier.padding(top = T.gap)) {
+        if (resume != null) {
+            Cell(L.bookResume, resume.title.takeIf { it.isNotBlank() }, "pres", onClick = {
+                scope.launch {
+                    val b = withContext(Dispatchers.IO) { c.books.read(resume.bookId) } ?: return@launch
+                    c.book.open(b, resume.chapterId, resume.lessonId, settingsNow.bookDark, resume.page); ui.closeAll(); ui.reader = true
+                }
+            })
+        }
         list.forEachIndexed { i, m ->
-            if (i > 0) Sep(T.gutter)
-            Cell(m.title, listOf(m.subtitle.takeIf { it.isNotBlank() }, L.bookCounts(m.chapters, m.lessons)).filterNotNull().joinToString(" · "), kind = "lib", onClick = { ui.sheet(m.title, big = true) { BookSheet(c, ui, m.id) } })
+            if (i > 0 || resume != null) Sep(T.gutter)
+            Cell(m.title, m.subtitle.takeIf { it.isNotBlank() }, kind = "lib", onClick = { ui.sheet(m.title, big = true) { BookSheet(c, ui, m.id) } })
         }
     }
-    Group(Modifier.padding(top = T.gapS)) {
-        Cell(L.bookSample, L.bookSampleSub, "pres", onClick = { c.books.installSample()?.let { id -> val t = c.books.list.value.firstOrNull { it.id == id }?.title ?: ""; ui.sheet(t) { BookSheet(c, ui, id) } } })
-        Sep(T.gutter)
-        Cell(L.bookFromFile, null, "file", onClick = {
-            problems = emptyList()
-            acts.pick(arrayOf("application/json", "text/plain", "*/*"), false) { item ->
-                val uri = item.uri ?: return@pick
-                scope.launch {
-                    val text = withContext(Dispatchers.IO) { runCatching { platform.open(uri)?.use { it.readNBytes(1024 * 1024 * 100).decodeToString() } }.getOrNull() }
-                    if (text == null) { ui.toast(L.quizNotFound); return@launch }
-                    val (id, report) = withContext(Dispatchers.Default) { c.books.import(text) }
-                    if (id == null) problems = report.errors else ui.toast(L.bookAdded)
-                }
-            }
-        })
+}
+
+/** Книга из файла (JSON, до 100 МБ): ошибки проверки уходят в [onProblems]. */
+fun pickBookFile(c: Controller, ui: Ui, acts: Acts, platform: Platform, scope: kotlinx.coroutines.CoroutineScope, onProblems: (List<app.deixis.core.quiz.QuizIssue>) -> Unit) {
+    onProblems(emptyList())
+    acts.pick(arrayOf("application/json", "text/plain", "*/*"), false) { item ->
+        val uri = item.uri ?: return@pick
+        scope.launch {
+            val text = withContext(Dispatchers.IO) { runCatching { platform.open(uri)?.use { it.readNBytes(1024 * 1024 * 100).decodeToString() } }.getOrNull() }
+            if (text == null) { ui.toast(L.quizNotFound); return@launch }
+            val (id, report) = withContext(Dispatchers.Default) { c.books.import(text) }
+            if (id == null) onProblems(report.errors) else ui.toast(L.bookAdded)
+        }
     }
-    if (problems.isNotEmpty()) {
-        GHead(L.lessonBad)
-        Group { problems.take(6).forEachIndexed { i, it -> if (i > 0) Sep(T.gutter); Cell(L.quizIssue(it.code, it.path), null, "info", chevron = null) } }
-    }
+}
+
+/** Пример-книга из встроенного файла: открывает её оглавление. */
+fun openBookSample(c: Controller, ui: Ui) {
+    c.books.installSample()?.let { id -> val t = c.books.list.value.firstOrNull { it.id == id }?.title ?: ""; ui.sheet(t) { BookSheet(c, ui, id) } }
 }
 
 /**

@@ -887,8 +887,10 @@ object L {
     val edAcceptedNote: String get() = t("Регистр, пробелы по краям и «ё» не важны.", "Katta-kichik harf va chetdagi bo‘shliqlar ahamiyatsiz.", "Case and surrounding spaces do not matter.")
     val edMaxWords: String get() = t("Сколько слов от одного игрока", "Bir o‘yinchidan nechta so‘z", "Words per player")
     // ——— Книги ———
+    val lessonsAdd: String get() = t("Добавить", "Qo‘shish", "Add")
+    val bookSampleShort: String get() = t("Пример книги", "Kitob namunasi", "Sample book")
     val booksTitle: String get() = t("Книги", "Kitoblar", "Books")
-    val myLessons: String get() = t("Мои уроки (викторины)", "Mening darslarim (viktorinalar)", "My lessons (quizzes)")
+    val myLessons: String get() = t("Мои уроки", "Mening darslarim", "My lessons")
     fun bookCounts(ch: Int, l: Int): String = t("глав: $ch, уроков: $l", "boblar: $ch, darslar: $l", "chapters: $ch, lessons: $l")
     fun exercisesShort(n: Int): String = t("упражнений: $n", "mashqlar: $n", "exercises: $n")
     val bookSearchHint: String get() = t("Найти урок или главу", "Dars yoki bobni topish", "Find a lesson or chapter")

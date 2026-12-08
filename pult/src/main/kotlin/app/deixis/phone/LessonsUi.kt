@@ -3,6 +3,8 @@ package app.deixis.phone
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -44,49 +46,55 @@ fun LessonsScreen(c: Controller, ui: Ui) {
     val scope = rememberCoroutineScope()
     var problems by remember { mutableStateOf<List<QuizIssue>>(emptyList()) }
     fun newLesson(file: QuizFile) { val id = c.lessons.create(file); ui.sheet(L.lessonEdit) { LessonEditor(c, ui, id) } }
+    val canEdit = c.can(RoleFeature.LESSON_EDIT)
+    fun lessonFromFile() {
+        problems = emptyList()
+        acts.pick(arrayOf("application/json", "text/plain", "*/*"), false) { item ->
+            val uri = item.uri ?: return@pick
+            scope.launch {
+                val text = withContext(Dispatchers.IO) { runCatching { platform.open(uri)?.use { it.readNBytes(QuizValidator.MAX_FILE_BYTES.toInt() + 1).decodeToString() } }.getOrNull() }
+                if (text == null) { ui.toast(L.quizNotFound); return@launch }
+                val (id, report) = c.lessons.import(text)
+                if (id == null) problems = report.errors else ui.toast(L.lessonQuestionsN(report.quiz?.questions?.size ?: 0))
+            }
+        }
+    }
+    // «+» у учителя: всё добавляемое в одном меню; на экране остаются учебник, класс и свои уроки.
+    fun addMenu() = ui.sheet(L.lessonsAdd) {
+        Group {
+            Cell(L.lessonNew, null, "plus", onClick = { ui.closeAll(); newLesson(blankLesson(L.lessonUntitled)) })
+            Sep(T.gutter)
+            Cell(L.lessonFromFile, null, "file", onClick = { ui.closeAll(); lessonFromFile() })
+            Sep(T.gutter)
+            Cell(L.lessonExample, null, "pres", onClick = { ui.closeAll(); newLesson(sampleLesson()) })
+            Sep(T.gutter)
+            Cell(L.bookFromFile, null, "lib", onClick = { ui.closeAll(); pickBookFile(c, ui, acts, platform, scope) { problems = it } })
+            Sep(T.gutter)
+            Cell(L.bookSampleShort, null, "pres", onClick = { ui.closeAll(); openBookSample(c, ui) })
+        }
+    }
     Column(Modifier.fillMaxSize()) {
         Header(L.tabLessons) {
-            if (c.can(RoleFeature.LESSON_EDIT)) IconBtn("plus", L.lessonNew) { newLesson(blankLesson(L.lessonUntitled)) }
+            if (canEdit) IconBtn("plus", L.lessonsAdd) { addMenu() }
             IconBtn("gear", L.settings) { ui.sheet(L.settings, big = c.platform.features.desktop) { SettingsSheet(c) } }
         }
         Column(wideCol.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = T.gutter)) {
-            // Класс: учитель открывает комнату и раздаёт задания, ученик входит по адресу и коду (сеть по действию, без экрана).
-            GHead(L.classTitle)
-            Group {
-                if (c.isTeacher) Cell(L.classOpen, L.classOpenSub, kind = "quiz", onClick = { ui.sheet(L.classTitle, big = true) { ClassTeacherScreen(c) } })
-                else Cell(L.classJoin, L.classJoinSub, kind = "quiz", onClick = { ui.sheet(L.classTitle, big = true) { ClassStudentScreen(c) } })
-            }
+            // Главное — учебник; обновление учебника и версия — в его оглавлении.
             BooksSection(c, ui)
-            // Ученик читает книги и участвует в играх по QR; свои уроки и загрузка файлов — у учителя.
-            if (!c.can(RoleFeature.LESSON_EDIT)) return@Column
-            GHead(L.myLessons)
-            if (list.isEmpty()) Note(L.lessonsEmpty, Modifier.padding(bottom = T.gap))
-            else {
+            // Класс: учитель открывает комнату и раздаёт задания, ученик входит по адресу и коду (сеть по действию, без экрана).
+            Group(Modifier.padding(top = T.gap)) {
+                if (c.isTeacher) Cell(L.classOpen, null, kind = "quiz", onClick = { ui.sheet(L.classTitle, big = true) { ClassTeacherScreen(c) } })
+                else Cell(L.classJoin, null, kind = "quiz", onClick = { ui.sheet(L.classTitle, big = true) { ClassStudentScreen(c) } })
+            }
+            // Ученик читает книги и участвует в играх по QR; свои уроки — у учителя.
+            if (canEdit && list.isNotEmpty()) {
+                GHead(L.myLessons)
                 Group {
                     list.forEachIndexed { i, m ->
                         if (i > 0) Sep(T.gutter)
                         Cell(m.title.ifBlank { L.lessonUntitled }, L.lessonQuestionsN(m.questions), kind = "quiz", onClick = { ui.sheet(m.title) { LessonMenu(c, ui, m) } })
                     }
                 }
-            }
-            GHead(L.lessonNew)
-            Group {
-                Cell(L.lessonNew, null, "plus", onClick = { newLesson(blankLesson(L.lessonUntitled)) })
-                Sep(T.gutter)
-                Cell(L.lessonFromFile, L.quizNote, "file", onClick = {
-                    problems = emptyList()
-                    acts.pick(arrayOf("application/json", "text/plain", "*/*"), false) { item ->
-                        val uri = item.uri ?: return@pick
-                        scope.launch {
-                            val text = withContext(Dispatchers.IO) { runCatching { platform.open(uri)?.use { it.readNBytes(QuizValidator.MAX_FILE_BYTES.toInt() + 1).decodeToString() } }.getOrNull() }
-                            if (text == null) { ui.toast(L.quizNotFound); return@launch }
-                            val (id, report) = c.lessons.import(text)
-                            if (id == null) problems = report.errors else ui.toast(L.lessonQuestionsN(report.quiz?.questions?.size ?: 0))
-                        }
-                    }
-                })
-                Sep(T.gutter)
-                Cell(L.lessonExample, null, "pres", onClick = { newLesson(sampleLesson()) })
             }
             if (problems.isNotEmpty()) {
                 GHead(L.lessonBad)
@@ -97,6 +105,7 @@ fun LessonsScreen(c: Controller, ui: Ui) {
                     }
                 }
             }
+            Spacer(Modifier.height(T.gap))
         }
     }
 }
