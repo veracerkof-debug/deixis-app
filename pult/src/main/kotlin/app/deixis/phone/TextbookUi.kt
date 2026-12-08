@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -156,7 +157,7 @@ fun TextbookWebScreen(c: Controller, ui: Ui) {
     val bridge = remember { TextbookWebBridge(c, ui, scope) }
     val noLink by c.linkLost.collectAsState()
     androidx.compose.runtime.CompositionLocalProvider(P provides paper) {
-        Column(Modifier.fillMaxSize().background(paper.bg)) {
+        Column(Modifier.fillMaxSize().background(paper.bg).safeDrawingPadding()) {
             Row(Modifier.fillMaxWidth().background(paper.ink).padding(horizontal = T.gutter, vertical = T.gapS), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(T.gap)) {
                 Txt("‹ " + L.back, T.fLabel, paper.bg, FontWeight.SemiBold, Modifier.press(label = L.back) { ui.web = false })
                 Txt(if (noLink) L.bookNoLink else L.textbookHallOk, T.fLabel, if (noLink) Color.White else paper.bg, modifier = Modifier.weight(1f), lines = 1)

@@ -18,9 +18,9 @@ class BookTabsTest {
         )
         val ex = BookExercise("e1", task = "Задание")
         val f = BookTabs.fragments(l, chapter(l, listOf(ex), listOf(BookQuiz("q1", "Тест", questions = emptyList()))), setOf(BookKinds.FULL))
-        assertEquals(listOf(BookTab.THEORY, BookTab.THEORY, BookTab.EXERCISES, BookTab.TRAINER, BookTab.TRAINER, BookTab.TESTS), f.map { it.tab })
-        assertEquals(2, f[0].blocks.size, "заголовок вместе с абзацем")
-        assertTrue(f[2].blocks.first() is BHeading && f[2].blocks.last() is BExerciseRef, "заголовок «Упражнения» на своей вкладке")
+        assertEquals(listOf(BookTab.THEORY, BookTab.EXERCISES, BookTab.TRAINER, BookTab.TRAINER, BookTab.TESTS), f.map { it.tab })
+        assertEquals(3, f[0].blocks.size, "раздел теории — один слайд: заголовок, абзац и таблица")
+        assertTrue(f[1].blocks.first() is BHeading && f[1].blocks.last() is BExerciseRef, "заголовок «Упражнения» на своей вкладке")
         assertEquals(f.map { it.key }.toSet().size, f.size, "ключи различны")
     }
 

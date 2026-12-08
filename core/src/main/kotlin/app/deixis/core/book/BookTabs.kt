@@ -33,17 +33,34 @@ object BookTabs {
             if (kind !in kinds) continue
             lesson.sections.forEachIndexed { si, sec ->
                 if (sec.kind != kind) return@forEachIndexed
-                var head = ArrayList<BookBlock>()
-                var headKey: String? = null
+                // Теория идёт отрывками-разделами: заголовок и всё под ним до следующего заголовка — один слайд (длинный раздел
+                // верстальщик режет на страницы сам). Упражнение, тренажёр и вопросы — каждый своим отрывком на своей вкладке.
+                var group = ArrayList<BookBlock>()
+                var groupKey: String? = null
+                fun flush() {
+                    if (group.isNotEmpty()) out.add(BookFragment(groupKey!!, group.toList(), kind, BookTab.THEORY))
+                    group = ArrayList(); groupKey = null
+                }
                 sec.blocks.forEachIndexed { bi, b ->
-                    if (b is BHeading) { if (headKey == null) headKey = "$si:$bi"; head.add(b); return@forEachIndexed }
+                    if (b is BHeading) {
+                        if (group.any { it !is BHeading }) flush()
+                        if (groupKey == null) groupKey = "$si:$bi"
+                        group.add(b)
+                        return@forEachIndexed
+                    }
+                    val tab = tabOf(b)
+                    if (tab == BookTab.THEORY) {
+                        if (groupKey == null) groupKey = "$si:$bi"
+                        group.add(b)
+                        return@forEachIndexed
+                    }
+                    if (group.any { it !is BHeading }) flush()
                     if (b is BExerciseRef) usedEx.add(b.ref)
                     if (b is BQuizRef) usedQz.add(b.ref)
-                    out.add(BookFragment(headKey ?: "$si:$bi", head + b, kind, tabOf(b)))
-                    head = ArrayList(); headKey = null
+                    out.add(BookFragment(groupKey ?: "$si:$bi", group + b, kind, tab))
+                    group = ArrayList(); groupKey = null
                 }
-                // Заголовок в конце раздела без блока под ним остаётся отрывком теории.
-                if (head.isNotEmpty()) out.add(BookFragment(headKey!!, head.toList(), kind, BookTab.THEORY))
+                flush()
             }
         }
         // Упражнения и наборы вопросов главы, которых в тексте урока нет ссылкой, всё равно лежат на своих вкладках.

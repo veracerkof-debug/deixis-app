@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -116,7 +117,8 @@ private fun BookReaderBody(c: Controller, ui: Ui) {
         fragments.firstOrNull { it.tab == t }?.let { f -> scope.launch { c.book.showFragment(f.key, f.blocks) } }
     }
     c.book.fragmentIndex = remember(fragments) { fragments.associate { it.key to it.blocks } }
-    Box(Modifier.fillMaxSize().background(p.bg)) {
+    // Читалка лежит поверх всего приложения: поля под строку состояния и системную панель берёт сама.
+    Box(Modifier.fillMaxSize().background(p.bg).safeDrawingPadding()) {
     Column(Modifier.fillMaxSize()) {
         // Шапка, как в учебнике: «‹ Оглавление» слева, «закончить» справа; под ней «УРОК N  Название».
         Row(Modifier.fillMaxWidth().padding(horizontal = T.gutter, vertical = T.gapS), verticalAlignment = Alignment.CenterVertically) {
