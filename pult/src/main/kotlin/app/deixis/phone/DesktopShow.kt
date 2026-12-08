@@ -94,6 +94,8 @@ private val MONITOR_STACK_PAD = 28.dp
 private const val TILE_MIN = 120
 private const val TILE_MAX = 420
 private const val TILE_STEP = 20
+/** Мелкие плитки: доля от размера крупных, %. */
+private const val TILE_SMALL_PERCENT = 55
 
 /** Ctrl + колесо над сеткой — размер слайдов (запоминается в настройках). */
 private fun Modifier.ctrlWheel(onStep: (Int) -> Unit): Modifier = pointerInput(Unit) {
@@ -182,12 +184,19 @@ private fun DeskSlides(c: Controller, ui: Ui, modifier: Modifier) {
             Txt(item.title, T.fSheet, weight = FontWeight.Bold, modifier = Modifier.weight(1f, fill = false), lines = 1)
             Txt(slidesText(slides.size), T.fSub, p.l2)
             Spacer(Modifier.weight(1f))
+            SlideViewSeg(c, st.slideView, Modifier.width(T.viewSeg))
             Pill(L.edit, "edit", label = L.edit) { ui.sheet(item.title) { ItemMenu(c, ui, item, inSet = true) } }
         }
+        if (st.slideView == SlideViews.LIST) {
+            DeskSlideList(c, ui, item, slides, Modifier.weight(1f).fillMaxWidth())
+            return@Column
+        }
+        // Мелкие плитки — вдвое-втрое меньше крупных; Ctrl + колесо меняет размер обоих видов сразу.
+        val tile = (if (st.slideView == SlideViews.SMALL) st.deskTile * TILE_SMALL_PERCENT / 100 else st.deskTile).coerceIn(TILE_MIN, TILE_MAX)
         val gridState = rememberLazyGridState()
         Box(Modifier.weight(1f).fillMaxWidth()) {
         LazyVerticalGrid(
-            GridCells.Adaptive(st.deskTile.coerceIn(TILE_MIN, TILE_MAX).dp), Modifier.fillMaxSize().ctrlWheel { d -> c.setSettings { it.copy(deskTile = (it.deskTile + d * TILE_STEP).coerceIn(TILE_MIN, TILE_MAX)) } },
+            GridCells.Adaptive(tile.dp), Modifier.fillMaxSize().ctrlWheel { d -> c.setSettings { it.copy(deskTile = (it.deskTile + d * TILE_STEP).coerceIn(TILE_MIN, TILE_MAX)) } },
             state = gridState,
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = T.gutter, vertical = T.gapS),
             horizontalArrangement = Arrangement.spacedBy(T.gap), verticalArrangement = Arrangement.spacedBy(T.gap),
@@ -217,6 +226,42 @@ private fun DeskSlides(c: Controller, ui: Ui, modifier: Modifier) {
         }
         ScrollbarY(gridState, Modifier.align(Alignment.CenterEnd).fillMaxHeight())
         }
+    }
+}
+
+/** Слайды списком: уменьшенный экран, номер, подпись и текст; тот же жест, что у плиток. */
+@Composable
+private fun DeskSlideList(c: Controller, ui: Ui, item: LibItem, slides: List<Slide>, modifier: Modifier) {
+    val live by c.live.collectAsState()
+    val preview by c.preview.collectAsState()
+    val mode by c.mode.collectAsState()
+    val st by c.settings.collectAsState()
+    val listState = rememberLazyListState()
+    Box(modifier) {
+        LazyColumn(
+            Modifier.fillMaxSize(), state = listState,
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = T.gutter, vertical = T.gapS),
+            verticalArrangement = Arrangement.spacedBy(T.gap),
+        ) {
+            itemsIndexed(slides) { i, s ->
+                val isLive = live?.source?.itemId == item.id && live?.index == i && mode.inHall()
+                val isPre = preview?.source?.itemId == item.id && preview?.index == i
+                val cue = Cue(c.sourceOf(item), i)
+                SlideListRow(
+                    s, item, c.styleFor(cue), i + 1, if (isLive) Frame.LIVE else if (isPre) Frame.PREVIEW_TINT else Frame.NONE,
+                    Modifier.semantics { contentDescription = L.slideN(i + 1) }
+                        .combinedClick(
+                            onClick = { tapSlide(c, ui, item, i) },
+                            onDouble = { if (st.mouseDouble == "preview") c.toPreview(cue) else liveSlide(c, ui, item, i) },
+                        )
+                        .mouseButtons(
+                            onRight = { ui.sheet(item.title + " · " + L.slideN(i + 1)) { SlideMenu(c, ui, item, i) } },
+                            onMiddle = { when (st.mouseMiddle) { "black" -> Hotkeys.run(c, ui, KeyAction.BLACK); "next" -> c.step(1) } },
+                        ),
+                )
+            }
+        }
+        ScrollbarY(listState, Modifier.align(Alignment.CenterEnd).fillMaxHeight())
     }
 }
 

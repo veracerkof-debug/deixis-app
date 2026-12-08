@@ -126,6 +126,8 @@ data class AppSettings(
     val mouseMiddle: String = "black",
     /** Ширина плитки слайда в сетке на компьютере, dp (Ctrl + колесо). */
     val deskTile: Int = 210,
+    /** Вид слайдов: «list» — списком, «big» — крупные плитки, «small» — мелкие, «auto» — как раньше (текст строками, остальное плитками). */
+    val slideView: String = "auto",
     val volumeKeys: Boolean = false,
     val caps: Boolean = false,
     val church: Boolean = false,

@@ -1105,6 +1105,12 @@ object L {
     fun assistantWillSend(tokens: Int): String = t("В запрос уйдёт около $tokens токенов", "So‘rovga taxminan $tokens token ketadi", "The request will carry about $tokens tokens")
     val contactAuthor: String get() = t("Связь", "Aloqa", "Contact")
     val contactAuthorSub: String get() = t("Чат тестеров и связь с автором — откроется в браузере", "Testerlar chati va muallif bilan aloqa — brauzerda ochiladi", "Testers’ chat and contact with the author — opens in the browser")
+    // ——— Вид слайдов ———
+    val slideViewTitle: String get() = t("Вид слайдов", "Slaydlar ko‘rinishi", "Slide view")
+    val viewList: String get() = t("Список", "Ro‘yxat", "List")
+    val viewBig: String get() = t("Крупно", "Yirik", "Large")
+    val viewSmall: String get() = t("Мелко", "Mayda", "Small")
+    val slideViewNote: String get() = t("Списком, крупными или мелкими плитками: на разных экранах удобно разное. Без выбора текст идёт строками, остальное плитками.", "Ro‘yxat, yirik yoki mayda plitkalar: turli ekranlarda turlicha qulay. Tanlanmasa, matn qatorlar bilan, qolgani plitkalar bilan ko‘rsatiladi.", "A list, large or small tiles: different screens suit different views. Without a choice, text goes in rows and the rest in tiles.")
     // ——— Об авторе ———
     val aboutAuthor: String get() = t("Об авторе", "Muallif haqida", "About the author")
     val aboutAuthorSub: String get() = t("Александр Ким и другие его проекты", "Aleksandr Kim va uning boshqa loyihalari", "Alexander Kim and his other projects")

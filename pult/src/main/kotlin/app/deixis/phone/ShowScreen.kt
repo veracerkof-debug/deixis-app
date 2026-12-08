@@ -424,7 +424,7 @@ private fun SetlistPane(c: Controller, ui: Ui, side: (@Composable () -> Unit)? =
                     val open = ui.listSeg == 0 && ui.open == it.id
                     val last = n == items.lastIndex
                     setRow(c, ui, it, n == 0, last && !open, open, live, preview, mode, recent = ui.listSeg == 1)
-                    if (open) slideGrid(c, ui, it, live, preview, mode, last, cols)
+                    if (open) slideGrid(c, ui, it, live, preview, mode, last, cols, st.slideView)
                 }
                 item("end") { Spacer(Modifier.height(24.dp)) }
             }
@@ -464,10 +464,12 @@ private fun LazyListScope.setRow(
     }
 }
 
-private fun LazyListScope.slideGrid(c: Controller, ui: Ui, it: LibItem, live: Cue?, preview: Cue?, mode: Mode, last: Boolean, cols: Int) {
+private fun LazyListScope.slideGrid(c: Controller, ui: Ui, it: LibItem, live: Cue?, preview: Cue?, mode: Mode, last: Boolean, cols: Int, view: String) {
     val slides = c.slidesOf(it)
     // Песня, текст, Писание — строками: номер, подпись и сам текст, без уменьшенного экрана.
-    if (slides.isNotEmpty() && slides.all { s -> s is Slide.Text || s is Slide.Scripture }) {
+    // «Список» — строками всё; «auto» (вид не выбран) — как раньше: только текст строками; «Крупно» и «Мелко» — плитками.
+    val textOnly = slides.isNotEmpty() && slides.all { s -> s is Slide.Text || s is Slide.Scripture }
+    if (slides.isNotEmpty() && (view == SlideViews.LIST || (view == SlideViews.AUTO && textOnly))) {
         slides.forEachIndexed { i, s ->
             item("row:${it.id}:$i") {
                 val isLive = live?.source?.itemId == it.id && live?.index == i && mode.inHall()
@@ -477,18 +479,20 @@ private fun LazyListScope.slideGrid(c: Controller, ui: Ui, it: LibItem, live: Cu
                         .fillMaxWidth().groupCell(false, last && i == slides.lastIndex).background(P.current.fill)
                         .padding(start = T.gutter, end = T.gutter, top = if (i == 0) 4.dp else 0.dp, bottom = if (i == slides.lastIndex) 14.dp else T.gapS),
                 ) {
-                    TextSlideRow(
-                        i + 1, s, if (isLive) Frame.LIVE else if (isPre) Frame.PREVIEW_TINT else Frame.NONE,
-                        Modifier.themeTarget(ui.themeDrag, "slide:${it.id}:$i") { st -> dropped(c, ui, it.id, i, st, it.title) }
-                            .semantics { contentDescription = L.slideN(i + 1) }
-                            .combinedClick(onClick = { tapSlide(c, ui, it, i) }, onDouble = { liveSlide(c, ui, it, i) }),
-                    )
+                    val rowFrame = if (isLive) Frame.LIVE else if (isPre) Frame.PREVIEW_TINT else Frame.NONE
+                    val rowMod = Modifier.themeTarget(ui.themeDrag, "slide:${it.id}:$i") { st -> dropped(c, ui, it.id, i, st, it.title) }
+                        .semantics { contentDescription = L.slideN(i + 1) }
+                        .combinedClick(onClick = { tapSlide(c, ui, it, i) }, onDouble = { liveSlide(c, ui, it, i) })
+                    if (s is Slide.Text || s is Slide.Scripture) TextSlideRow(i + 1, s, rowFrame, rowMod)
+                    else SlideListRow(s, it, c.styleFor(Cue(c.sourceOf(it), i)), i + 1, rowFrame, rowMod)
                 }
             }
         }
         return
     }
-    val rows = slides.indices.chunked(cols)
+    // Мелкие плитки — на две больше в ряд.
+    val perRow = if (view == SlideViews.SMALL) cols + 2 else cols
+    val rows = slides.indices.chunked(perRow)
     rows.forEachIndexed { r, pair ->
         item("grid:${it.id}:$r") {
             Row(
@@ -510,7 +514,7 @@ private fun LazyListScope.slideGrid(c: Controller, ui: Ui, it: LibItem, live: Cu
                         num = i + 1, frame = if (isLive) Frame.LIVE else if (isPre) Frame.PREVIEW_TINT else Frame.NONE,
                     )
                 }
-                repeat(cols - pair.size) { Spacer(Modifier.weight(1f)) }
+                repeat(perRow - pair.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }

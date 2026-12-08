@@ -339,6 +339,9 @@ private fun SettingsShowPage(c: Controller) {
         Sep()
         SwitchRow(L.volumeKeys, st.volumeKeys, kind = "vol") { v -> c.setSettings { it.copy(volumeKeys = v) } }
     }
+    GHead(L.slideViewTitle)
+    SlideViewSeg(c, st.slideView, Modifier.fillMaxWidth())
+    Note(L.slideViewNote)
     GHead(L.logoScreen)
     Seg(listOf("ΔΕΙΞΙΣ", "Δ", "δεῖξις", "Deixis"), LogoStyle.entries.indexOf(st.logo), Modifier.fillMaxWidth()) { i ->
         c.setSettings { it.copy(logo = LogoStyle.entries[i]) }
