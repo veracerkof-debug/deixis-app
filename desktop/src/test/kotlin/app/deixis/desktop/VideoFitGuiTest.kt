@@ -73,7 +73,7 @@ class VideoFitGuiTest {
             val fit = shot("fit-black", VideoFit.FIT, VideoBackdrop.BLACK)
             val cols = redColumns(fit)
             // Вписать: полоса шириной 450·360/640 ≈ 253 по центру, поля чёрные.
-            assertTrue(cols.size in 240..266 && cols.first() in 260..285, "вписано по центру: ${cols.size} столбцов с ${cols.firstOrNull()}; ${player.diagnostics()}")
+            assertTrue(cols.size in 240..266 && cols.first() in 260..285, "вписано по центру: ${cols.size} столбцов с ${cols.firstOrNull()}; снимок центр 0x${Integer.toHexString(fit.getRGB(fit.width / 2, fit.height / 2))}, угол 0x${Integer.toHexString(fit.getRGB(5, 5))}; ${player.diagnostics()}")
             assertTrue(Color(fit.getRGB(20, 225)).let { it.red < 30 && it.green < 30 && it.blue < 30 }, "поля чёрные")
 
             val theme = shot("fit-theme", VideoFit.FIT, VideoBackdrop.THEME, 0xFF18233A) { Color(it.getRGB(20, 225)).blue > 40 }

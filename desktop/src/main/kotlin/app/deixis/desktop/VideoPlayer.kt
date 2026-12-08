@@ -284,7 +284,11 @@ internal class MemoryFrameView : javax.swing.JComponent() {
     init { isOpaque = false }
 
     /** Размер буфера кадра и число принятых кадров: для сообщений падений проверок. */
-    fun describe(): String = "буфер ${image?.width}x${image?.height}, кадров $frames, компонент ${width}x$height"
+    fun describe(): String {
+        val img = image
+        val mid = if (img != null) "0x" + Integer.toHexString(img.getRGB(img.width / 2, img.height / 2)) else "нет"
+        return "буфер ${img?.width}x${img?.height}, центр буфера $mid, кадров $frames, компонент ${width}x$height"
+    }
 
     fun attach(factory: MediaPlayerFactory, player: EmbeddedMediaPlayer) {
         player.videoSurface().set(factory.videoSurfaces().newVideoSurface(object : BufferFormatCallback {
