@@ -579,6 +579,8 @@ private fun SettingsHelpPage(c: Controller) {
         }
     }
     Note(L.reportNote)
+    GHead(L.aboutAuthor)
+    Group { Cell(L.aboutAuthor, L.aboutAuthorSub, kind = "info", onClick = { ui.sheet(L.aboutAuthor) { AuthorSheet() } }) }
     val version = host.version
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp, top = T.gapS)) {
         Mark(T.fPill, P.current.l2)

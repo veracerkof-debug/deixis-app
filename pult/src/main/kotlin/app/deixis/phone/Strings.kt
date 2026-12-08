@@ -1105,6 +1105,24 @@ object L {
     fun assistantWillSend(tokens: Int): String = t("В запрос уйдёт около $tokens токенов", "So‘rovga taxminan $tokens token ketadi", "The request will carry about $tokens tokens")
     val contactAuthor: String get() = t("Связь", "Aloqa", "Contact")
     val contactAuthorSub: String get() = t("Чат тестеров и связь с автором — откроется в браузере", "Testerlar chati va muallif bilan aloqa — brauzerda ochiladi", "Testers’ chat and contact with the author — opens in the browser")
+    // ——— Об авторе ———
+    val aboutAuthor: String get() = t("Об авторе", "Muallif haqida", "About the author")
+    val aboutAuthorSub: String get() = t("Александр Ким и другие его проекты", "Aleksandr Kim va uning boshqa loyihalari", "Alexander Kim and his other projects")
+    val authorName: String get() = t("Александр Ким", "Aleksandr Kim", "Alexander Kim")
+    val authorBio: String get() = t(
+        "Автор Deixis. Делает бесплатные приложения без рекламы и слежки: для музыкантов, школьников и тех, кто показывает на большой экран. Создано автором с помощью Claude.",
+        "Deixis muallifi. Reklama va kuzatuvsiz bepul ilovalar yaratadi: musiqachilar, maktab o‘quvchilari va katta ekranda ko‘rsatuvchilar uchun. Muallif Claude yordamida yaratgan.",
+        "The author of Deixis. Makes free apps with no ads and no tracking: for musicians, schoolchildren and people who present on a big screen. Made by the author with Claude.",
+    )
+    val authorProjects: String get() = t("Другие проекты", "Boshqa loyihalar", "Other projects")
+    val authorMelete: String get() = "Melete"
+    val authorMeleteSub: String get() = t("Практика музыканта: учёт занятий, метроном, тюнер, лупер, медиатека — бесплатно, с открытым кодом", "Musiqachi mashqi: mashg‘ulotlar hisobi, metronom, tyuner, luper, mediateka — bepul, ochiq kodli", "Musician’s practice: session log, metronome, tuner, looper, media library — free and open source")
+    val authorCourse: String get() = t("Интерактивный курс", "Interaktiv kurs", "Interactive Course")
+    val authorCourseSub: String get() = t("Русский язык для школьников 5–11 классов: урок за уроком — читать, потренироваться, проверить себя", "5–11-sinf o‘quvchilari uchun rus tili: dars ketidan dars — o‘qish, mashq qilish, o‘zini tekshirish", "Russian for grades 5–11: lesson by lesson — read, practise, check yourself")
+    val authorTextbook: String get() = t("Интерактивный русский", "Interaktiv rus tili", "Interactive Russian")
+    val authorTextbookSub: String get() = t("Учебник и справочник русского языка: вся теория, схемы, упражнения и словари; работает офлайн", "Rus tili darsligi va ma’lumotnomasi: butun nazariya, sxemalar, mashqlar va lug‘atlar; oflayn ishlaydi", "Russian textbook and reference: all the theory, diagrams, exercises and dictionaries; works offline")
+    val authorMore: String get() = t("Все проекты автора на GitHub", "Muallifning barcha loyihalari GitHub’da", "All the author’s projects on GitHub")
+    val authorOpens: String get() = t("Ссылки открываются в браузере только по нажатию; программа сама в сеть не ходит.", "Havolalar faqat bosilganda brauzerda ochiladi; dastur o‘zi tarmoqqa chiqmaydi.", "Links open in the browser only when tapped; the app itself does not go online.")
     val classTitle: String get() = t("Класс", "Sinf", "Class")
     val classOpen: String get() = t("Открыть класс", "Sinfni ochish", "Open a class")
     val classOpenSub: String get() = t("Ученики входят по адресу и коду, задания идут на их телефоны", "O‘quvchilar manzil va kod bilan kiradi, topshiriqlar telefonlariga keladi", "Students join by address and code; tasks go to their phones")
