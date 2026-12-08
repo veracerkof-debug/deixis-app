@@ -224,6 +224,8 @@ class AndroidPlatform(private val app: Application) : Platform {
 
     /** Раздача установщика: без этого Doze усыпляет Wi-Fi и раздача умирает посреди чужой загрузки. Предел — 2 часа на случай забытого окна. */
     @Synchronized
+    override val metered: Boolean get() = runCatching { app.getSystemService(android.net.ConnectivityManager::class.java).isActiveNetworkMetered }.getOrDefault(true)
+
     @Suppress("DEPRECATION")
     override fun keepAwake(on: Boolean) {
         runCatching {

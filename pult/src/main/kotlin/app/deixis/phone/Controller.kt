@@ -556,6 +556,25 @@ class Controller(val platform: Platform) {
     private val importer = LibraryImport(scope, platform, profiles, data, messages, progress, ::edit, ::editIn)
 
     init {
+        // Deixis Dev: склад установщиков наполняется сам (решение автора 2026-12-08): через минуту после запуска и дальше раз в 12 часов,
+        // не по платной сети; выключается в складе («Качать в фоне»). Целые файлы пропускаются, качается только новое.
+        if (platform.edition == Edition.DEV) scope.launch(Dispatchers.IO) {
+            delay(60_000)
+            while (true) {
+                runCatching {
+                    val pr = platform.prefs("installers")
+                    val now = System.currentTimeMillis()
+                    if (pr.getBoolean("auto", true) && !platform.metered && now - pr.getLong("at", 0L) > INSTALLERS_EVERY_MS) {
+                        pr.edit { putLong("at", now) }
+                        fillInstallers(java.io.File(platform.filesDir, "update-packages").also { it.mkdirs() })
+                    }
+                }
+                delay(60 * 60_000L)
+            }
+        }
+    }
+
+    init {
         // Журналы экранов забираются сами: с проектора или ТВ-бокса их не достать, а разбирать лаги и сбои надо по ним.
         scope.launch(Dispatchers.IO) { delay(10_000); while (true) { runCatching { collectScreenLogs() }; delay(SCREEN_LOG_EVERY_MS) } }
     }
@@ -2395,5 +2414,7 @@ private const val DISCOVERY_NEED_MS = 120_000L
 private const val KNOWN_PROBE_MS = 45_000L
 /** Предупреждение «не сохраняется» — не чаще раза в 30 секунд, а не на каждое изменение. */
 private const val SAVE_WARNING_MS = 30_000L
+/** Склад установщиков Dev докачивается в фоне не чаще раза в это время. */
+private const val INSTALLERS_EVERY_MS = 12 * 60 * 60_000L
 /** Сообщение о сбое фоновой работы — не чаще раза в это время. */
 private const val CRASH_TOAST_MS = 10_000L
