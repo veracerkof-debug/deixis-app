@@ -15,6 +15,17 @@ class FallbackEditionTest {
     private fun json(tag: String) = """[{"tag_name":"$tag","prerelease":${tag.contains("-")},"assets":[]}]"""
 
     @Test
+    fun fallbackFindsEditionAheadOfStableRelease() = kotlinx.coroutines.runBlocking {
+        // Обычный выпуск 0.10.65, а Dev уже 0.10.69: запасной путь не должен остановиться на старом.
+        val got = fallbackReleases("o/r", "dev") { url ->
+            if (url.endsWith("/latest/download/release.json")) json("v0.10.65")
+            else if (url.contains("/v0.10.69-dev/") || url.contains("/v0.10.65-dev/")) json(url.substringAfter("/download/").substringBefore("/"))
+            else throw java.io.IOException("404")
+        }
+        assertEquals("v0.10.69-dev", got.single().tag)
+    }
+
+    @Test
     fun devFallbackFindsTheDevTagOfTheLatestVersion() = kotlinx.coroutines.runBlocking {
         val asked = ArrayList<String>()
         val got = fallbackReleases("o/r", "dev") { url ->

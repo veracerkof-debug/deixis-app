@@ -441,12 +441,16 @@ class GitHubReleases(private val repo: String = REPO) : ReleaseSource {
  * выпуска и пробуется метка «v<версия>-<суффикс>», при отсутствии — на несколько выпусков назад. Не нашли — ошибка:
  * тихое «установлена последняя версия» вводило в заблуждение.
  */
+/** Сколько номеров выше версии обычного выпуска пробуется при запасном поиске выпуска версии (Dev и др.). */
+private const val FALLBACK_AHEAD = 30
+
 suspend fun fallbackReleases(repo: String, edition: String, fetch: suspend (String) -> String): List<Release> {
     val latest = parseReleases(fetch("https://github.com/$repo/releases/latest/download/${GitHubReleases.RELEASE_FILE}"))
     if (edition.isEmpty()) return latest
     val v = parseVersion(latest.firstOrNull()?.version ?: throw java.io.IOException("GitHub: нет выпусков"))!!
     val (major, minor, patch) = Triple(v.getOrElse(0) { 0 }, v.getOrElse(1) { 0 }, v.getOrElse(2) { 0 })
-    for (p in patch downTo (patch - 12).coerceAtLeast(0)) {
+    // Версии Dev выходят чаще обычных: «последний» выпуск GitHub может отставать на много номеров, поэтому ищем и вперёд (сверху вниз — первая находка самая новая).
+    for (p in (patch + FALLBACK_AHEAD) downTo (patch - 12).coerceAtLeast(0)) {
         val ok = runCatching { parseReleases(fetch("https://github.com/$repo/releases/download/v$major.$minor.$p-$edition/${GitHubReleases.RELEASE_FILE}")) }.getOrNull()
         if (!ok.isNullOrEmpty()) return ok
     }
