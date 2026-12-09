@@ -9,6 +9,24 @@
   function vh() { document.documentElement.style.setProperty('--dxh', window.innerHeight + 'px'); }
   vh();
   window.addEventListener('resize', vh);
+  // Шторки сайта («Куда перейти?», содержание) в окне WebView уезжали вниз за край экрана: после появления сверяем положение с реальной высотой окна и поднимаем.
+  function fitSheet(s) {
+    var H = window.innerHeight, r = s.getBoundingClientRect();
+    s.style.maxHeight = Math.max(H - 24, 200) + 'px';
+    r = s.getBoundingClientRect();
+    if (r.bottom > H + 1) s.style.bottom = Math.round(r.bottom - H) + 'px';
+    else if (r.top >= H - 8) s.style.bottom = '0px';
+  }
+  new MutationObserver(function (ms) {
+    ms.forEach(function (m) {
+      m.addedNodes.forEach(function (n) {
+        if (n.nodeType === 1 && n.classList.contains('sheet')) {
+          fitSheet(n);
+          requestAnimationFrame(function () { fitSheet(n); setTimeout(function () { if (n.isConnected) fitSheet(n); }, 250); });
+        }
+      });
+    });
+  }).observe(document.body, { childList: true });
   var st = document.createElement('style');
   st.textContent =
     '.trail{max-height:max(calc(var(--dxh,100vh) - 166px),420px)!important}' +
