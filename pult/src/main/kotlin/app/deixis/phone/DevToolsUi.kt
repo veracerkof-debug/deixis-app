@@ -55,6 +55,7 @@ fun DevToolsSheet(c: Controller, t: Target) {
     var query by remember { mutableStateOf("") }
     var shown by remember { mutableIntStateOf(PAGE) }
     var tick by remember { mutableIntStateOf(0) }
+    var tab by remember { mutableIntStateOf(0) }
     var auto by remember { mutableStateOf(false) }
     val levels = listOf(Log.Level.DEBUG, Log.Level.INFO, Log.Level.WARN, Log.Level.ERROR)
 
@@ -79,85 +80,91 @@ fun DevToolsSheet(c: Controller, t: Target) {
         return
     }
 
-    GHead(L.devSpecs)
-    val s = i.system
-    Group {
-        Cell(i.device, listOf(i.platform, "Deixis ${i.appVersion}", i.edition).filter { it.isNotBlank() }.joinToString(" · "), chevron = null)
-        Sep(T.gutter)
-        Cell(L.devSystem, "${s.os} · ${s.arch} · ${s.runtime}", chevron = null)
-        Sep(T.gutter)
-        Cell(L.devCpu, "${s.cpu} · ${L.devCores(s.cores)}" + if (s.load >= 0) " · ${L.devLoad} ${"%.2f".format(Locale.ROOT, s.load)}" else "", chevron = null)
-        Sep(T.gutter)
-        Cell(L.devHeap, "${devMb(s.heapUsed)} / ${devMb(s.heapMax)}", chevron = null)
-        if (s.ramTotal > 0) { Sep(T.gutter); Cell(L.devRam, "${L.devFree} ${devMb(s.ramFree)} / ${devMb(s.ramTotal)}", chevron = null) }
-        if (s.diskTotal > 0) { Sep(T.gutter); Cell(L.devDisk, "${L.devFree} ${devMb(s.diskFree)} / ${devMb(s.diskTotal)}", chevron = null) }
-        Sep(T.gutter)
-        Cell(L.devShowFiles, "${devMb(i.storageUsed)} / ${devMb(i.storageLimit)}", chevron = null)
-        Sep(T.gutter)
-        Cell(L.devUptime, uptime(s.uptimeSec), chevron = null)
-        Sep(T.gutter)
-        Cell(L.devNetwork, s.network.joinToString("\n").ifEmpty { L.devNone }, chevron = null)
-    }
+    Seg(listOf(DT.tabOverview, L.devSpecs, L.devLog), tab, Modifier.fillMaxWidth().padding(bottom = T.gap)) { tab = it }
+    if (tab == 0) {
+        // i18n:off
+        Group {
+            Cell(L.devSettingsTitle, L.devSettingsSub, kind = "info", onClick = { ui.push(L.devSettingsTitle) { DeviceSettingsSheet(c, t) } })
+            Sep(T.gutter)
+            Cell("Файлы устройства", "Смотреть, забрать текст, положить, удалить — папка данных «${i.device}»", kind = "info", onClick = { ui.push("Файлы устройства") { DevFilesSheet(c, t) } })
+            Sep(T.gutter)
+            Cell("Обновить устройство без интернета", "Установщик с этого устройства — на «${i.device}»", kind = "info", onClick = { ui.push("Обновление без интернета") { UpdatePushSheet(c, t, i) } })
+            Sep(T.gutter)
+            Cell("Склад установщиков", "Все сборки (телефон, ТВ, Windows, Mac, Linux) хранятся здесь и уходят по Wi-Fi", kind = "info", onClick = { ui.push("Склад установщиков") { InstallersSheet(c) } })
+        }
+        // i18n:on
 
-    GHead(L.devSettingsTitle)
-    Group { Cell(L.devSettingsTitle, L.devSettingsSub, kind = "info", onClick = { ui.push(L.devSettingsTitle) { DeviceSettingsSheet(c, t) } }) }
-
-    // i18n:off
-    GHead("Файлы")
-    Group { Cell("Файлы устройства", "Смотреть, забрать текст, положить, удалить — папка данных «${i.device}»", kind = "info", onClick = { ui.push("Файлы устройства") { DevFilesSheet(c, t) } }) }
-    GHead("Обновление")
-    Group { Cell("Обновить устройство без интернета", "Установщик с этого устройства — на «${i.device}»", kind = "info", onClick = { ui.push("Обновление без интернета") { UpdatePushSheet(c, t, i) } }) }
-    Group { Cell("Склад установщиков", "Все сборки (телефон, ТВ, Windows, Mac, Linux) хранятся здесь и уходят по Wi-Fi", kind = "info", onClick = { ui.push("Склад установщиков") { InstallersSheet(c) } }) }
-    // i18n:on
-
-    GHead(L.devNow)
-    Group {
-        Cell(L.devShowing, i.showing, chevron = null)
-        Sep(T.gutter)
-        Cell(L.devRemotes(i.connected.size, i.viewers), i.connected.joinToString("\n") { it.sender + if (it.address.isNotBlank()) " · ${it.address}" else "" }.ifEmpty { L.devNone }, chevron = null)
-    }
-
-    GHead(L.devLog)
-    val st = i.log
-    Note("${L.devLogOnDisk}: ${devMb(st.diskUsed)} / ${devMb(st.diskLimit)} · ${L.devLogInMemory}: ${st.memoryEntries} · ${L.devLogLevel}: ${st.minLevel}")
-    Seg(listOf(L.devLvlAll, L.devLvlInfo, L.devLvlWarn, L.devLvlError), level, Modifier.fillMaxWidth().padding(top = T.gapS)) { level = it; shown = PAGE }
-    Spacer(Modifier.height(T.gapS))
-    Field(query, L.devFilterHint) { query = it; shown = PAGE }
-    Group(Modifier.padding(top = T.gap)) { SwitchRow(L.devAuto, auto) { auto = it } }
-
-    val entries = log?.entries.orEmpty().asReversed()
-    if (entries.isEmpty()) Note(L.devLogEmpty, Modifier.padding(top = T.gap))
-    else Group(Modifier.padding(top = T.gap)) {
-        entries.forEachIndexed { n, e ->
-            if (n > 0) Sep(T.gutter)
-            Cell(
-                e.message.lineSequence().firstOrNull().orEmpty(), "${STAMP.format(Date(e.at))} · ${e.level.name} · ${e.tag}",
-                kind = when (e.level) { Log.Level.ERROR -> "close"; Log.Level.WARN -> "info"; else -> null },
-                chevron = null,
-                onClick = { host.platform.copyText(e.toString() + e.message.lineSequence().drop(1).joinToString("") { "\n$it" }); ui.toast(L.copied) },
-            )
+        GHead(L.devNow)
+        Group {
+            Cell(L.devShowing, i.showing, chevron = null)
+            Sep(T.gutter)
+            Cell(L.devRemotes(i.connected.size, i.viewers), i.connected.joinToString("\n") { it.sender + if (it.address.isNotBlank()) " · ${it.address}" else "" }.ifEmpty { L.devNone }, chevron = null)
         }
     }
-    if (entries.size >= shown) {
-        Btn(L.devMore, Modifier.fillMaxWidth().padding(top = T.gapS), icon = "refresh") { shown += PAGE }
-    }
-
-    Spacer(Modifier.height(T.gap))
-    Btn(L.devRefresh, Modifier.fillMaxWidth(), icon = "refresh") { tick++ }
-    Spacer(Modifier.height(T.gapS))
-    Btn(L.devCopyLog, Modifier.fillMaxWidth(), icon = "copy", enabled = entries.isNotEmpty()) {
-        host.platform.copyText(entries.asReversed().joinToString("\n") { it.toString() })
-        ui.toast(L.copied)
-    }
-    Spacer(Modifier.height(T.gapS))
-    Btn(L.devShareFile, Modifier.fillMaxWidth(), icon = "send", kind = BtnKind.TINT) {
-        scope.launch {
-            val text = withContext(Dispatchers.IO) { c.clientOf(t)?.devLogFile() }
-            if (text == null) ui.toast(L.failedShort)
-            else runCatching { host.platform.shareFile(L.devTitle, "deixis-${i.platform}-log.txt", text) }.onFailure { ui.toast(it.message ?: L.failedShort) }
+    if (tab == 1) {
+        GHead(L.devSpecs)
+        val s = i.system
+        Group {
+            Cell(i.device, listOf(i.platform, "Deixis ${i.appVersion}", i.edition).filter { it.isNotBlank() }.joinToString(" · "), chevron = null)
+            Sep(T.gutter)
+            Cell(L.devSystem, "${s.os} · ${s.arch} · ${s.runtime}", chevron = null)
+            Sep(T.gutter)
+            Cell(L.devCpu, "${s.cpu} · ${L.devCores(s.cores)}" + if (s.load >= 0) " · ${L.devLoad} ${"%.2f".format(Locale.ROOT, s.load)}" else "", chevron = null)
+            Sep(T.gutter)
+            Cell(L.devHeap, "${devMb(s.heapUsed)} / ${devMb(s.heapMax)}", chevron = null)
+            if (s.ramTotal > 0) { Sep(T.gutter); Cell(L.devRam, "${L.devFree} ${devMb(s.ramFree)} / ${devMb(s.ramTotal)}", chevron = null) }
+            if (s.diskTotal > 0) { Sep(T.gutter); Cell(L.devDisk, "${L.devFree} ${devMb(s.diskFree)} / ${devMb(s.diskTotal)}", chevron = null) }
+            Sep(T.gutter)
+            Cell(L.devShowFiles, "${devMb(i.storageUsed)} / ${devMb(i.storageLimit)}", chevron = null)
+            Sep(T.gutter)
+            Cell(L.devUptime, uptime(s.uptimeSec), chevron = null)
+            Sep(T.gutter)
+            Cell(L.devNetwork, s.network.joinToString("\n").ifEmpty { L.devNone }, chevron = null)
         }
     }
-    Note(L.devPrivacy)
+    if (tab == 2) {
+        GHead(L.devLog)
+        val st = i.log
+        Note("${L.devLogOnDisk}: ${devMb(st.diskUsed)} / ${devMb(st.diskLimit)} · ${L.devLogInMemory}: ${st.memoryEntries} · ${L.devLogLevel}: ${st.minLevel}")
+        Seg(listOf(L.devLvlAll, L.devLvlInfo, L.devLvlWarn, L.devLvlError), level, Modifier.fillMaxWidth().padding(top = T.gapS)) { level = it; shown = PAGE }
+        Spacer(Modifier.height(T.gapS))
+        Field(query, L.devFilterHint) { query = it; shown = PAGE }
+        Group(Modifier.padding(top = T.gap)) { SwitchRow(L.devAuto, auto) { auto = it } }
+
+        val entries = log?.entries.orEmpty().asReversed()
+        if (entries.isEmpty()) Note(L.devLogEmpty, Modifier.padding(top = T.gap))
+        else Group(Modifier.padding(top = T.gap)) {
+            entries.forEachIndexed { n, e ->
+                if (n > 0) Sep(T.gutter)
+                Cell(
+                    e.message.lineSequence().firstOrNull().orEmpty(), "${STAMP.format(Date(e.at))} · ${e.level.name} · ${e.tag}",
+                    kind = when (e.level) { Log.Level.ERROR -> "close"; Log.Level.WARN -> "info"; else -> null },
+                    chevron = null,
+                    onClick = { host.platform.copyText(e.toString() + e.message.lineSequence().drop(1).joinToString("") { "\n$it" }); ui.toast(L.copied) },
+                )
+            }
+        }
+        if (entries.size >= shown) {
+            Btn(L.devMore, Modifier.fillMaxWidth().padding(top = T.gapS), icon = "refresh") { shown += PAGE }
+        }
+
+        Spacer(Modifier.height(T.gap))
+        Btn(L.devRefresh, Modifier.fillMaxWidth(), icon = "refresh") { tick++ }
+        Spacer(Modifier.height(T.gapS))
+        Btn(L.devCopyLog, Modifier.fillMaxWidth(), icon = "copy", enabled = entries.isNotEmpty()) {
+            host.platform.copyText(entries.asReversed().joinToString("\n") { it.toString() })
+            ui.toast(L.copied)
+        }
+        Spacer(Modifier.height(T.gapS))
+        Btn(L.devShareFile, Modifier.fillMaxWidth(), icon = "send", kind = BtnKind.TINT) {
+            scope.launch {
+                val text = withContext(Dispatchers.IO) { c.clientOf(t)?.devLogFile() }
+                if (text == null) ui.toast(L.failedShort)
+                else runCatching { host.platform.shareFile(L.devTitle, "deixis-${i.platform}-log.txt", text) }.onFailure { ui.toast(it.message ?: L.failedShort) }
+            }
+        }
+        Note(L.devPrivacy)
+    }
 }
 
 /**
@@ -218,6 +225,77 @@ fun DeviceSettingsSheet(c: Controller, t: Target) {
     }
     Spacer(Modifier.height(T.gapS))
     Btn(L.devSetReset, Modifier.fillMaxWidth(), icon = "refresh", enabled = draft != app.deixis.core.DeviceSettings()) { name = ""; start = 0; volume = 100 }
+}
+
+/** Состояние обновления сайта учебника: общее для проверки при запуске (Wi-Fi) и кнопки в «Обновлениях». */
+object TextbookSiteStatus {
+    var newer by androidx.compose.runtime.mutableStateOf<Boolean?>(null)
+    var busy by androidx.compose.runtime.mutableStateOf(false)
+    var progress by androidx.compose.runtime.mutableStateOf("")
+    var version by androidx.compose.runtime.mutableStateOf("")
+}
+
+/** В «Обновлениях»: учебник (сайт и книга для показа) и другие версии приложения. Сеть — по кнопке; проверка при запуске — только на Wi-Fi и без загрузки. */
+@Composable
+fun UpdatesDevSection(c: Controller) {
+    val host = LocalHost.current
+    val ui = LocalUi.current
+    val scope = rememberCoroutineScope()
+    val site = host.textbookSite
+    val sync = rememberTextbookSync(c, ui)
+    if (sync != null) {
+        val s = TextbookSiteStatus
+        GHead(DT.textbook)
+        Group {
+            if (site != null) {
+                Cell(DT.site, when {
+                    s.busy -> s.progress
+                    s.newer == true -> DT.siteNewer
+                    s.version.isNotBlank() -> DT.siteVersion(s.version)
+                    else -> DT.siteBundled
+                }, chevron = null)
+                Sep(T.gutter)
+            }
+            Cell(DT.book, if (sync.busy) sync.progress else if (sync.have.isBlank()) L.tbNotLoaded else L.tbVersion(sync.have), chevron = null)
+        }
+        Btn(DT.updateTextbook, Modifier.fillMaxWidth().padding(top = T.gap), icon = "refresh", kind = if (s.newer == true) BtnKind.TINT else BtnKind.PLAIN, enabled = !s.busy && !sync.busy) {
+            if (site == null) { sync.run(); return@Btn }
+            s.busy = true; s.progress = DT.siteChecking
+            scope.launch {
+                val v = withContext(Dispatchers.IO) { site.update { d, n -> s.progress = DT.siteDownloading(d, n) } }
+                s.busy = false; s.progress = ""
+                if (v == null) ui.toast(DT.siteFailed)
+                else { s.version = v; s.newer = false; ui.toast(DT.siteDone) }
+                sync.run()
+            }
+        }
+        Note(DT.textbookNote)
+    }
+    if (c.platform.edition == Edition.DEV) {
+        GHead(DT.others)
+        Group { Cell(DT.installers, DT.installersSub, kind = "info", onClick = { ui.push(DT.installers) { InstallersSheet(c) } }) }
+    }
+}
+
+private object DT {
+    // i18n:off
+    val tabOverview get() = tr("Обзор", "Umumiy", "Overview")
+    val textbook get() = tr("Учебник", "Darslik", "Textbook")
+    val site get() = tr("Сайт учебника", "Darslik sayti", "Textbook site")
+    val book get() = tr("Книга для показа", "Ko‘rsatuv kitobi", "Book for the show")
+    val siteBundled get() = tr("Вшитая в приложение", "Ilovaga o‘rnatilgan", "Built into the app")
+    val siteNewer get() = tr("Есть новая версия", "Yangi versiya bor", "A newer version is available")
+    fun siteVersion(v: String) = tr("Версия $v", "Versiya $v", "Version $v")
+    val siteChecking get() = tr("Проверка…", "Tekshirilmoqda…", "Checking…")
+    fun siteDownloading(d: Int, n: Int) = tr("Загрузка $d из $n", "Yuklanmoqda $d / $n", "Downloading $d of $n")
+    val siteFailed get() = tr("Не удалось обновить учебник: прежний остаётся", "Darslikni yangilab bo‘lmadi: avvalgisi qoladi", "Could not update the textbook: the old one stays")
+    val siteDone get() = tr("Учебник обновлён", "Darslik yangilandi", "Textbook updated")
+    val updateTextbook get() = tr("Обновить учебник", "Darslikni yangilash", "Update textbook")
+    val textbookNote get() = tr("Скачивается с GitHub по кнопке (около 30 МБ при первом обновлении). При запуске на Wi-Fi приложение только проверяет, есть ли новое.", "GitHub’dan tugma bosilganda yuklanadi (birinchi marta taxminan 30 MB). Wi-Fi’da ishga tushganda faqat yangisi borligini tekshiradi.", "Downloaded from GitHub on tap (about 30 MB the first time). On Wi-Fi at launch the app only checks whether there is something new.")
+    val others get() = tr("Другие версии", "Boshqa versiyalar", "Other versions")
+    val installers get() = tr("Установщики для других устройств", "Boshqa qurilmalar uchun o‘rnatgichlar", "Installers for other devices")
+    val installersSub get() = tr("Телефон, ТВ, Windows, Mac, Linux: скачать и раздать по Wi-Fi", "Telefon, TV, Windows, Mac, Linux: yuklab Wi-Fi orqali tarqatish", "Phone, TV, Windows, Mac, Linux: download and share over Wi-Fi")
+    // i18n:on
 }
 
 private const val VOLUME_STEP = 10
@@ -306,3 +384,4 @@ val L.devSetAreaFull: String get() = tr("Весь экран", "Butun ekran", "F
 val L.devSetAreaCustom: String get() = tr("Задана", "Belgilangan", "Set")
 val L.devSetReset: String get() = tr("Вернуть умолчания", "Standartga qaytarish", "Restore defaults")
 // i18n:on
+

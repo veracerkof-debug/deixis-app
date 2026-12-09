@@ -265,7 +265,7 @@ private fun SettingsBody(c: Controller, tab: SetTab) {
         SetTab.CTL -> SettingsControlsPage(c)
         SetTab.DATA -> SettingsDataPage(c)
         SetTab.ASSIST -> SettingsAssistantPage(c)
-        SetTab.UPDATE -> UpdatesSection()
+        SetTab.UPDATE -> { UpdatesSection(); UpdatesDevSection(c) }
         SetTab.HELP -> SettingsHelpPage(c)
     }
 }

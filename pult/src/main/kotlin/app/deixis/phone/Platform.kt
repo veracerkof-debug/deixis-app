@@ -315,6 +315,9 @@ interface PultHost {
      */
     val textbookWeb: (@Composable (TextbookBridge, Modifier) -> Unit)? get() = null
 
+    /** Свежая копия сайта учебника, скачанная с GitHub Pages (важнее вшитой); null — сайт не вшит. */
+    val textbookSite: TextbookSite? get() = null
+
     /** Системные настройки трансляции (Миракаст). */
     fun openCastSettings()
     /** Стать экраном самому (телефон показывает зал). */

@@ -101,6 +101,12 @@ fun UpdatesEffects(c: Controller, ui: Ui) {
     }
     val s by app.updates.state.collectAsState()
     val live by c.live.collectAsState()
+    // Сайт учебника: версия на устройстве и проверка «есть ли новее» только на Wi-Fi, без загрузки.
+    LaunchedEffect(Unit) {
+        val site = app.textbookSite ?: return@LaunchedEffect
+        TextbookSiteStatus.version = site.version()
+        if (!app.platform.metered) TextbookSiteStatus.newer = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { site.hasNewer() }
+    }
     LaunchedEffect(s.phase, live) {
         // Один раз на версию: если оператор отменил окно установки, не спрашивать снова до кнопки.
         if (s.phase == "ready" && s.settings.mode == UpdateMode.AUTO && live == null && app.autoInstallTried != s.available) {

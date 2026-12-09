@@ -29,7 +29,7 @@ private fun mime(path: String): String = when (path.substringAfterLast('.', "").
 /** Сайт учебника в окне браузера; от страницы приходят «показать на экран» и «тест» ([TextbookBridge]). */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun TextbookWebView(app: Application, bridge: TextbookBridge, modifier: Modifier) {
+fun TextbookWebView(app: Application, bridge: TextbookBridge, modifier: Modifier, site: TextbookSite? = null) {
     val ui = Handler(Looper.getMainLooper())
     val holder = androidx.compose.runtime.remember { arrayOfNulls<WebView>(1) }
     AndroidView(modifier = modifier, factory = { ctx ->
@@ -45,7 +45,9 @@ fun TextbookWebView(app: Application, bridge: TextbookBridge, modifier: Modifier
                     val u = request.url
                     if (u.scheme != "https" || u.host != "appassets.deixis.local") return WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), java.io.ByteArrayInputStream(ByteArray(0)))
                     val path = (u.path ?: "/").trimStart('/').ifEmpty { "index.html" }
-                    val s = runCatching { app.assets.open("textbook-web/$path") }.getOrNull()
+                    // Скачанная копия сайта (кнопка «Обновить учебник») важнее вшитой; нет файла — берём вшитый.
+                    val s = runCatching { site?.file(path)?.inputStream() }.getOrNull()
+                        ?: runCatching { app.assets.open("textbook-web/$path") }.getOrNull()
                         ?: return WebResourceResponse("text/plain", "utf-8", 404, "Not found", emptyMap(), java.io.ByteArrayInputStream(ByteArray(0)))
                     return WebResourceResponse(mime(path), "utf-8", s)
                 }
