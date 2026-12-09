@@ -194,8 +194,9 @@ fun TextbookWebScreen(c: Controller, ui: Ui) {
                 Txt("‹ " + L.back, T.fLabel, paper.bg, FontWeight.SemiBold, Modifier.press(label = L.back) { ui.web = false })
                 Txt(if (noLink) L.bookNoLink else L.textbookHallOk, T.fLabel, if (noLink) Color.White else paper.bg, modifier = Modifier.weight(1f), lines = 1)
             }
-            // Управление залом: листание большого отрывка, чёрный экран, логотип, тема страниц.
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = T.gutter, vertical = T.gapXs), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(T.gapS)) {
+            web(bridge, Modifier.weight(1f).fillMaxWidth())
+            // Управление залом внизу, под большим пальцем: листание большого отрывка, чёрный экран, логотип, тема страниц.
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = T.gutter, vertical = T.gapS), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(T.gapS)) {
                 val bs = bookState
                 val pages = bs?.fragPages?.size ?: 0
                 Pill("‹", label = L.textbookPrevPage) { c.book.fragStep(-1) }
@@ -206,7 +207,6 @@ fun TextbookWebScreen(c: Controller, ui: Ui) {
                 val themeNow = if (settings.bookDark) 2 else if (settings.bookWhite) 1 else 0
                 Seg(listOf(L.textbookThemePaper, L.textbookThemeWhite, L.textbookThemeDark), themeNow) { i -> c.setSettings { it.copy(bookDark = i == 2, bookWhite = i == 1) } }
             }
-            web(bridge, Modifier.weight(1f).fillMaxWidth())
         }
     }
 }
