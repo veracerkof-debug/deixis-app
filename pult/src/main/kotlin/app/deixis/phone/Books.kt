@@ -8,6 +8,7 @@ import app.deixis.core.book.BookBlock
 import app.deixis.core.book.BookChapter
 import app.deixis.core.book.BookMark
 import app.deixis.core.book.BookOp
+import app.deixis.core.book.OpRect
 import app.deixis.core.book.BookSection
 import app.deixis.core.book.BookFile
 import app.deixis.core.book.BookJson
@@ -174,6 +175,30 @@ class BookSession(private val show: (Content) -> Unit, private val ratio: () -> 
         publish()
     }
 
+    /** Страница показанного отрывка: большой отрывок листается кнопками. */
+    fun fragStep(delta: Int) {
+        val s = _state.value ?: return
+        if (s.frag == null || s.fragPages.size < 2) return
+        val i = (s.fragIndex + delta).coerceIn(0, s.fragPages.lastIndex)
+        if (i == s.fragIndex) return
+        _state.value = s.copy(fragIndex = i); _pointer.value = null; publish()
+    }
+
+    /** Белая страница вместо бумаги (светлая тема): под страницей рисуется сплошной белый лист. */
+    var white = false
+        private set
+
+    /** Тема страниц зала: бумага, чистый белый или тёмная. Показанный отрывок остаётся. */
+    suspend fun setTheme(dark: Boolean, white: Boolean) {
+        this.white = white
+        val s = _state.value ?: return
+        if (dark != s.dark) {
+            val key = s.frag; val blocks = fragBlocks
+            reflow(dark)
+            if (key != null && blocks.isNotEmpty()) showFragment(key, blocks, force = true)
+        } else publish()
+    }
+
     fun go(delta: Int) {
         val s = _state.value ?: return
         val v = s.visible
@@ -291,7 +316,8 @@ class BookSession(private val show: (Content) -> Unit, private val ratio: () -> 
     fun decorated(s: State, p: BookPage, withPointer: Boolean = true): List<BookOp> {
         val base = if (s.answers && p.answerOps.isNotEmpty()) p.answerOps else p.ops
         val marks = (if (s.frag != null) _marks.value[s.frag].orEmpty() else _marks.value.values.flatten())
-        return BookAnnotate.decorate(base, marks, if (withPointer) _pointer.value else null, s.ratio)
+        val ops = BookAnnotate.decorate(base, marks, if (withPointer) _pointer.value else null, s.ratio)
+        return if (white && !s.dark) listOf<BookOp>(OpRect(0f, 0f, 1000f * s.ratio, 1000f, "white")) + ops else ops
     }
 
     companion object {

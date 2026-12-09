@@ -49,6 +49,23 @@
   function hashRoute() { return location.hash.replace(/^#/, ''); }
   function clear() { sel.forEach(function (e) { e.classList.remove('dx-sel'); }); sel = []; go.style.display = 'none'; }
   function text(e) { return (e.textContent || '').replace(/\s+/g, ' ').trim(); }
+  // Строка со знаками разметки книги (**жирный**, //курсив//, {ex|пример}, {m|буква}): слова, с которыми работают, выделяются, а не теряются.
+  function esc(t) { return t.replace(/([*\/_^{}|\\])/g, '\\$1'); }
+  function md(n, noBold) {
+    if (n.nodeType === 3) return esc(n.nodeValue.replace(/\s+/g, ' '));
+    if (n.nodeType !== 1) return '';
+    var inner = Array.prototype.map.call(n.childNodes, function (c) { return md(c, noBold); }).join('');
+    if (!inner.trim()) return n.tagName === 'BR' ? ' ' : inner;
+    var t = n.tagName, c = n.classList;
+    if (t === 'BUTTON' || t === 'SCRIPT' || t === 'STYLE') return t === 'BUTTON' ? inner : '';
+    if ((t === 'B' || t === 'STRONG') && !noBold) return '**' + inner.trim() + '** ';
+    if (t === 'I' || t === 'EM') return '//' + inner.trim() + '// ';
+    if (t === 'SUP') return '^^' + inner.trim() + '^^';
+    if (c.contains('ex')) return '{ex|' + inner.trim() + '} ';
+    if (c.contains('m')) return '{m|' + inner.trim() + '}';
+    return inner;
+  }
+  function mdText(e, noBold) { return md(e, noBold).replace(/\s+/g, ' ').replace(/ ([.,;:!?)»])/g, '$1').trim(); }
   var STOP = 'H4,.bklex,.lespg,.bklh,SECTION';
   // Слайд — раздел целиком: заголовок H4 и всё под ним до следующего заголовка (длинный раздел зал режет на страницы сам).
   function section(b) {
@@ -62,25 +79,27 @@
   function exLines(e) {
     var out = [];
     var n = e.querySelector('.cln');
-    if (n) out.push('h|' + text(n));
+    if (n) out.push('h|' + esc(text(n)));
     Array.prototype.forEach.call(e.children, function (c) {
       if (c.classList.contains('clh') || c.tagName === 'BUTTON' || c.tagName === 'FORM') return;
       if (c.tagName === 'DETAILS') {
         if (c.classList.contains('tkey')) return;
         var s = c.querySelector('summary'), body = c.querySelector('.body');
-        if (s && body) out.push('p|' + text(s) + ': ' + text(body));
+        if (s && body) out.push('p|' + esc(text(s)) + ': ' + mdText(body));
         return;
       }
-      if (c.tagName === 'UL' || c.tagName === 'OL') Array.prototype.forEach.call(c.children, function (li) { out.push('li|' + text(li)); });
-      else if (text(c)) out.push('p|' + text(c));
+      if (c.tagName === 'UL' || c.tagName === 'OL') Array.prototype.forEach.call(c.children, function (li) { out.push('li|' + mdText(li)); });
+      // Материал упражнения (слова, с которыми работают) — жирным; задание — обычным шрифтом.
+      else if (c.classList.contains('cbody') && text(c)) out.push('p|**' + mdText(c, true) + '**');
+      else if (text(c)) out.push('p|' + mdText(c));
     });
     return out;
   }
   function cardLines(e) {
     var out = [], t = e.querySelector('.ty'), w = e.querySelector('.word');
-    if (t) out.push('h|' + text(t));
-    if (w) out.push('p|' + text(w).replace(/…/g, '…'));
-    Array.prototype.forEach.call(e.querySelectorAll('.opt'), function (o) { out.push('li|' + text(o)); });
+    if (t) out.push('h|' + esc(text(t)));
+    if (w) out.push('p|**' + mdText(w, true) + '**');
+    Array.prototype.forEach.call(e.querySelectorAll('.opt'), function (o) { out.push('li|' + esc(text(o))); });
     return out;
   }
   function lines(list) {
@@ -88,11 +107,11 @@
     if (list[0].classList.contains('card')) return cardLines(list[0]);
     var out = [];
     list.forEach(function (e) {
-      if (e.tagName === 'H4') out.push('h|' + text(e));
-      else if (e.tagName === 'UL' || e.tagName === 'OL') Array.prototype.forEach.call(e.children, function (li) { out.push('li|' + text(li)); });
-      else if (e.classList.contains('tblw')) Array.prototype.forEach.call(e.querySelectorAll('tr'), function (tr) { out.push('li|' + Array.prototype.map.call(tr.children, text).join(' — ')); });
+      if (e.tagName === 'H4') out.push('h|' + esc(text(e)));
+      else if (e.tagName === 'UL' || e.tagName === 'OL') Array.prototype.forEach.call(e.children, function (li) { out.push('li|' + mdText(li)); });
+      else if (e.classList.contains('tblw')) Array.prototype.forEach.call(e.querySelectorAll('tr'), function (tr) { out.push('li|' + Array.prototype.map.call(tr.children, function (x) { return mdText(x); }).join(' — ')); });
       else if (e.classList.contains('labslot')) return;
-      else if (e.tagName === 'P' || e.classList.contains('bins')) out.push('p|' + text(e));
+      else if (e.tagName === 'P' || e.classList.contains('bins')) out.push('p|' + mdText(e));
     });
     return out;
   }
@@ -104,8 +123,8 @@
     if (!b && !ex && !card) { clear(); return; }
     var list = ex || card ? [ex || card] : section(b);
     var same = sel.length && sel[0] === list[0];
+    if (same) { B.show(hashRoute(), JSON.stringify(lines(sel))); return; }   // второе касание того же места — сразу на экран
     clear();
-    if (same) return;
     sel = list;
     list.forEach(function (x) { x.classList.add('dx-sel'); });
     go.style.display = 'block';

@@ -190,7 +190,7 @@ fun ClassTeacherScreen(c: Controller, assignLessonId: String? = null) {
                 }
             }
             if (b.rows.any { it.flagged }) Note(CL.flagged)
-            Btn(CL.showResults, Modifier.padding(top = T.gapS), icon = "show", kind = BtnKind.TINT, enabled = b.rows.any { it.officialPercent != null }) { c.showSlides(b.title, resultSlides(b), null) }
+            Btn(CL.showResults, Modifier.padding(top = T.gapS), icon = "show", kind = BtnKind.TINT, enabled = b.rows.any { it.officialPercent != null }) { c.showSlides(b.title, resultSlides(b), if (c.logoOverride != null) TEXTBOOK_PAPER else null) }
             Btn(CL.endTask, kind = BtnKind.RED) { s.endTask(); m.refresh() }
         }
         GHead(CL.students)

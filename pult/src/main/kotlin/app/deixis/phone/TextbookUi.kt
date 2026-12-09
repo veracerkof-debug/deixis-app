@@ -1,6 +1,9 @@
 package app.deixis.phone
 
 import androidx.compose.foundation.background
+import app.deixis.core.Mode
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -35,6 +38,9 @@ import kotlinx.coroutines.withContext
 
 /** Номер книги учебника «Интерактивный русский» в файле и на устройстве: её открывает сайт внутри пульта. */
 const val TEXTBOOK_ID = "interactive-russian"
+
+/** Оформление слайдов в духе учебника (результаты класса и т. п.): светлая бумага, тёмный текст, без тени. */
+internal val TEXTBOOK_PAPER = app.deixis.core.TextStyle(background = 0xFFF6F2E8, color = 0xFF1F1C17, shadow = false, outline = false)
 
 /** Адрес страницы сайта `ch-zvuki/theory/zv1` → (глава `zvuki`, урок `zv1`). */
 internal fun textbookRoute(route: String): Pair<String, String>? {
@@ -134,7 +140,7 @@ private fun TestSetup(c: Controller, ui: Ui, file: QuizFile) {
         error = null
         scope.launch {
             val picked = file.copy(
-                settings = file.settings.copy(defaultTimeLimitSec = timers[timerIx].takeIf { it > 0 }),
+                settings = file.settings.copy(defaultTimeLimitSec = timers[timerIx].takeIf { it > 0 }, hallStyle = "paper"),
                 questions = file.questions.shuffled().take(counts[countIx]),
             )
             val json = DeixisJson.encodeToString(QuizFile.serializer(), picked)
@@ -147,7 +153,7 @@ private fun TestSetup(c: Controller, ui: Ui, file: QuizFile) {
     }
     Btn(L.textbookClass, Modifier.padding(top = T.gapS), icon = "phone") {
         val picked = file.copy(
-            settings = file.settings.copy(defaultTimeLimitSec = timers[timerIx].takeIf { it > 0 }),
+            settings = file.settings.copy(defaultTimeLimitSec = timers[timerIx].takeIf { it > 0 }, hallStyle = "paper"),
             questions = file.questions.shuffled().take(counts[countIx]),
         )
         val id = c.lessons.create(picked)
@@ -172,13 +178,33 @@ fun TextbookWebScreen(c: Controller, ui: Ui) {
     // При входе зал не должен показывать прежний слайд книги: заставка учебника, дальше — только выбранное.
     androidx.compose.runtime.LaunchedEffect(Unit) {
         c.book.close()
-        c.showSlides(L.textbookSplashTitle, listOf(L.textbookSplashTitle + "\n\n" + L.textbookSplashSub), null)
+        val splash = c.importBundledImage("textbook-splash.png", "image/png")
+        if (splash != null) { c.logoOverride = splash; c.showLogo() }
+        else c.showSlides(L.textbookSplashTitle, listOf(L.textbookSplashTitle + "\n\n" + L.textbookSplashSub), null)
     }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { c.logoOverride = null } }
+    val settings = c.settings.collectAsState().value
+    // Тема страниц зала: бумага, чистый белый или тёмная (одна настройка на всю книгу).
+    androidx.compose.runtime.LaunchedEffect(settings.bookDark, settings.bookWhite) { c.book.setTheme(settings.bookDark, settings.bookWhite) }
+    val bookState by c.book.state.collectAsState()
+    val hallMode by c.mode.collectAsState()
     androidx.compose.runtime.CompositionLocalProvider(P provides paper) {
         Column(Modifier.fillMaxSize().background(paper.bg).safeDrawingPadding()) {
             Row(Modifier.fillMaxWidth().background(paper.ink).padding(horizontal = T.gutter, vertical = T.gapS), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(T.gap)) {
                 Txt("‹ " + L.back, T.fLabel, paper.bg, FontWeight.SemiBold, Modifier.press(label = L.back) { ui.web = false })
                 Txt(if (noLink) L.bookNoLink else L.textbookHallOk, T.fLabel, if (noLink) Color.White else paper.bg, modifier = Modifier.weight(1f), lines = 1)
+            }
+            // Управление залом: листание большого отрывка, чёрный экран, логотип, тема страниц.
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = T.gutter, vertical = T.gapXs), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(T.gapS)) {
+                val bs = bookState
+                val pages = bs?.fragPages?.size ?: 0
+                Pill("‹", label = L.textbookPrevPage) { c.book.fragStep(-1) }
+                Txt(if (pages > 1) "${(bs?.fragIndex ?: 0) + 1} / $pages" else if (pages == 1) "1 / 1" else "–", T.fLabel, paper.ink, FontWeight.SemiBold)
+                Pill("›", label = L.textbookNextPage) { c.book.fragStep(1) }
+                Pill(L.black, tint = hallMode == Mode.BLACK) { c.mode(Mode.BLACK) }
+                Pill(L.logo, tint = hallMode == Mode.LOGO) { c.mode(Mode.LOGO) }
+                val themeNow = if (settings.bookDark) 2 else if (settings.bookWhite) 1 else 0
+                Seg(listOf(L.textbookThemePaper, L.textbookThemeWhite, L.textbookThemeDark), themeNow) { i -> c.setSettings { it.copy(bookDark = i == 2, bookWhite = i == 1) } }
             }
             web(bridge, Modifier.weight(1f).fillMaxWidth())
         }

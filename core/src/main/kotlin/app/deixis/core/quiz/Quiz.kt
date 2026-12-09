@@ -39,6 +39,8 @@ data class QuizSettings(
     val showExplanations: Boolean = true,
     /** Время на вопрос по умолчанию, секунд; null — без ограничения. У вопроса своё значение главнее. */
     val defaultTimeLimitSec: Int? = null,
+    /** Оформление слайдов игры в зале: null — обычное (тёмное), "paper" — бумага учебника (светлый фон, тёмный текст). */
+    val hallStyle: String? = null,
 )
 
 /** Картинка: тип и данные base64 (без префикса `data:`). */

@@ -164,6 +164,8 @@ data class AppSettings(
     val deviceUid: String = "",
     /** Тёмные страницы книги (по умолчанию светлые — «бумага» для класса). */
     val bookDark: Boolean = false,
+    /** Светлая тема страниц книги: чистый белый вместо бумаги. */
+    val bookWhite: Boolean = false,
     /** Слабые экраны (id цели): живые фоны идут на них готовым видео, а не рисуются на месте. */
     val weakScreens: Set<String> = emptySet(),
     /** Язык пульта: «ru», «uz», «en»; null — как в системе. */

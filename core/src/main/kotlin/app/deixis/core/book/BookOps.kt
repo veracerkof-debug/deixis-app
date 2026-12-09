@@ -55,7 +55,7 @@ object BookPalette {
         "panel" to 0xFFEDE6D6L, "panelKey" to 0xFFE4EEDCL, "panelNorm" to 0xFFE2EAF5L, "panelTip" to 0xFFF6E9C8L, "panelWarn" to 0xFFF4DDD7L,
         "barKey" to 0xFF4C8B3FL, "barNorm" to 0xFF3C6FB0L, "barTip" to 0xFFC9962AL, "barWarn" to 0xFFB8392BL, "barNote" to 0xFF8A5A24L,
         "hlY" to 0x99FFD84DL, "hlG" to 0x9966D17AL, "hlB" to 0x996FB6FFL, "hlR" to 0x99FF7A6BL, "pointer" to 0xFFE5352BL, "pointerHalo" to 0x55E5352BL,
-        "head" to 0xFFDCD3BEL, "stripe" to 0xFFEFE9DAL, "line" to 0xFFC9BFA6L,
+        "white" to 0xFFFFFFFFL, "head" to 0xFFDCD3BEL, "stripe" to 0xFFEFE9DAL, "line" to 0xFFC9BFA6L,
     )
     private val DARK = mapOf(
         "ink" to 0xFFEFE9DCL, "muted" to 0xFF9C9686L, "accent" to 0xFFD9A35DL, "example" to 0xFF7DB4F0L, "mark" to 0xFFFF8A78L,

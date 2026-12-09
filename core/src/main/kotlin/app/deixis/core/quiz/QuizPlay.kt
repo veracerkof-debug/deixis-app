@@ -1,7 +1,9 @@
 package app.deixis.core.quiz
 
 import app.deixis.core.Content
+import app.deixis.core.QuizContent
 import app.deixis.core.QuizPhase
+import app.deixis.core.TextStyle
 import app.deixis.core.TextContent
 import app.deixis.core.quizContent
 import app.deixis.core.quizMark
@@ -169,7 +171,7 @@ class QuizHub(
     fun board(): Boolean = synchronized(lock) {
         val g = game ?: return false
         if (g.phase != GamePhase.REVEAL && g.phase != GamePhase.FINISHED) return false
-        show(TextContent(QuizTexts.boardHall(g.quiz.language, g.standings(5).map(::row), g.phase == GamePhase.FINISHED)))
+        showStyled(g, TextContent(QuizTexts.boardHall(g.quiz.language, g.standings(5).map(::row), g.phase == GamePhase.FINISHED)))
         for ((_, l) in links) l.token?.let { t -> l.out.trySend(PlayOut.Board(g.standings(5).map(::row), me(g, t))) }
         true
     }
@@ -264,9 +266,22 @@ class QuizHub(
         return g.standings().firstOrNull { it.name == name }?.let(::row)
     }
 
+    /** Слайд игры в зале в оформлении, которое выбрал сам набор вопросов ([QuizSettings.hallStyle]). */
+    private fun showStyled(g: QuizGame, c: Content) = show(styled(g, c))
+
+    private fun styled(g: QuizGame, c: Content): Content {
+        if (g.quiz.settings.hallStyle != "paper") return c
+        val paper = TextStyle(background = 0xFFF6F2E8, color = 0xFF1F1C17, shadow = false, outline = false)
+        return when (c) {
+            is QuizContent -> c.copy(style = paper)
+            is TextContent -> c.copy(style = paper)
+            else -> c
+        }
+    }
+
     private fun showLobby() {
         val g = game ?: return
-        show(TextContent(QuizTexts.joinHall(g.quiz.language, joinUrl, g.playerCount)))
+        showStyled(g, TextContent(QuizTexts.joinHall(g.quiz.language, joinUrl, g.playerCount)))
     }
 
     private fun refreshLobby(g: QuizGame) {
@@ -285,7 +300,7 @@ class QuizHub(
         lastLive = now
         val lang = g.quiz.language
         val limit = g.limitMillis
-        show(quizContent(q, g.index, g.total, (limit / 1000).toInt().takeIf { it > 0 }, QuizPhase.QUESTION,
+        showStyled(g, quizContent(q, g.index, g.total, (limit / 1000).toInt().takeIf { it > 0 }, QuizPhase.QUESTION,
             trueText = QuizTexts.trueText(lang), falseText = QuizTexts.falseText(lang), tally = g.tally(), lang = lang).copy(running = limit > 0, remainingMs = g.remainingMs() ?: 0))
     }
 
@@ -294,7 +309,7 @@ class QuizHub(
         val limit = g.limitMillis
         val lang = g.quiz.language
         lastLive = 0
-        show(quizContent(q, g.index, g.total, (limit / 1000).toInt().takeIf { it > 0 }, QuizPhase.QUESTION,
+        showStyled(g, quizContent(q, g.index, g.total, (limit / 1000).toInt().takeIf { it > 0 }, QuizPhase.QUESTION,
             trueText = QuizTexts.trueText(lang), falseText = QuizTexts.falseText(lang), lang = lang).copy(running = limit > 0))
         for ((_, l) in links) l.token?.let { t -> snapshot(g, t)?.let(l.out::trySend) }
         timer?.cancel()
@@ -312,7 +327,7 @@ class QuizHub(
         timer?.cancel()
         val q = g.question ?: return false
         val lang = g.quiz.language
-        show(quizContent(q, g.index, g.total, (g.limitMillis / 1000).toInt().takeIf { it > 0 }, QuizPhase.REVEAL,
+        showStyled(g, quizContent(q, g.index, g.total, (g.limitMillis / 1000).toInt().takeIf { it > 0 }, QuizPhase.REVEAL,
             trueText = QuizTexts.trueText(lang), falseText = QuizTexts.falseText(lang), tally = g.tally(), lang = lang))
         for ((_, l) in links) l.token?.let { t -> snapshot(g, t)?.let(l.out::trySend) }
         return true
@@ -320,7 +335,7 @@ class QuizHub(
 
     private fun finishedLocked(g: QuizGame) {
         val top = g.standings(5).map(::row)
-        show(TextContent(QuizTexts.boardHall(g.quiz.language, top, true)))
+        showStyled(g, TextContent(QuizTexts.boardHall(g.quiz.language, top, true)))
         for ((_, l) in links) l.token?.let { t -> l.out.trySend(PlayOut.End(top, me(g, t), g.playerCount)) }
     }
 

@@ -222,6 +222,8 @@ class AndroidPlatform(private val app: Application) : Platform {
     private var awakeCpu: android.os.PowerManager.WakeLock? = null
     private var awakeWifi: android.net.wifi.WifiManager.WifiLock? = null
 
+    override fun asset(name: String): ByteArray? = runCatching { app.assets.open(name).use { it.readBytes() } }.getOrNull()
+
     override val metered: Boolean get() = runCatching { app.getSystemService(android.net.ConnectivityManager::class.java).isActiveNetworkMetered }.getOrDefault(true)
 
     /** Раздача установщика: без этого Doze усыпляет Wi-Fi и раздача умирает посреди чужой загрузки. Предел — 2 часа на случай забытого окна. */

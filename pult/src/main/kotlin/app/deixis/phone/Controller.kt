@@ -1625,7 +1625,7 @@ class Controller(val platform: Platform) {
      */
     private fun sendMode(o: Output, m: Mode) {
         val logo = settings.value.logo
-        val img = settings.value.logoImage
+        val img = logoOverride ?: settings.value.logoImage
         if (m != Mode.LOGO || img == null) { noteMode(o, o.client.mode(m, logo, null)); return }
         scope.launch {
             val ok = deliverLocal(o, img)
@@ -1977,6 +1977,27 @@ class Controller(val platform: Platform) {
     }
 
     fun localFile(sha: String): String? = data.value.localFiles[sha]
+
+    /** Картинка «Логотипа» поверх настроек (учебник: заставка с маскотом, пока он открыт). null — по настройкам. */
+    @Volatile var logoOverride: FileRef? = null
+
+    /** Картинка из самого приложения (assets) как файл, который можно послать на экран; null — картинки нет. */
+    suspend fun importBundledImage(name: String, mime: String): FileRef? = withContext(Dispatchers.IO) {
+        val bytes = platform.asset(name) ?: return@withContext null
+        val dir = File(platform.filesDir, "backgrounds").apply { mkdirs() }
+        val out = File(dir, "bundled-$name")
+        if (!out.exists() || out.length() != bytes.size.toLong()) out.writeBytes(bytes)
+        val sha = out.inputStream().use { hashWithProgress(it, out.length()) {} }
+        val uri = platform.fileUri(out)
+        withContext(Dispatchers.Main) { edit { d -> d.copy(localFiles = d.localFiles + (sha to uri)) } }
+        FileRef(sha, name, out.length(), mime)
+    }
+
+    /** «Логотип» на экранах сейчас, даже если он уже включён (картинка могла смениться). */
+    fun showLogo() {
+        if (guest.value) return
+        if (mode.value != Mode.LOGO) mode(Mode.LOGO) else outs.value.forEach { sendMode(it, Mode.LOGO) }
+    }
 
     private suspend fun pageOn(o: Output, item: LibItem, page: Int): Content? {
         if (item.mime == "application/pdf") return PdfContent(fileOn(o, item), page)
