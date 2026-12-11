@@ -29,16 +29,28 @@ private fun mime(path: String): String = when (path.substringAfterLast('.', "").
 /** Сайт учебника в окне браузера; от страницы приходят «показать на экран» и «тест» ([TextbookBridge]). */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun TextbookWebView(app: Application, bridge: TextbookBridge, modifier: Modifier, site: TextbookSite? = null, zoom: Int = 100) {
+fun TextbookWebView(app: Application, bridge: TextbookBridge, modifier: Modifier, site: TextbookSite? = null, zoom: Int = 100, onZoom: (Int) -> Unit = {}) {
+    val live = androidx.compose.runtime.remember { floatArrayOf(zoom.toFloat()) }
+    val onZoomNow = androidx.compose.runtime.rememberUpdatedState(onZoom)
     val ui = Handler(Looper.getMainLooper())
     val holder = androidx.compose.runtime.remember { arrayOfNulls<WebView>(1) }
-    AndroidView(modifier = modifier, update = { it.settings.textZoom = zoom }, factory = { ctx ->
+    AndroidView(modifier = modifier, update = { live[0] = zoom.toFloat(); it.settings.textZoom = zoom }, factory = { ctx ->
         WebView(ctx).also { holder[0] = it }.apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.allowFileAccess = false
             settings.allowContentAccess = false
             settings.textZoom = zoom   // масштаб текста учебника задаёт оператор кнопками A− / A+ под страницей
+            // Щипок двумя пальцами меняет масштаб текста (как кнопки A− / A+); одним пальцем страница листается как обычно.
+            val pinch = android.view.ScaleGestureDetector(ctx, object : android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                override fun onScale(d: android.view.ScaleGestureDetector): Boolean {
+                    live[0] = (live[0] * d.scaleFactor).coerceIn(70f, 220f)
+                    settings.textZoom = live[0].toInt()
+                    return true
+                }
+                override fun onScaleEnd(d: android.view.ScaleGestureDetector) { onZoomNow.value((Math.round(live[0] / 10f) * 10)) }
+            })
+            setOnTouchListener { _, e -> pinch.onTouchEvent(e); e.pointerCount > 1 }
             addJavascriptInterface(TextbookJs(bridge, ui), "DeixisBridge")
             webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {

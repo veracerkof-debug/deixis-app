@@ -313,7 +313,7 @@ interface PultHost {
      * Учебник «Интерактивный русский» как сайт внутри пульта (окно браузера с вшитой копией сайта; null — копии нет
      * или платформа без окна браузера). Мост [TextbookBridge] принимает от страницы «показать на экран» и «тест».
      */
-    val textbookWeb: (@Composable (TextbookBridge, Modifier, Int) -> Unit)? get() = null   // третий параметр — масштаб текста, %
+    val textbookWeb: (@Composable (TextbookBridge, Modifier, Int, (Int) -> Unit) -> Unit)? get() = null   // масштаб текста, %, и обратный вызов щипка двумя пальцами
 
     /** Свежая копия сайта учебника, скачанная с GitHub Pages (важнее вшитой); null — сайт не вшит. */
     val textbookSite: TextbookSite? get() = null
