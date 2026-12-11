@@ -33,8 +33,31 @@
     '.dx-sel{outline:2px solid #a8733f;outline-offset:3px;border-radius:8px;background:rgba(168,115,63,.09)}' +
     '#dx-go{background:#a8733f;color:#fff;border:0;border-radius:20px;font:700 14px/1 system-ui,sans-serif;padding:11px 16px;box-shadow:0 3px 10px rgba(0,0,0,.3)}' +
     '#dx-go{position:fixed;left:50%;transform:translateX(-50%);bottom:84px;z-index:99999;display:none}' +
-    '.dx-solve{display:block;margin:4px 0 8px;padding:6px 2px}';
+    '.dx-solve{display:block;margin:4px 0 8px;padding:6px 2px}' +
+    // Упражнения: задание и образец мельче и курсивом, текст упражнения крупнее и плотнее; части А), Б) — заметными метками.
+    '.clex .task{font-size:14.5px;font-weight:400;font-style:italic;line-height:1.5}' +
+    '.clex .bkhelp summary{font-size:14px}' +
+    '.clex .bkhelp .body p,.clex .obr{font-size:14.5px;font-style:italic;line-height:1.55}' +
+    '.clex .cbody{font-size:19px;font-weight:500;line-height:1.6;color:var(--ink)}' +
+    '.dxpart{display:inline-block;min-width:1.7em;text-align:center;font-weight:800;font-style:normal;color:var(--tint,#a8733f);background:color-mix(in srgb,var(--tint,#a8733f) 15%,transparent);border-radius:8px;padding:0 6px;margin-right:6px}' +
+    '.dxsp{display:block;height:16px}';
   document.head.appendChild(st);
+  // Части упражнения «А) … Б) …» сливались с текстом: после каждого появления страницы метки частей оформляются отдельно и отделяются отступом.
+  function markParts() {
+    Array.prototype.forEach.call(document.querySelectorAll('.clex .cbody:not([data-dxp])'), function (b) {
+      b.setAttribute('data-dxp', '1');
+      var h = b.innerHTML, n = h.replace(/(^|<br\s*\/?>)\s*([А-ЕЁ])\)(\s|(?=<br))/g, function (m, pre, l, ws) { return pre + (pre ? '<span class="dxsp"></span>' : '') + '<span class="dxpart">' + l + ')</span>' + (ws ? ' ' : ''); });
+      if (n !== h) b.innerHTML = n;
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('.clex .bkhelp .body p:not([data-dxp]),.clex .obr:not([data-dxp])'), function (b) {
+      b.setAttribute('data-dxp', '1');
+      var h2 = b.innerHTML, n2 = h2.replace(/(^|[.!?»)] )([А-ЕЁ])\) /g, function (m, pre, l) { return (pre.trim() ? pre.trim() + '<br>' : '') + '<b class="dxpart">' + l + ')</b> '; });
+      if (n2 !== h2) b.innerHTML = n2;
+    });
+  }
+  var mpT = 0;
+  new MutationObserver(function () { clearTimeout(mpT); mpT = setTimeout(markParts, 120); }).observe(document.body, { childList: true, subtree: true });
+  markParts();
   var go = document.createElement('button');
   go.id = 'dx-go';
   go.textContent = '▶ На экран';
@@ -73,7 +96,8 @@
     if (n.nodeType === 3) return esc(n.nodeValue.replace(/\s+/g, ' '));
     if (n.nodeType !== 1) return '';
     var inner = Array.prototype.map.call(n.childNodes, function (c) { return md(c, noBold); }).join('');
-    if (!inner.trim()) return n.tagName === 'BR' ? ' ' : inner;
+    if (n.tagName === 'BR') return '\u0002';   // разрыв строки: нужен, чтобы разделить пункты упражнения (А), Б), 1., 2.)
+    if (!inner.trim()) return inner;
     var t = n.tagName, c = n.classList;
     if (t === 'BUTTON' || t === 'SCRIPT' || t === 'STYLE') return t === 'BUTTON' ? inner : '';
     if ((t === 'B' || t === 'STRONG') && !noBold) return '**' + inner.trim() + '** ';
@@ -83,7 +107,10 @@
     if (c.contains('m')) return '{m|' + inner.trim() + '}';
     return inner;
   }
-  function mdText(e, noBold) { return md(e, noBold).replace(/\s+/g, ' ').replace(/ ([.,;:!?)»])/g, '$1').trim(); }
+  function mdText(e, noBold, keepBr) {
+    var r = md(e, noBold).replace(/\s+/g, ' ').replace(/ ([.,;:!?)»])/g, '$1');
+    return (keepBr ? r : r.replace(/\u0002/g, ' ').replace(/\s+/g, ' ')).trim();
+  }
   var STOP = 'H4,.bklex,.lespg,.bklh,SECTION';
   // Слайд — раздел целиком: заголовок H4 и всё под ним до следующего заголовка (длинный раздел зал режет на страницы сам).
   function section(b) {
@@ -108,7 +135,15 @@
       }
       if (c.tagName === 'UL' || c.tagName === 'OL') Array.prototype.forEach.call(c.children, function (li) { out.push('li|' + mdText(li)); });
       // Материал упражнения (слова, с которыми работают) — жирным; задание — обычным шрифтом.
-      else if (c.classList.contains('cbody') && text(c)) out.push('p|**' + mdText(c, true) + '**');
+      else if (c.classList.contains('cbody') && text(c)) {
+        // Части упражнения (А), Б)) — отдельными заголовками слайда, пункты — отдельными строками.
+        mdText(c, true, true).split('\u0002').forEach(function (part) {
+          part = part.trim();
+          if (!part) return;
+          var m = /^([А-ЕЁ])\)\s*(.*)$/.exec(part);
+          if (m) { out.push('h|' + m[1] + ')'); if (m[2]) out.push('p|**' + m[2] + '**'); } else out.push('p|**' + part + '**');
+        });
+      }
       else if (text(c)) out.push('p|' + mdText(c));
     });
     return out;

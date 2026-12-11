@@ -166,6 +166,8 @@ data class AppSettings(
     val bookDark: Boolean = false,
     /** Светлая тема страниц книги: чистый белый вместо бумаги. */
     val bookWhite: Boolean = false,
+    /** Масштаб текста учебника-сайта, % (70–220). */
+    val bookZoom: Int = 100,
     /** Слабые экраны (id цели): живые фоны идут на них готовым видео, а не рисуются на месте. */
     val weakScreens: Set<String> = emptySet(),
     /** Язык пульта: «ru», «uz», «en»; null — как в системе. */

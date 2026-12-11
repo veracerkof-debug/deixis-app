@@ -194,7 +194,7 @@ fun TextbookWebScreen(c: Controller, ui: Ui) {
                 Txt("‹ " + L.back, T.fLabel, paper.bg, FontWeight.SemiBold, Modifier.press(label = L.back) { ui.web = false })
                 Txt(if (noLink) L.bookNoLink else L.textbookHallOk, T.fLabel, if (noLink) Color.White else paper.bg, modifier = Modifier.weight(1f), lines = 1)
             }
-            web(bridge, Modifier.weight(1f).fillMaxWidth())
+            web(bridge, Modifier.weight(1f).fillMaxWidth(), settings.bookZoom.coerceIn(70, 220))
             // Управление залом внизу, под большим пальцем: листание большого отрывка, чёрный экран, логотип, тема страниц.
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = T.gutter, vertical = T.gapS), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(T.gapS)) {
                 val bs = bookState
@@ -202,6 +202,9 @@ fun TextbookWebScreen(c: Controller, ui: Ui) {
                 Pill("‹", label = L.textbookPrevPage) { c.book.fragStep(-1) }
                 Txt(if (pages > 1) "${(bs?.fragIndex ?: 0) + 1} / $pages" else if (pages == 1) "1 / 1" else "–", T.fLabel, paper.ink, FontWeight.SemiBold)
                 Pill("›", label = L.textbookNextPage) { c.book.fragStep(1) }
+                Pill("A−", label = L.textbookSmaller) { c.setSettings { it.copy(bookZoom = (it.bookZoom - 10).coerceIn(70, 220)) } }
+                Txt("${settings.bookZoom}%", T.fLabel, paper.ink, FontWeight.SemiBold, Modifier.press(label = L.textbookZoomReset) { c.setSettings { it.copy(bookZoom = 100) } })
+                Pill("A+", label = L.textbookLarger) { c.setSettings { it.copy(bookZoom = (it.bookZoom + 10).coerceIn(70, 220)) } }
                 Pill(L.black, tint = hallMode == Mode.BLACK) { c.mode(Mode.BLACK) }
                 Pill(L.logo, tint = hallMode == Mode.LOGO) { c.mode(Mode.LOGO) }
                 val themeNow = if (settings.bookDark) 2 else if (settings.bookWhite) 1 else 0

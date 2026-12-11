@@ -22,8 +22,8 @@ class PhoneHost(private val app: PhoneApp) : PultHost {
 
     override val textbookSite: TextbookSite? = if (textbookWebBundled(app)) TextbookSite(java.io.File(app.filesDir, "textbook-site")) else null
 
-    override val textbookWeb: (@Composable (TextbookBridge, androidx.compose.ui.Modifier) -> Unit)? =
-        if (textbookWebBundled(app)) ({ bridge, modifier -> TextbookWebView(app, bridge, modifier, textbookSite) }) else null
+    override val textbookWeb: (@Composable (TextbookBridge, androidx.compose.ui.Modifier, Int) -> Unit)? =
+        if (textbookWebBundled(app)) ({ bridge, modifier, zoom -> TextbookWebView(app, bridge, modifier, textbookSite, zoom) }) else null
 
     override fun openCastSettings() {
         val flags = Intent.FLAG_ACTIVITY_NEW_TASK

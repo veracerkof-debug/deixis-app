@@ -29,16 +29,16 @@ private fun mime(path: String): String = when (path.substringAfterLast('.', "").
 /** Сайт учебника в окне браузера; от страницы приходят «показать на экран» и «тест» ([TextbookBridge]). */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun TextbookWebView(app: Application, bridge: TextbookBridge, modifier: Modifier, site: TextbookSite? = null) {
+fun TextbookWebView(app: Application, bridge: TextbookBridge, modifier: Modifier, site: TextbookSite? = null, zoom: Int = 100) {
     val ui = Handler(Looper.getMainLooper())
     val holder = androidx.compose.runtime.remember { arrayOfNulls<WebView>(1) }
-    AndroidView(modifier = modifier, factory = { ctx ->
+    AndroidView(modifier = modifier, update = { it.settings.textZoom = zoom }, factory = { ctx ->
         WebView(ctx).also { holder[0] = it }.apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.allowFileAccess = false
             settings.allowContentAccess = false
-            settings.textZoom = 100
+            settings.textZoom = zoom   // масштаб текста учебника задаёт оператор кнопками A− / A+ под страницей
             addJavascriptInterface(TextbookJs(bridge, ui), "DeixisBridge")
             webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
