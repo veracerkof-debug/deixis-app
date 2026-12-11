@@ -547,7 +547,7 @@ fun Modifier.combinedClick(onClick: () -> Unit, onLong: (() -> Unit)? = null, on
 
 /** Сегментный переключатель. */
 @Composable
-fun Seg(options: List<String>, selected: Int, modifier: Modifier = Modifier, scroll: Boolean = false, onSelect: (Int) -> Unit) {
+fun Seg(options: List<String>, selected: Int, modifier: Modifier = Modifier, scroll: Boolean = false, natural: Boolean = false, onSelect: (Int) -> Unit) {
     val p = P.current
     Row(
         modifier.clip(RoundedCornerShape(T.rSeg)).background(p.fill).padding(T.gapXs)
@@ -556,7 +556,7 @@ fun Seg(options: List<String>, selected: Int, modifier: Modifier = Modifier, scr
     ) {
         options.forEachIndexed { i, t ->
             Box(
-                Modifier.then(if (scroll) Modifier else Modifier.weight(1f)).heightIn(min = T.segMin).clip(RoundedCornerShape(T.rSegIn))
+                Modifier.then(if (scroll || natural) Modifier else Modifier.weight(1f)).heightIn(min = T.segMin).clip(RoundedCornerShape(T.rSegIn))
                     // Выбранный сегмент проявляется, прежний гаснет: глаз видит, куда перешёл выбор.
                     .background(androidx.compose.animation.animateColorAsState(if (i == selected) p.cell else p.cell.copy(alpha = 0f), androidx.compose.animation.core.tween(T.mid, easing = T.eOut), label = "seg").value)
                     .selectable(selected = i == selected, role = Role.Tab) { onSelect(i) }.padding(horizontal = T.gap),

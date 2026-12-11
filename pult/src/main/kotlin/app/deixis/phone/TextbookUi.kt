@@ -214,7 +214,7 @@ fun TextbookWebScreen(c: Controller, ui: Ui) {
                     Txt("${settings.bookZoom}%", T.fLabel, paper.ink, FontWeight.SemiBold, Modifier.press(label = L.textbookZoomReset) { c.setSettings { it.copy(bookZoom = 100) } })
                     Pill("A+", label = L.textbookLarger) { c.setSettings { it.copy(bookZoom = (it.bookZoom + TB_ZOOM_STEP).coerceIn(TB_ZOOM_MIN, TB_ZOOM_MAX)) } }
                     val themeNow = if (settings.bookDark) 2 else if (settings.bookWhite) 1 else 0
-                    Seg(listOf(L.textbookThemePaper, L.textbookThemeWhite, L.textbookThemeDark), themeNow) { i -> c.setSettings { it.copy(bookDark = i == 2, bookWhite = i == 1) } }
+                    Seg(listOf(L.textbookThemePaper, L.textbookThemeWhite, L.textbookThemeDark), themeNow, natural = true) { i -> c.setSettings { it.copy(bookDark = i == 2, bookWhite = i == 1) } }
                     Pill(L.textbookRead, tint = false) { reading = true; more = false }
                 }
                 // Та же полоса кнопок показа, что и на главном экране (чёрный, логотип, слои, стрелки, вид); «⋯» — масштаб, тема, чтение.
