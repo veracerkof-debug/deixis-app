@@ -574,7 +574,7 @@ fun liveSlide(c: Controller, ui: Ui, item: LibItem, index: Int) {
 // ——— Полоса кнопок показа ———
 
 @Composable
-fun ControlBar(c: Controller, ui: Ui) {
+fun ControlBar(c: Controller, ui: Ui, extra: (@Composable RowScope.() -> Unit)? = null) {
     val p = P.current
     val live by c.live.collectAsState()
     val mode by c.mode.collectAsState()
@@ -641,6 +641,7 @@ fun ControlBar(c: Controller, ui: Ui) {
                     BarBtn("prev", L.prev) { c.step(-1) }
                     BarBtn("next", L.next) { c.step(1) }
                     BarBtn("brush", L.look) { if (c.live.value != null) openTune(c, ui) else openStyle(c, ui) }
+                    extra?.invoke(this)
                     // «Уйти с экранов» — не в полосе: рабочий стол в зале от случайного касания. Вход — «Подключённые экраны»,
                     // с подтверждением. Здесь остаётся только возврат, когда Deixis уже ушёл.
                     if (mode == Mode.AWAY) BarBtn("away", L.awayLong, true) {
@@ -663,7 +664,7 @@ fun openStyle(c: Controller, ui: Ui) {
  * остаётся для озвучки и подсказок. Нажатое (чёрный экран, логотип, слой в эфире) — акцентом.
  */
 @Composable
-private fun RowScope.BarBtn(icon: String, text: String, pressed: Boolean = false, weight: Float = 1f, onClick: () -> Unit) {
+internal fun RowScope.BarBtn(icon: String, text: String, pressed: Boolean = false, weight: Float = 1f, onClick: () -> Unit) {
     val p = P.current
     val ui = LocalUi.current
     Box(

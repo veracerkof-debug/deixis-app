@@ -201,6 +201,7 @@ class BookSession(private val show: (Content) -> Unit, private val ratio: () -> 
 
     fun go(delta: Int) {
         val s = _state.value ?: return
+        if (s.frag != null) { fragStep(delta); return }   // отрывок учебника-сайта: стрелки листают его страницы
         val v = s.visible
         val next = (s.position + delta).coerceIn(0, (v.size - 1).coerceAtLeast(0))
         _state.value = s.copy(index = v.getOrElse(next) { s.index }, frag = null, fragPages = emptyList(), fragIndex = 0)

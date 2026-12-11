@@ -203,21 +203,12 @@ fun TextbookWebScreen(c: Controller, ui: Ui) {
             if (!reading) Row(Modifier.fillMaxWidth().background(paper.ink).padding(horizontal = T.gutter, vertical = T.gapS), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(T.gap)) {
                 Txt("‹ " + L.back, T.fLabel, paper.bg, FontWeight.SemiBold, Modifier.press(label = L.back) { ui.web = false })
                 Txt(if (noLink) L.bookNoLink else L.textbookHallOk, T.fLabel, if (noLink) Color.White else paper.bg, modifier = Modifier.weight(1f), lines = 1)
+                val bs = bookState
+                val pages = bs?.fragPages?.size ?: 0
+                if (pages > 1) Txt("${(bs?.fragIndex ?: 0) + 1} / $pages", T.fLabel, paper.bg, FontWeight.SemiBold)
             }
             web(bridge, Modifier.weight(1f).fillMaxWidth(), settings.bookZoom.coerceIn(TB_ZOOM_MIN, TB_ZOOM_MAX)) { z -> c.setSettings { it.copy(bookZoom = z.coerceIn(TB_ZOOM_MIN, TB_ZOOM_MAX)) } }
             if (!reading) {
-                // Управление залом внизу, под большим пальцем: страницы отрывка, чёрный экран, логотип; остальное — под «⋯».
-                Row(Modifier.fillMaxWidth().padding(horizontal = T.gutter, vertical = T.gapS), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(T.gapS)) {
-                    val bs = bookState
-                    val pages = bs?.fragPages?.size ?: 0
-                    Pill("‹", label = L.textbookPrevPage) { c.book.fragStep(-1) }
-                    Txt(if (pages > 1) "${(bs?.fragIndex ?: 0) + 1}/$pages" else "", T.fLabel, paper.ink, FontWeight.SemiBold)
-                    Pill("›", label = L.textbookNextPage) { c.book.fragStep(1) }
-                    androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
-                    Pill(L.black, tint = hallMode == Mode.BLACK) { c.mode(Mode.BLACK) }
-                    Pill(L.logo, tint = hallMode == Mode.LOGO) { c.mode(Mode.LOGO) }
-                    IconBtn("more", L.textbookMore) { more = !more }
-                }
                 if (more) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = T.gutter, vertical = T.gapS), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(T.gapS)) {
                     Pill("A−", label = L.textbookSmaller) { c.setSettings { it.copy(bookZoom = (it.bookZoom - TB_ZOOM_STEP).coerceIn(TB_ZOOM_MIN, TB_ZOOM_MAX)) } }
                     Txt("${settings.bookZoom}%", T.fLabel, paper.ink, FontWeight.SemiBold, Modifier.press(label = L.textbookZoomReset) { c.setSettings { it.copy(bookZoom = 100) } })
@@ -226,6 +217,8 @@ fun TextbookWebScreen(c: Controller, ui: Ui) {
                     Seg(listOf(L.textbookThemePaper, L.textbookThemeWhite, L.textbookThemeDark), themeNow) { i -> c.setSettings { it.copy(bookDark = i == 2, bookWhite = i == 1) } }
                     Pill(L.textbookRead, tint = false) { reading = true; more = false }
                 }
+                // Та же полоса кнопок показа, что и на главном экране (чёрный, логотип, слои, стрелки, вид); «⋯» — масштаб, тема, чтение.
+                ControlBar(c, ui) { BarBtn("more", L.textbookMore, more) { more = !more } }
             }
         }
         if (reading) Box2(Modifier.align(Alignment.BottomStart).padding(start = T.gap, bottom = T.rowMin * 2)) { Pill("✕ " + L.textbookReadExit, tint = true) { reading = false } }
